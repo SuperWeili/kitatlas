@@ -1,0 +1,200 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/kitatlas/kitatlas/internal/engine"
+	"github.com/kitatlas/kitatlas/internal/model"
+	"github.com/kitatlas/kitatlas/internal/scanner"
+)
+
+func useColor() bool {
+	if os.Getenv("NO_COLOR") != "" {
+		return false
+	}
+	fi, err := os.Stdout.Stat()
+	if err != nil {
+		return false
+	}
+	return (fi.Mode() & os.ModeCharDevice) != 0
+}
+
+func wrap(code, s string) string {
+	if !useColor() {
+		return s
+	}
+	return "\033[" + code + "m" + s + "\033[0m"
+}
+
+func cBold(s string) string   { return wrap("1", s) }
+func cDim(s string) string    { return wrap("2", s) }
+func cCyan(s string) string   { return wrap("36", s) }
+func cGreen(s string) string  { return wrap("32", s) }
+func cYellow(s string) string { return wrap("33", s) }
+func cRed(s string) string    { return wrap("31", s) }
+
+func printHelp() {
+	fmt.Printf(`%s  %s
+Local-First AI & Dev Asset Atlas — fast discovery, zero secrets, minimal tokens.
+
+%s
+  kitatlas scan [--json] [--workspace DIR]     Read-only full scan & X-ray summary
+  kitatlas find [QUERY] [--ai] [--kind K]      Fast asset lookup (--ai = low-token JSON)
+  kitatlas add --name N --path P [OPTIONS]     Register a local app/runtime/script
+  kitatlas rm <ID|NAME>                        Remove a manually registered entry
+  kitatlas audit [--json]                      Inspect baseline token bloat & duplicate MCPs
+  kitatlas doctor [--json]                     Check broken paths & secret hygiene
+  kitatlas version                             Print version
+
+%s
+  KITATLAS_HOME    Custom data directory (default: ~/.kitatlas)
+  NO_COLOR         Disable ANSI colors
+`, cBold(cCyan("KitAtlas")), cDim("v"+version), cBold("COMMANDS"), cBold("ENVIRONMENT"))
+}
+
+func renderScanDashboard(storeHome string, res scanner.Result, audit engine.AuditReport, doc engine.DoctorReport) {
+	line := strings.Repeat("─", 70)
+	fmt.Printf("\n  %s %s  %s\n", cBold(cCyan("KitAtlas")), cDim("v"+version), cDim("• Local-First AI & Dev Asset Atlas"))
+	fmt.Printf("  %s\n", cDim(line))
+
+	harnessesText := "none detected (local runtimes only)"
+	if len(res.Harnesses) > 0 {
+		harnessesText = strings.Join(res.Harnesses, ", ")
+	}
+	fmt.Printf("  %s Harnesses: %s\n", cGreen("✔"), cBold(harnessesText))
+	fmt.Printf("  %s Indexed %s assets in %dms %s\n",
+		cGreen("✔"), cBold(fmt.Sprintf("%d", audit.TotalAssets)), res.DurationMS,
+		cDim("(100% Read-Only • Zero Secrets Stored)"))
+	fmt.Printf("  %s Store: %s\n\n", cDim("•"), cDim(storeHome))
+
+	errCount := 0
+	for _, iss := range doc.Issues {
+		if iss.Severity == "error" {
+			errCount++
+		}
+	}
+
+	fmt.Printf("  %-34s  %s\n", cBold("ASSET SUMMARY"), cBold("TOKEN & HEALTH AUDIT"))
+	fmt.Printf("  ├─ Skills ............. %-10d  %s Rules (always-on):  ~%d tokens/turn\n",
+		audit.CountsByKind[model.KindSkill], cYellow("•"), audit.TotalRuleTokens)
+	fmt.Printf("  ├─ MCP Servers ........ %-10d  %s MCP baseline est.:  ~%d tokens/session\n",
+		audit.CountsByKind[model.KindMCP], cYellow("•"), audit.TotalMCPTokens)
+	fmt.Printf("  ├─ Plugins & Rules .... %-10d  %s Skill metadata:     ~%d tokens/turn\n",
+		audit.CountsByKind[model.KindPlugin]+audit.CountsByKind[model.KindRule], cCyan("•"), audit.TotalSkillMetaTokens)
+	fmt.Printf("  ├─ Local Runtimes ..... %-10d  %s Duplicate MCPs:     %d\n",
+		audit.CountsByKind[model.KindRuntime], statusMark(len(audit.DuplicateMCPs) == 0), len(audit.DuplicateMCPs))
+	fmt.Printf("  └─ Apps/Scripts/Svcs .. %-10d  %s Broken/Error paths: %d\n\n",
+		audit.CountsByKind[model.KindApp]+audit.CountsByKind[model.KindScript]+audit.CountsByKind[model.KindService],
+		statusMark(errCount == 0), errCount)
+
+	if len(res.Warnings) > 0 {
+		for _, w := range res.Warnings {
+			fmt.Printf("  %s %s\n", cYellow("⚠"), w)
+		}
+		fmt.Println()
+	}
+
+	fmt.Printf("  %s\n", cDim("Next:  kitatlas find <query> [--ai]   |   kitatlas audit   |   kitatlas doctor"))
+	fmt.Println()
+}
+
+func statusMark(ok bool) string {
+	if ok {
+		return cGreen("✔")
+	}
+	return cRed("✖")
+}
+
+func renderFindTable(query string, hits []model.Asset, total int) {
+	if len(hits) == 0 {
+		fmt.Printf("No matching assets for %q. Try `kitatlas scan` or `kitatlas add`.\n", query)
+		return
+	}
+	header := fmt.Sprintf("Found %d asset(s)", total)
+	if query != "" {
+		header += fmt.Sprintf(" matching %q", query)
+	}
+	if len(hits) < total {
+		header += fmt.Sprintf(" (showing top %d)", len(hits))
+	}
+	fmt.Printf("\n%s\n%s\n", cBold(header), cDim(strings.Repeat("─", 70)))
+
+	for _, a := range hits {
+		badge := fmt.Sprintf("[%s/%s]", a.Harness, a.Kind)
+		status := cGreen("●")
+		if !a.Enabled {
+			status = cDim("○")
+		}
+		fmt.Printf("%s %s %s  %s\n", status, cBold(a.Name), cCyan(badge), cDim(a.ID))
+		if a.Summary != "" {
+			fmt.Printf("  %s\n", a.Summary)
+		}
+		fmt.Printf("  %s %s\n", cDim("Path :"), a.Path)
+		if a.Usage != "" {
+			fmt.Printf("  %s %s\n", cDim("Usage:"), a.Usage)
+		}
+		if len(a.EnvKeys) > 0 {
+			fmt.Printf("  %s %s\n", cDim("Env  :"), strings.Join(a.EnvKeys, ", "))
+		}
+		fmt.Println()
+	}
+}
+
+func renderAuditReport(rep engine.AuditReport) {
+	fmt.Printf("\n%s\n%s\n", cBold(cCyan("KitAtlas Token & Bloat Audit")), cDim(strings.Repeat("─", 70)))
+	fmt.Printf("Total Assets: %d (%d enabled)  |  Est. Baseline Context: %s\n\n",
+		rep.TotalAssets, rep.EnabledAssets, cBold(fmt.Sprintf("~%d tokens", rep.TotalBaselineTokens)))
+
+	if len(rep.Harnesses) > 0 {
+		fmt.Printf("%-14s %6s %5s %7s %5s %10s %10s %10s\n",
+			cBold("HARNESS"), "SKILLS", "MCPS", "PLUGINS", "RULES", "RULE_TOK", "MCP_EST", "TOTAL_EST")
+		for _, h := range rep.Harnesses {
+			fmt.Printf("%-14s %6d %5d %7d %5d %10d %10d %10d\n",
+				h.Harness, h.Skills, h.MCPs, h.Plugins, h.Rules, h.RuleTokens, h.MCPTokens, h.TotalBaselineTokens)
+		}
+		fmt.Println()
+	}
+
+	if len(rep.DuplicateMCPs) > 0 {
+		fmt.Printf("%s\n", cBold(cYellow("Duplicate MCP Servers")))
+		for _, d := range rep.DuplicateMCPs {
+			fmt.Printf("  %s %s (%dx: %s)\n", cYellow("⚠"), d.Name, d.Count, strings.Join(d.Harnesses, ", "))
+		}
+		fmt.Println()
+	}
+
+	if len(rep.OversizedRules) > 0 {
+		fmt.Printf("%s\n", cBold(cRed("Oversized Always-On Rules (>24KB or >4,000 tokens)")))
+		for _, r := range rep.OversizedRules {
+			fmt.Printf("  %s %s (%s, %d bytes, ~%d tokens)\n", cRed("✖"), r.Path, r.Harness, r.Bytes, r.EstimatedTokens)
+		}
+		fmt.Println()
+	}
+
+	fmt.Printf("%s\n", cBold("Recommendations"))
+	for _, rec := range rep.Recommendations {
+		fmt.Printf("  • %s\n", rec)
+	}
+	fmt.Println()
+}
+
+func renderDoctorReport(rep engine.DoctorReport) {
+	fmt.Printf("\n%s\n%s\n", cBold(cCyan("KitAtlas Doctor")), cDim(strings.Repeat("─", 70)))
+	fmt.Printf("Checked: %d  |  Healthy: %s  |  Issues: %d\n\n",
+		rep.Checked, cGreen(fmt.Sprintf("%d", rep.Healthy)), len(rep.Issues))
+
+	if len(rep.Issues) == 0 {
+		fmt.Printf("%s All indexed asset paths and secret hygiene checks passed!\n\n", cGreen("✔"))
+		return
+	}
+	for _, iss := range rep.Issues {
+		tag := cYellow("WARN ")
+		if iss.Severity == "error" {
+			tag = cRed("ERROR")
+		}
+		fmt.Printf("  %s [%s] %s (%s)\n        %s\n", tag, iss.Code, cBold(iss.Name), cDim(iss.AssetID), iss.Message)
+	}
+	fmt.Println()
+}

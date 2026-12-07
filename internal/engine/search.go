@@ -1,0 +1,228 @@
+package engine
+
+import (
+	"os"
+	"sort"
+	"strings"
+
+	"github.com/kitatlas/kitatlas/internal/model"
+)
+
+// FindOptions controls asset filtering and ranking.
+type FindOptions struct {
+	Query           string
+	Kind            string
+	Harness         string
+	Limit           int
+	IncludeDisabled bool
+}
+
+// CompactHit is the ultra-low-token card returned by `kitatlas find --ai`.
+type CompactHit struct {
+	ID      string   `json:"id"`
+	Kind    string   `json:"kind"`
+	Harness string   `json:"harness,omitempty"`
+	Path    string   `json:"path"`
+	Usage   string   `json:"usage,omitempty"`
+	Summary string   `json:"summary,omitempty"`
+	Env     []string `json:"env,omitempty"`
+	OK      bool     `json:"ok"`
+}
+
+// CompactResult is the top-level JSON payload for `--ai` mode.
+type CompactResult struct {
+	Query string       `json:"q"`
+	Hits  []CompactHit `json:"hits"`
+	Total int          `json:"total"`
+}
+
+type scoredAsset struct {
+	asset   model.Asset
+	score   int
+	fullAND bool
+}
+
+// Find searches assets by multi-term weighted relevance with optional kind/harness filters.
+// When multiple terms are provided and at least one asset matches ALL terms, partial-only hits are suppressed
+// to maximize signal and minimize --ai token consumption.
+func Find(assets []model.Asset, opts FindOptions) ([]model.Asset, int) {
+	terms := strings.Fields(strings.ToLower(strings.TrimSpace(opts.Query)))
+	kindFilter := strings.ToLower(strings.TrimSpace(opts.Kind))
+	harnessFilter := strings.ToLower(strings.TrimSpace(opts.Harness))
+
+	scored := make([]scoredAsset, 0, len(assets))
+	hasFullAND := false
+	for _, a := range assets {
+		if !opts.IncludeDisabled && !a.Enabled {
+			continue
+		}
+		if kindFilter != "" && strings.ToLower(string(a.Kind)) != kindFilter {
+			continue
+		}
+		if harnessFilter != "" && strings.ToLower(a.Harness) != harnessFilter {
+			continue
+		}
+		if len(terms) == 0 {
+			bonus := 1
+			if a.Source == "manual" {
+				bonus = 5
+			}
+			scored = append(scored, scoredAsset{asset: a, score: bonus, fullAND: true})
+			continue
+		}
+		s, matched := scoreAsset(a, terms)
+		if s > 0 {
+			full := matched == len(terms)
+			if full {
+				hasFullAND = true
+			}
+			scored = append(scored, scoredAsset{asset: a, score: s, fullAND: full})
+		}
+	}
+
+	if hasFullAND && len(terms) > 1 {
+		filtered := scored[:0]
+		for _, sa := range scored {
+			if sa.fullAND {
+				filtered = append(filtered, sa)
+			}
+		}
+		scored = filtered
+	}
+
+	sort.Slice(scored, func(i, j int) bool {
+		if scored[i].score != scored[j].score {
+			return scored[i].score > scored[j].score
+		}
+		return strings.ToLower(scored[i].asset.Name) < strings.ToLower(scored[j].asset.Name)
+	})
+
+	total := len(scored)
+	limit := opts.Limit
+	if limit > 0 && len(scored) > limit {
+		scored = scored[:limit]
+	}
+
+	out := make([]model.Asset, len(scored))
+	for i, sa := range scored {
+		out[i] = sa.asset
+	}
+	return out, total
+}
+
+func scoreAsset(a model.Asset, terms []string) (int, int) {
+	name := strings.ToLower(a.Name)
+	id := strings.ToLower(a.ID)
+	kind := strings.ToLower(string(a.Kind))
+	harness := strings.ToLower(a.Harness)
+	summary := strings.ToLower(a.Summary)
+	usage := strings.ToLower(a.Usage)
+	path := strings.ToLower(a.Path)
+	summaryWords := splitWords(summary)
+
+	total := 0
+	matchedTerms := 0
+	for _, term := range terms {
+		termScore := 0
+		switch {
+		case name == term || id == term:
+			termScore += 100
+		case hasWord(splitWords(name), term):
+			termScore += 70
+		case strings.HasPrefix(name, term):
+			termScore += 55
+		case strings.Contains(name, term):
+			termScore += 35
+		}
+		for _, tag := range a.Tags {
+			lt := strings.ToLower(tag)
+			if lt == term {
+				termScore += 35
+				break
+			}
+			if strings.Contains(lt, term) {
+				termScore += 20
+				break
+			}
+		}
+		if kind == term || harness == term {
+			termScore += 18
+		}
+		if hasWord(summaryWords, term) {
+			termScore += 18
+		} else if len(term) >= 5 && strings.Contains(summary, term) {
+			termScore += 10
+		}
+		if strings.Contains(usage, term) || strings.Contains(path, term) {
+			termScore += 8
+		}
+		if termScore > 0 {
+			matchedTerms++
+			total += termScore
+		}
+	}
+	if matchedTerms == 0 {
+		return 0, 0
+	}
+	if matchedTerms == len(terms) && len(terms) > 1 {
+		total += 40
+	}
+	if a.Source == "manual" {
+		total += 10
+	}
+	return total, matchedTerms
+}
+
+func splitWords(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool {
+		return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r >= 0x4e00)
+	})
+}
+
+func hasWord(words []string, term string) bool {
+	for _, w := range words {
+		if w == term {
+			return true
+		}
+	}
+	return false
+}
+
+// ToCompact converts matched assets into ultra-low-token AI cards with live path sanity check.
+func ToCompact(query string, assets []model.Asset, total int) CompactResult {
+	hits := make([]CompactHit, 0, len(assets))
+	for _, a := range assets {
+		ok := pathReachable(a.Path)
+		hit := CompactHit{
+			ID:      a.ID,
+			Kind:    string(a.Kind),
+			Harness: a.Harness,
+			Path:    a.Path,
+			Usage:   model.TruncateSummary(a.Usage, 140),
+			Summary: model.TruncateSummary(a.Summary, 80),
+			Env:     a.EnvKeys,
+			OK:      ok,
+		}
+		if hit.Harness == "local" {
+			hit.Harness = ""
+		}
+		hits = append(hits, hit)
+	}
+	return CompactResult{
+		Query: query,
+		Hits:  hits,
+		Total: total,
+	}
+}
+
+func pathReachable(p string) bool {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return false
+	}
+	if strings.HasPrefix(p, "http://") || strings.HasPrefix(p, "https://") {
+		return true
+	}
+	_, err := os.Stat(p)
+	return err == nil
+}

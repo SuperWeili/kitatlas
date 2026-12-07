@@ -1,0 +1,292 @@
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+
+	"github.com/kitatlas/kitatlas/internal/model"
+	"gopkg.in/yaml.v3"
+)
+
+// Store manages the three separated local-first files: config.yaml, registry.json, snapshot.auto.json.
+type Store struct {
+	HomeDir string
+}
+
+// ResolveHome returns KITATLAS_HOME when set, otherwise ~/.kitatlas.
+func ResolveHome() (string, error) {
+	if custom := strings.TrimSpace(os.Getenv("KITATLAS_HOME")); custom != "" {
+		return filepath.Clean(custom), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".kitatlas"), nil
+}
+
+// Open resolves the store directory without writing until needed.
+func Open(homeDir string) (*Store, error) {
+	if strings.TrimSpace(homeDir) == "" {
+		var err error
+		homeDir, err = ResolveHome()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &Store{HomeDir: filepath.Clean(homeDir)}, nil
+}
+
+func (s *Store) ConfigPath() string   { return filepath.Join(s.HomeDir, "config.yaml") }
+func (s *Store) RegistryPath() string { return filepath.Join(s.HomeDir, "registry.json") }
+func (s *Store) SnapshotPath() string { return filepath.Join(s.HomeDir, "snapshot.auto.json") }
+
+// LoadConfig reads config.yaml or returns clean defaults if absent.
+func (s *Store) LoadConfig() (model.Config, error) {
+	cfg := model.DefaultConfig()
+	data, err := os.ReadFile(s.ConfigPath())
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return cfg, nil
+		}
+		return cfg, err
+	}
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return cfg, err
+	}
+	if cfg.SchemaVersion == 0 {
+		cfg.SchemaVersion = model.CurrentSchemaVersion
+	}
+	return cfg, nil
+}
+
+// SaveConfig atomically writes config.yaml.
+func (s *Store) SaveConfig(cfg model.Config) error {
+	if cfg.SchemaVersion == 0 {
+		cfg.SchemaVersion = model.CurrentSchemaVersion
+	}
+	data, err := yaml.Marshal(&cfg)
+	if err != nil {
+		return err
+	}
+	return atomicWrite(s.ConfigPath(), data)
+}
+
+// LoadRegistry reads manually/AI-registered assets from registry.json.
+func (s *Store) LoadRegistry() ([]model.Asset, error) {
+	return loadEnvelope(s.RegistryPath())
+}
+
+// SaveRegistry atomically writes registry.json.
+func (s *Store) SaveRegistry(assets []model.Asset) error {
+	return saveEnvelope(s.RegistryPath(), assets)
+}
+
+// LoadSnapshot reads auto-discovered assets from snapshot.auto.json.
+func (s *Store) LoadSnapshot() ([]model.Asset, error) {
+	return loadEnvelope(s.SnapshotPath())
+}
+
+// SaveSnapshot atomically writes snapshot.auto.json.
+func (s *Store) SaveSnapshot(assets []model.Asset) error {
+	return saveEnvelope(s.SnapshotPath(), assets)
+}
+
+// UpsertManual inserts or updates a manual asset in registry.json by ID.
+func (s *Store) UpsertManual(asset model.Asset) error {
+	assets, err := s.LoadRegistry()
+	if err != nil {
+		return err
+	}
+	asset.SchemaVersion = model.CurrentSchemaVersion
+	asset.Source = "manual"
+	if asset.UpdatedAt == "" {
+		asset.UpdatedAt = model.NowRFC3339()
+	}
+	replaced := false
+	for i := range assets {
+		if assets[i].ID == asset.ID {
+			assets[i] = asset
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		assets = append(assets, asset)
+	}
+	return s.SaveRegistry(assets)
+}
+
+// RemoveManual removes an asset by ID (or exact case-insensitive name) from registry.json.
+func (s *Store) RemoveManual(query string) (string, bool, error) {
+	assets, err := s.LoadRegistry()
+	if err != nil {
+		return "", false, err
+	}
+	q := strings.TrimSpace(query)
+	out := make([]model.Asset, 0, len(assets))
+	removedID := ""
+	for _, a := range assets {
+		if removedID == "" && (a.ID == q || strings.EqualFold(a.Name, q)) {
+			removedID = a.ID
+			continue
+		}
+		out = append(out, a)
+	}
+	if removedID == "" {
+		return "", false, nil
+	}
+	if err := s.SaveRegistry(out); err != nil {
+		return "", false, err
+	}
+	return removedID, true, nil
+}
+
+// LoadAll returns a unified view merging snapshot.auto.json and registry.json.
+// Manual entries augment or override auto entries on matching ID or normalized path.
+func (s *Store) LoadAll() ([]model.Asset, error) {
+	autoAssets, err := s.LoadSnapshot()
+	if err != nil {
+		return nil, err
+	}
+	manualAssets, err := s.LoadRegistry()
+	if err != nil {
+		return nil, err
+	}
+
+	byID := make(map[string]model.Asset, len(autoAssets)+len(manualAssets))
+	pathToID := make(map[string]string, len(autoAssets))
+
+	for _, a := range autoAssets {
+		byID[a.ID] = a
+		if np := normPath(a.Path); np != "" {
+			pathToID[np] = a.ID
+		}
+	}
+
+	for _, m := range manualAssets {
+		if existing, ok := byID[m.ID]; ok {
+			byID[m.ID] = mergeManual(existing, m)
+			continue
+		}
+		if np := normPath(m.Path); np != "" {
+			if autoID, ok := pathToID[np]; ok && byID[autoID].Kind == m.Kind {
+				merged := mergeManual(byID[autoID], m)
+				delete(byID, autoID)
+				byID[merged.ID] = merged
+				continue
+			}
+		}
+		byID[m.ID] = m
+	}
+
+	out := make([]model.Asset, 0, len(byID))
+	for _, a := range byID {
+		out = append(out, a)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Harness != out[j].Harness {
+			return out[i].Harness < out[j].Harness
+		}
+		if out[i].Kind != out[j].Kind {
+			return out[i].Kind < out[j].Kind
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out, nil
+}
+
+func mergeManual(auto, manual model.Asset) model.Asset {
+	merged := manual
+	if merged.Summary == "" {
+		merged.Summary = auto.Summary
+	}
+	if merged.Usage == "" {
+		merged.Usage = auto.Usage
+	}
+	if merged.EstimatedTokens == 0 {
+		merged.EstimatedTokens = auto.EstimatedTokens
+	}
+	if merged.Bytes == 0 {
+		merged.Bytes = auto.Bytes
+	}
+	if len(merged.EnvKeys) == 0 {
+		merged.EnvKeys = auto.EnvKeys
+	}
+	return merged
+}
+
+func normPath(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	p = filepath.Clean(p)
+	if runtime.GOOS == "windows" {
+		p = strings.ToLower(p)
+	}
+	return p
+}
+
+func loadEnvelope(path string) ([]model.Asset, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var env model.AssetEnvelope
+	if err := json.Unmarshal(data, &env); err != nil {
+		return nil, err
+	}
+	return env.Assets, nil
+}
+
+func saveEnvelope(path string, assets []model.Asset) error {
+	if assets == nil {
+		assets = []model.Asset{}
+	}
+	env := model.AssetEnvelope{
+		SchemaVersion: model.CurrentSchemaVersion,
+		UpdatedAt:     model.NowRFC3339(),
+		Assets:        assets,
+	}
+	data, err := json.MarshalIndent(env, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	return atomicWrite(path, data)
+}
+
+func atomicWrite(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".kitatlas-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return nil
+}

@@ -1,0 +1,17 @@
+# Build artifacts
+bin/
+dist/
+*.exe
+*.out
+*.test
+
+# Local caches & snapshots
+.kitatlas/
+snapshot.auto.json
+*.bak
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
