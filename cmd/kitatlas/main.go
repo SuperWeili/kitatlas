@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/kitatlas/kitatlas/internal/engine"
-	"github.com/kitatlas/kitatlas/internal/model"
-	"github.com/kitatlas/kitatlas/internal/redact"
-	"github.com/kitatlas/kitatlas/internal/scanner"
-	"github.com/kitatlas/kitatlas/internal/store"
+	"github.com/SuperWeili/kitatlas/internal/engine"
+	"github.com/SuperWeili/kitatlas/internal/model"
+	"github.com/SuperWeili/kitatlas/internal/redact"
+	"github.com/SuperWeili/kitatlas/internal/scanner"
+	"github.com/SuperWeili/kitatlas/internal/store"
 )
 
 var version = "0.1.0-dev"

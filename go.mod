@@ -1,4 +1,4 @@
-module github.com/kitatlas/kitatlas
+module github.com/SuperWeili/kitatlas
 
 go 1.24
 

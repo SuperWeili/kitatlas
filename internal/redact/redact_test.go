@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/kitatlas/kitatlas/internal/model"
+	"github.com/SuperWeili/kitatlas/internal/model"
 )
 
 func TestScrubTextBuiltins(t *testing.T) {

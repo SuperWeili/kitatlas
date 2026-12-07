@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kitatlas/kitatlas/internal/model"
-	"github.com/kitatlas/kitatlas/internal/redact"
+	"github.com/SuperWeili/kitatlas/internal/model"
+	"github.com/SuperWeili/kitatlas/internal/redact"
 )
 
 // Options carries read-only scan context shared across every Scanner implementation.

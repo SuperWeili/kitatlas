@@ -5,7 +5,7 @@
 **本地优先的 AI 与开发资产统一索引中枢**  
 *一个仅 ~3.7 MB 的 Go 单文件二进制：给人类一张全机工具地图，给 AI 一个节省 80%~95% Token 的秒查导航。*
 
-[![CI](https://github.com/kitatlas/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/kitatlas/kitatlas/actions/workflows/ci.yml)
+[![CI](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Zero Secrets](https://img.shields.io/badge/Security-Zero--Secret%20Policy-brightgreen)](#安全与隐私红线)
@@ -86,7 +86,7 @@ $ kitatlas find "jdk java" --ai
 ### 从源码编译（需要 Go 1.24+）
 
 ```bash
-git clone https://github.com/kitatlas/kitatlas.git
+git clone https://github.com/SuperWeili/kitatlas.git
 cd kitatlas
 go build -ldflags="-s -w" -o bin/kitatlas ./cmd/kitatlas
 ```

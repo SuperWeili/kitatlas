@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/kitatlas/kitatlas/internal/model"
+	"github.com/SuperWeili/kitatlas/internal/model"
 )
 
 // FindOptions controls asset filtering and ranking.

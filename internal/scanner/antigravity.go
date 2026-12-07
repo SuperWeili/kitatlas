@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/kitatlas/kitatlas/internal/model"
+	"github.com/SuperWeili/kitatlas/internal/model"
 )
 
 type antigravityScanner struct{}

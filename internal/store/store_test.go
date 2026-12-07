@@ -3,7 +3,7 @@ package store
 import (
 	"testing"
 
-	"github.com/kitatlas/kitatlas/internal/model"
+	"github.com/SuperWeili/kitatlas/internal/model"
 )
 
 func TestStoreThreeFileSeparationAndMerge(t *testing.T) {

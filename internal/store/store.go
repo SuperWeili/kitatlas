@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/kitatlas/kitatlas/internal/model"
+	"github.com/SuperWeili/kitatlas/internal/model"
 	"gopkg.in/yaml.v3"
 )
 

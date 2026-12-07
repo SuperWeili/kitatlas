@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/kitatlas/kitatlas/internal/model"
-	"github.com/kitatlas/kitatlas/internal/redact"
+	"github.com/SuperWeili/kitatlas/internal/model"
+	"github.com/SuperWeili/kitatlas/internal/redact"
 )
 
 // Issue describes one health, drift, or safety finding discovered by `kitatlas doctor`.

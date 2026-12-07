@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
-	"github.com/kitatlas/kitatlas/internal/model"
-	"github.com/kitatlas/kitatlas/internal/redact"
+	"github.com/SuperWeili/kitatlas/internal/model"
+	"github.com/SuperWeili/kitatlas/internal/redact"
 )
 
 type codexScanner struct{}

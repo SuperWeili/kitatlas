@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/kitatlas/kitatlas/internal/model"
-	"github.com/kitatlas/kitatlas/internal/redact"
+	"github.com/SuperWeili/kitatlas/internal/model"
+	"github.com/SuperWeili/kitatlas/internal/redact"
 	"gopkg.in/yaml.v3"
 )
 

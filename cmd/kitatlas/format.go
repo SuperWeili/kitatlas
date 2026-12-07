@@ -5,9 +5,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/kitatlas/kitatlas/internal/engine"
-	"github.com/kitatlas/kitatlas/internal/model"
-	"github.com/kitatlas/kitatlas/internal/scanner"
+	"github.com/SuperWeili/kitatlas/internal/engine"
+	"github.com/SuperWeili/kitatlas/internal/model"
+	"github.com/SuperWeili/kitatlas/internal/scanner"
 )
 
 func useColor() bool {

@@ -5,7 +5,7 @@
 **Local-First AI & Dev Asset Atlas**  
 *One ~3.7 MB Go binary giving humans a unified asset map and AI agents a token-saving local index.*
 
-[![CI](https://github.com/kitatlas/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/kitatlas/kitatlas/actions/workflows/ci.yml)
+[![CI](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Zero Secrets](https://img.shields.io/badge/Security-Zero--Secret%20Policy-brightgreen)](#security--privacy-guarantees)
@@ -86,7 +86,7 @@ $ kitatlas find "jdk java" --ai
 ### Build from Source (Go 1.24+)
 
 ```bash
-git clone https://github.com/kitatlas/kitatlas.git
+git clone https://github.com/SuperWeili/kitatlas.git
 cd kitatlas
 go build -ldflags="-s -w" -o bin/kitatlas ./cmd/kitatlas
 ```
