@@ -209,6 +209,18 @@ func mergeManual(auto, manual model.Asset) model.Asset {
 	if merged.Usage == "" {
 		merged.Usage = auto.Usage
 	}
+	if merged.Uninstall == "" {
+		merged.Uninstall = auto.Uninstall
+	}
+	if merged.InstallMethod == "" {
+		merged.InstallMethod = auto.InstallMethod
+	}
+	if merged.InstalledBy == "" {
+		merged.InstalledBy = auto.InstalledBy
+	}
+	if merged.Notes == "" {
+		merged.Notes = auto.Notes
+	}
 	if merged.EstimatedTokens == 0 {
 		merged.EstimatedTokens = auto.EstimatedTokens
 	}

@@ -24,10 +24,14 @@ func TestFindRankingAndCompactOutput(t *testing.T) {
 			Harness: "local",
 			Path:    jdkPath,
 			Enabled: true,
-			Summary: "JDK 17.0.12 runtime for Maven and Gradle builds",
-			Usage:   "Set JAVA_HOME=" + jdkPath,
-			Tags:    []string{"java", "jdk17", "maven"},
-			EnvKeys: []string{"JAVA_HOME"},
+			Summary:       "JDK 17.0.12 runtime for Maven and Gradle builds",
+			Usage:         "Set JAVA_HOME=" + jdkPath,
+			Uninstall:     "Remove " + jdkPath + " and clear JAVA_HOME",
+			InstallMethod: "zip-extract",
+			InstalledBy:   "antigravity",
+			Notes:         "Required for legacy Spring Boot builds",
+			Tags:          []string{"java", "jdk17", "maven"},
+			EnvKeys:       []string{"JAVA_HOME"},
 		},
 		{
 			ID:      "antigravity:skill:pdf",
@@ -64,9 +68,17 @@ func TestFindRankingAndCompactOutput(t *testing.T) {
 		t.Fatalf("expected only jdk17 for single-term java, got total=%d hits=%+v", javaTotal, javaHits)
 	}
 
-	compact := ToCompact("java maven", hits, total)
+	compact := ToCompact("java maven", hits, total, false)
 	if len(compact.Hits) != 1 || !compact.Hits[0].OK || compact.Hits[0].Harness != "" {
 		t.Fatalf("unexpected compact hit: %+v", compact)
+	}
+	if compact.Hits[0].Uninstall != "" || compact.Hits[0].Notes != "" {
+		t.Fatalf("default --ai mode must omit uninstall/notes to save tokens, got %+v", compact.Hits[0])
+	}
+
+	fullCompact := ToCompact("java maven", hits, total, true)
+	if fullCompact.Hits[0].Uninstall == "" || fullCompact.Hits[0].InstallMethod != "zip-extract" || fullCompact.Hits[0].InstalledBy != "antigravity" {
+		t.Fatalf("expected full --ai mode to include lifecycle fields, got %+v", fullCompact.Hits[0])
 	}
 }
 

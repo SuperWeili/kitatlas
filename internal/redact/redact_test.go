@@ -123,6 +123,8 @@ func TestSanitizeAssetAndHasSuspiciousSecret(t *testing.T) {
 		Path:      "https://user:pass123@example.com/mcp",
 		Summary:   "uses sk-proj-1234567890abcdef",
 		Usage:     "cli --token=mysecretvalue123",
+		Uninstall: "rm -rf /opt/tool # token ghp_1234567890abcdef1234567890abcdef",
+		Notes:     "DB_PASSWORD=topsecretvalue",
 		Endpoints: []string{"http://admin:pwd999@127.0.0.1:8080"},
 		EnvKeys:   []string{"OPENAI_API_KEY=leaked_value", "JAVA_HOME", "JAVA_HOME", " =bad"},
 	}
@@ -136,6 +138,12 @@ func TestSanitizeAssetAndHasSuspiciousSecret(t *testing.T) {
 	}
 	if a.Usage != "cli --token=<REDACTED>" {
 		t.Fatalf("unsanitized usage: %q", a.Usage)
+	}
+	if a.Uninstall != "rm -rf /opt/tool # token <REDACTED>" {
+		t.Fatalf("unsanitized uninstall: %q", a.Uninstall)
+	}
+	if a.Notes != "DB_PASSWORD=<REDACTED>" {
+		t.Fatalf("unsanitized notes: %q", a.Notes)
 	}
 	if a.Endpoints[0] != "http://admin:<REDACTED>@127.0.0.1:8080" {
 		t.Fatalf("unsanitized endpoint: %q", a.Endpoints[0])

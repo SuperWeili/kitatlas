@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/SuperWeili/kitatlas/internal/adapter"
 	"github.com/SuperWeili/kitatlas/internal/engine"
 	"github.com/SuperWeili/kitatlas/internal/model"
 	"github.com/SuperWeili/kitatlas/internal/scanner"
@@ -40,18 +41,24 @@ func printHelp() {
 Local-First AI & Dev Asset Atlas — fast discovery, zero secrets, minimal tokens.
 
 %s
-  kitatlas scan [--json] [--workspace DIR]     Read-only full scan & X-ray summary
-  kitatlas find [QUERY] [--ai] [--kind K]      Fast asset lookup (--ai = low-token JSON)
-  kitatlas add --name N --path P [OPTIONS]     Register a local app/runtime/script
-  kitatlas rm <ID|NAME>                        Remove a manually registered entry
-  kitatlas audit [--json]                      Inspect baseline token bloat & duplicate MCPs
-  kitatlas doctor [--json]                     Check broken paths & secret hygiene
-  kitatlas version                             Print version
+  kitatlas scan [--json] [--workspace DIR]       Read-only full scan & X-ray summary
+  kitatlas find [QUERY] [--ai] [--full]          Fast lookup (--ai = ~65 token JSON)
+  kitatlas show <ID|NAME> [--ai]                 Full asset ID card (usage, uninstall, notes)
+  kitatlas uninstall <ID|NAME> [--clean-record]  Safe read-only uninstall guide & ledger cleanup
+  kitatlas add --name N --path P [OPTIONS]       Register app/runtime/script (+ --uninstall)
+  kitatlas rm <ID|NAME>                          Remove a manually registered entry
+  kitatlas audit [--json]                        Inspect baseline token bloat & duplicate MCPs
+  kitatlas doctor [--json]                       Check broken paths & secret hygiene
+  kitatlas plug <agy|codex|claude|cursor|all>    Install native AI plugin (--dry-run, --with-mcp)
+  kitatlas unplug <agy|codex|claude|cursor|all>  Cleanly remove KitAtlas plugin
+  kitatlas mcp                                   Run optional minimal 2-tool stdio MCP server
+  kitatlas version                               Print version
 
 %s
+  --home DIR       Override store directory (takes precedence over KITATLAS_HOME)
   KITATLAS_HOME    Custom data directory (default: ~/.kitatlas)
   NO_COLOR         Disable ANSI colors
-`, cBold(cCyan("KitAtlas")), cDim("v"+version), cBold("COMMANDS"), cBold("ENVIRONMENT"))
+`, cBold(cCyan("KitAtlas")), cDim("v"+version), cBold("COMMANDS"), cBold("GLOBAL FLAGS & ENV"))
 }
 
 func renderScanDashboard(storeHome string, res scanner.Result, audit engine.AuditReport, doc engine.DoctorReport) {
@@ -96,7 +103,7 @@ func renderScanDashboard(storeHome string, res scanner.Result, audit engine.Audi
 		fmt.Println()
 	}
 
-	fmt.Printf("  %s\n", cDim("Next:  kitatlas find <query> [--ai]   |   kitatlas audit   |   kitatlas doctor"))
+	fmt.Printf("  %s\n", cDim("Next:  kitatlas find <query> [--ai]  |  kitatlas plug antigravity --dry-run  |  kitatlas audit"))
 	fmt.Println()
 }
 
@@ -131,15 +138,107 @@ func renderFindTable(query string, hits []model.Asset, total int) {
 		if a.Summary != "" {
 			fmt.Printf("  %s\n", a.Summary)
 		}
-		fmt.Printf("  %s %s\n", cDim("Path :"), a.Path)
+		fmt.Printf("  %s %s\n", cDim("Path     :"), a.Path)
 		if a.Usage != "" {
-			fmt.Printf("  %s %s\n", cDim("Usage:"), a.Usage)
+			fmt.Printf("  %s %s\n", cDim("Usage    :"), a.Usage)
+		}
+		if a.Uninstall != "" {
+			fmt.Printf("  %s %s\n", cDim("Uninstall:"), a.Uninstall)
 		}
 		if len(a.EnvKeys) > 0 {
-			fmt.Printf("  %s %s\n", cDim("Env  :"), strings.Join(a.EnvKeys, ", "))
+			fmt.Printf("  %s %s\n", cDim("Env      :"), strings.Join(a.EnvKeys, ", "))
 		}
 		fmt.Println()
 	}
+}
+
+func renderAssetDetail(a model.Asset) {
+	fmt.Printf("\n%s %s  %s\n%s\n", cBold(cCyan(a.Name)), cDim("["+a.Harness+"/"+string(a.Kind)+"]"), cDim(a.ID), cDim(strings.Repeat("─", 70)))
+	fmt.Printf("  %-14s %s\n", cDim("Source:"), a.Source+" ("+a.Scope+")")
+	fmt.Printf("  %-14s %s\n", cDim("Path:"), a.Path)
+	if a.Summary != "" {
+		fmt.Printf("  %-14s %s\n", cDim("Summary:"), a.Summary)
+	}
+	if a.Usage != "" {
+		fmt.Printf("  %-14s %s\n", cDim("Usage:"), a.Usage)
+	}
+	if a.Uninstall != "" {
+		fmt.Printf("  %-14s %s\n", cDim("Uninstall:"), a.Uninstall)
+	}
+	if a.InstallMethod != "" {
+		fmt.Printf("  %-14s %s\n", cDim("Method:"), a.InstallMethod)
+	}
+	if a.InstalledBy != "" {
+		fmt.Printf("  %-14s %s\n", cDim("Installed By:"), a.InstalledBy)
+	}
+	if len(a.EnvKeys) > 0 {
+		fmt.Printf("  %-14s %s\n", cDim("Env Keys:"), strings.Join(a.EnvKeys, ", "))
+	}
+	if len(a.Tags) > 0 {
+		fmt.Printf("  %-14s %s\n", cDim("Tags:"), strings.Join(a.Tags, ", "))
+	}
+	if a.Notes != "" {
+		fmt.Printf("  %-14s %s\n", cDim("Notes:"), a.Notes)
+	}
+	fmt.Printf("  %-14s %s\n\n", cDim("Updated:"), a.UpdatedAt)
+}
+
+func renderUninstallGuide(a model.Asset) {
+	fmt.Printf("\n%s %s\n%s\n", cBold(cYellow("KitAtlas Safe Uninstall Guide:")), cBold(a.Name), cDim(strings.Repeat("─", 70)))
+	fmt.Printf("  %s KitAtlas never auto-executes destructive commands from JSON.\n\n", cDim("Safety:"))
+	fmt.Printf("  %-15s %s\n", cDim("Asset ID:"), a.ID)
+	fmt.Printf("  %-15s %s\n", cDim("Location:"), a.Path)
+	if a.InstallMethod != "" {
+		fmt.Printf("  %-15s %s\n", cDim("Install Method:"), a.InstallMethod)
+	}
+	if a.InstalledBy != "" {
+		fmt.Printf("  %-15s %s\n", cDim("Installed By:"), a.InstalledBy)
+	}
+	if len(a.EnvKeys) > 0 {
+		fmt.Printf("  %-15s %s\n", cDim("Env to Review:"), strings.Join(a.EnvKeys, ", "))
+	}
+	fmt.Printf("\n  %s\n", cBold("Uninstall Steps:"))
+	if a.Uninstall != "" {
+		fmt.Printf("    %s\n", a.Uninstall)
+	} else {
+		fmt.Printf("    %s\n", cYellow("(No explicit uninstall steps recorded yet. Review the Location & Install Method above before removing.)"))
+	}
+	fmt.Printf("\n  %s After uninstalling, clean the ledger with: %s\n\n",
+		cDim("Cleanup:"), cCyan("kitatlas uninstall "+a.ID+" --clean-record"))
+}
+
+func renderPlugActions(harness string, actions []adapter.Action, dryRun, isUnplug bool) {
+	verb := "Plugged"
+	if isUnplug {
+		verb = "Unplugged"
+	}
+	if dryRun {
+		verb = "[DRY-RUN] Plan for"
+	}
+	fmt.Printf("\n%s %s\n%s\n", cBold(cCyan(verb)), cBold(harness), cDim(strings.Repeat("─", 70)))
+	if len(actions) == 0 {
+		fmt.Printf("  %s Nothing to change.\n\n", cDim("•"))
+		return
+	}
+	for _, act := range actions {
+		badge := cGreen("+ " + act.Op)
+		switch act.Op {
+		case "update":
+			badge = cCyan("~ update")
+		case "delete":
+			badge = cRed("- delete")
+		case "backup":
+			badge = cYellow("↺ backup")
+		case "note":
+			badge = cYellow("ℹ note  ")
+		}
+		if act.Path != "" {
+			fmt.Printf("  %s  %s\n            %s\n", badge, act.Path, cDim(act.Summary))
+		} else {
+			fmt.Printf("  %s  %s\n", badge, act.Summary)
+		}
+	}
+	fmt.Println()
 }
 
 func renderAuditReport(rep engine.AuditReport) {

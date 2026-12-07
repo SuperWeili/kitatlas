@@ -3,7 +3,7 @@
 # 🗺️ KitAtlas
 
 **Local-First AI & Dev Asset Atlas**  
-*One ~3.7 MB Go binary giving humans a unified asset map and AI agents a token-saving local index.*
+*One ~3.9 MB Go binary giving humans a unified asset map and AI agents a token-saving local index + automatic post-install tracker.*
 
 [![CI](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
@@ -101,15 +101,25 @@ go build -ldflags="-s -w" -o bin/kitatlas ./cmd/kitatlas
 # Full concurrent read-only scan + X-ray dashboard
 kitatlas scan [--json] [--workspace DIR]
 
-# Fast search (human cards by default; ultra-compact JSON with --ai)
-kitatlas find [QUERY] [--ai] [--json] [--kind KIND] [--harness HARNESS] [--limit N] [--all]
+# Fast search (human cards by default; ultra-compact JSON with --ai; add --full for uninstall/notes)
+kitatlas find [QUERY] [--ai] [--full] [--json] [--kind KIND] [--harness HARNESS] [--limit N] [--all]
 
-# Register a local app, runtime, service, or reusable script
+# Inspect full Asset ID Card or print 100% safe read-only uninstall steps
+kitatlas show <id-or-name> [--ai]
+kitatlas uninstall <id-or-name> [--clean-record]
+
+# Register a local app, runtime, service, or reusable script (+ uninstall steps)
 kitatlas add --name "My Tool" --kind script --path "/path/to/tool.py" \
   --summary "Batch compress videos" \
   --usage "python /path/to/tool.py --crf 24 <input>" \
+  --uninstall "Delete /path/to/tool.py" \
+  --method "ai-script" --installed-by "antigravity" \
   --tags "video,ffmpeg" \
   --env "FFMPEG_PATH"
+
+# Install/remove native plugins (Skill + 4-line rule + 10ms anti-forgetting Hook + optional 2-tool MCP)
+kitatlas plug <antigravity|codex|claude|cursor|all> [--dry-run] [--with-mcp] [--workspace]
+kitatlas unplug <antigravity|codex|claude|cursor|all> [--dry-run] [--workspace]
 
 # Remove a manually registered asset
 kitatlas rm <id-or-name>
@@ -178,7 +188,7 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) to add a new scanner in 20 minutes.
 ## Roadmap
 
 - [x] **Stage 1 (`v0.1.0`) — Ultra-Lean Go Core**: `scan`, `find [--ai]`, `add`/`rm`, `audit`, `doctor`; Antigravity / Codex / Claude Code / Cursor / Runtimes / WatchDirs scanners; 100%-covered Zero-Secret redaction (~3.7 MB binary, `< 20 ms` lookup)
-- [ ] **Stage 2 (`v0.2.0`) — Native Multi-Harness AI Plugins**: `kitatlas plug antigravity|codex|claude|cursor|all` + `unplug`, ~60-token `SKILL.md`, 4-line discipline rule, ~10 ms read-only install-reminder `PostToolUse` Hook, and optional minimal `--with-mcp` server
+- [x] **Stage 2 (`v0.2.0`) — Native Multi-Harness AI Plugins**: Asset ID Card (`uninstall`/`install_method`/`installed_by`/`notes` + safe `show`/`uninstall`), `kitatlas plug`/`unplug` for Antigravity / Codex / Claude Code / Cursor (`--dry-run`, `.kitatlas.bak` backups), ~18 ms two-stage anti-forgetting Hook (`PostToolUse` silent capture + `Stop` 1-shot anti-loop nudge), and optional minimal 2-tool stdio MCP server (~3.88 MB single binary, zero new deps)
 - [ ] **Stage 3 (`v0.3.0`) — Embedded Dual-Mode Visualization & Launch**: Single zero-framework HTML UI (`< 60 KB`, `//go:embed`) powering both `kitatlas ui` browser dashboard and native Antigravity sidecar panel (`0` LLM tokens) + GitHub Releases & thin `npx kitatlas` wrapper
 
 ---

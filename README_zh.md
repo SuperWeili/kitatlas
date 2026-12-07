@@ -3,7 +3,7 @@
 # 🗺️ KitAtlas
 
 **本地优先的 AI 与开发资产统一索引中枢**  
-*一个仅 ~3.7 MB 的 Go 单文件二进制：给人类一张全机工具地图，给 AI 一个节省 80%~95% Token 的秒查导航。*
+*一个仅 ~3.9 MB 的 Go 单文件二进制：给人类一张全机工具地图，给 AI 一个节省 80%~95% Token 的秒查导航与装完防遗忘插件。*
 
 [![CI](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
@@ -101,15 +101,25 @@ go build -ldflags="-s -w" -o bin/kitatlas ./cmd/kitatlas
 # 1. 全机只读并发扫描并输出 X 光摘要
 kitatlas scan [--json] [--workspace DIR]
 
-# 2. 毫秒级检索（默认人类卡片；加 --ai 输出 AI 极简 JSON）
-kitatlas find [关键词] [--ai] [--json] [--kind 类型] [--harness 生态] [--limit 数量] [--all]
+# 2. 毫秒级检索（默认人类卡片；--ai 输出极简 JSON；加 --full 含卸载步骤与备忘）
+kitatlas find [关键词] [--ai] [--full] [--json] [--kind 类型] [--harness 生态] [--limit 数量] [--all]
 
-# 3. 登记本机软件、运行时、本地服务或可复用脚本
+# 2.5 查看完整资产身份证 / 打印 100% 安全只读卸载指引
+kitatlas show <id或名称> [--ai]
+kitatlas uninstall <id或名称> [--clean-record]
+
+# 3. 登记本机软件、运行时、本地服务或可复用脚本（含卸载方式与来源）
 kitatlas add --name "Java 17 (JDK 17.0.12)" --kind runtime --path "D:\jdk17\jdk-17.0.12" \
   --summary "本地固化 JDK 17 构建环境" \
   --usage "Set JAVA_HOME=D:\jdk17\jdk-17.0.12; run bin\java.exe -version" \
+  --uninstall "删除 D:\jdk17\jdk-17.0.12 并清理 JAVA_HOME" \
+  --method "zip-extract" --installed-by "antigravity" \
   --tags "java,jdk17,maven,gradle" \
   --env "JAVA_HOME"
+
+# 3.5 一键无损安装 / 卸载 4 大 AI 工具原生插件（含 10ms 两段式防遗忘 Hook 与可选 2 工具 MCP）
+kitatlas plug <antigravity|codex|claude|cursor|all> [--dry-run] [--with-mcp] [--workspace]
+kitatlas unplug <antigravity|codex|claude|cursor|all> [--dry-run] [--workspace]
 
 # 4. 删除一条手动登记项
 kitatlas rm <id或名称>
@@ -178,7 +188,7 @@ KitAtlas 刻意保持极致克制（**仅 2 个外部 Go 解析依赖**，零重
 ## 开源演进路线（Roadmap）
 
 - [x] **Stage 1（`v0.1.0`）— 极简 Go 底座**：`scan`、`find [--ai]`、`add`/`rm`、`audit`、`doctor`；Antigravity / Codex / Claude Code / Cursor / 本机运行时 / 自定义目录 6 大扫描器；100% 单测覆盖脱敏引擎（单文件 ~3.7 MB，`< 20 ms` 检索）
-- [ ] **Stage 2（`v0.2.0`）— 多端原生 AI 插件**：`kitatlas plug antigravity|codex|claude|cursor|all` 与 `unplug`、~60 Tokens 薄 `SKILL.md` + 4 行入库纪律规则 + ~10 ms 只读防遗忘 `PostToolUse` Hook + 可选极简 `--with-mcp`
+- [x] **Stage 2（`v0.2.0`）— 多端原生 AI 插件**：完整资产身份证（`uninstall`/`install_method`/`installed_by`/`notes` + 安全只读 `show`/`uninstall`）、4 端无损插件安装/卸载（`--dry-run` 预览 + `.kitatlas.bak` 备份）、~18ms 两段式防遗忘 Hook（`PostToolUse` 静默捕安装 + `Stop` 单次防死循环补录）与可选极简 2 工具 Stdio MCP Server（单文件仅 ~3.88 MB，零新增依赖）
 - [ ] **Stage 3（`v0.3.0`）— 内嵌零依赖双端可视化**：单个 `< 60 KB` 原生 HTML（`//go:embed`）同时驱动 `kitatlas ui` 本地浏览器看板与 Antigravity 原生侧边栏面板（对大模型 `0` Token 占用）+ 三平台 GitHub Releases 与极薄 `npx kitatlas` 包装器
 
 ---

@@ -51,6 +51,10 @@ type Asset struct {
 	Enabled         bool           `json:"enabled"`
 	Summary         string         `json:"summary"`
 	Usage           string         `json:"usage,omitempty"`
+	Uninstall       string         `json:"uninstall,omitempty"`      // Exact cleanup/uninstall steps (never auto-executed blindly).
+	InstallMethod   string         `json:"install_method,omitempty"` // winget|scoop|brew|npm-global|pipx|uv-tool|go-install|zip-extract|git-clone|ai-script|manual
+	InstalledBy     string         `json:"installed_by,omitempty"`   // antigravity|codex|claude-code|cursor|manual
+	Notes           string         `json:"notes,omitempty"`          // Ports, prerequisites, or setup caveats.
 	Tags            []string       `json:"tags,omitempty"`
 	EnvKeys         []string       `json:"env_keys,omitempty"` // Keys ONLY; values are never stored.
 	Endpoints       []string       `json:"endpoints,omitempty"`

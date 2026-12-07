@@ -1,0 +1,135 @@
+package adapter
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestAllAdaptersDryRunIdempotencyAndLosslessUnplug(t *testing.T) {
+	home := t.TempDir()
+	ws := t.TempDir()
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+
+	// Seed pre-existing user files to prove ZERO destructive overwrite.
+	existingCodexAgents := "# My Custom Codex Rules\nDo not delete me.\n"
+	existingCodexHooks := `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo user-hook"}]}]}}`
+	existingClaudeMD := "# My Global Claude Rules\nKeep intact.\n"
+	existingCursorMCP := `{"mcpServers":{"user-db":{"command":"sqlite-mcp"}}}`
+
+	mustWrite(t, filepath.Join(home, ".codex", "AGENTS.md"), existingCodexAgents)
+	mustWrite(t, filepath.Join(home, ".codex", "hooks.json"), existingCodexHooks)
+	mustWrite(t, filepath.Join(home, ".claude", "CLAUDE.md"), existingClaudeMD)
+	mustWrite(t, filepath.Join(home, ".cursor", "mcp.json"), existingCursorMCP)
+
+	opts := PlugOptions{
+		HomeDir:    home,
+		BinaryPath: `D:\gopath\bin\kitatlas.exe`,
+		StoreHome:  `D:\DevHub\kitatlas`,
+		Version:    "0.2.0",
+		WithMCP:    true,
+	}
+
+	// 1. Dry-run MUST NOT create Antigravity plugin dir or modify any file.
+	dryOpts := opts
+	dryOpts.DryRun = true
+	for _, ad := range All() {
+		acts, err := ad.Plug(dryOpts)
+		if err != nil || len(acts) == 0 {
+			t.Fatalf("dry-run %s failed: acts=%v err=%v", ad.ID(), acts, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, ".gemini", "config", "plugins", "kitatlas")); !os.IsNotExist(err) {
+		t.Fatal("dry-run unexpectedly created antigravity plugin directory")
+	}
+
+	// 2. Real Plug twice (verify idempotency + backup creation + user preservation).
+	for pass := 0; pass < 2; pass++ {
+		for _, ad := range All() {
+			if _, err := ad.Plug(opts); err != nil {
+				t.Fatalf("plug pass %d (%s): %v", pass, ad.ID(), err)
+			}
+		}
+	}
+
+	// Verify Antigravity hooks.json sits at plugin root & pins binary + --home.
+	agyHooks := mustRead(t, filepath.Join(home, ".gemini", "config", "plugins", "kitatlas", "hooks.json"))
+	if !strings.Contains(agyHooks, "kitatlas.exe") || !strings.Contains(agyHooks, `D:\\DevHub\\kitatlas`) {
+		t.Fatalf("expected pinned binary and store home in AGY hooks.json, got:\n%s", agyHooks)
+	}
+
+	// Verify Codex AGENTS.md kept user text + added exactly ONE KitAtlas marker block + created .bak.
+	codexAgents := mustRead(t, filepath.Join(home, ".codex", "AGENTS.md"))
+	if !strings.Contains(codexAgents, "Do not delete me.") || strings.Count(codexAgents, mdStartMarker) != 1 {
+		t.Fatalf("unexpected Codex AGENTS.md after 2 passes:\n%s", codexAgents)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".codex", "AGENTS.md.kitatlas.bak")); err != nil {
+		t.Fatalf("expected .kitatlas.bak for Codex AGENTS.md")
+	}
+
+	// Verify Codex hooks kept user-hook.
+	codexHooks := mustRead(t, filepath.Join(home, ".codex", "hooks.json"))
+	if !strings.Contains(codexHooks, "echo user-hook") || strings.Count(codexHooks, "codex post-tool") != 1 {
+		t.Fatalf("unexpected Codex hooks.json:\n%s", codexHooks)
+	}
+
+	// Verify Cursor mcp.json preserved user-db alongside kitatlas.
+	cursorMCP := mustRead(t, filepath.Join(home, ".cursor", "mcp.json"))
+	if !strings.Contains(cursorMCP, "user-db") || !strings.Contains(cursorMCP, "kitatlas") {
+		t.Fatalf("unexpected Cursor mcp.json:\n%s", cursorMCP)
+	}
+
+	// 3. Unplug all and confirm 100% clean removal + user content intact.
+	for _, ad := range All() {
+		if _, err := ad.Unplug(opts); err != nil {
+			t.Fatalf("unplug (%s): %v", ad.ID(), err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, ".gemini", "config", "plugins", "kitatlas")); !os.IsNotExist(err) {
+		t.Fatal("antigravity plugin dir should be removed after unplug")
+	}
+	if got := mustRead(t, filepath.Join(home, ".codex", "AGENTS.md")); strings.TrimSpace(got) != strings.TrimSpace(existingCodexAgents) {
+		t.Fatalf("Codex AGENTS.md not cleanly restored:\n%q", got)
+	}
+	if got := mustRead(t, filepath.Join(home, ".claude", "CLAUDE.md")); strings.TrimSpace(got) != strings.TrimSpace(existingClaudeMD) {
+		t.Fatalf("Claude CLAUDE.md not cleanly restored:\n%q", got)
+	}
+	if got := mustRead(t, filepath.Join(home, ".cursor", "mcp.json")); !strings.Contains(got, "user-db") || strings.Contains(got, "kitatlas") {
+		t.Fatalf("Cursor mcp.json not cleanly restored:\n%s", got)
+	}
+
+	// 4. Workspace Cursor .mdc plug + unplug.
+	wsOpts := PlugOptions{HomeDir: home, WorkspaceDir: ws, BinaryPath: "kitatlas"}
+	if _, err := (cursorAdapter{}).Plug(wsOpts); err != nil {
+		t.Fatalf("workspace cursor plug: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(ws, ".cursor", "rules", "kitatlas.mdc")); err != nil {
+		t.Fatalf("expected workspace kitatlas.mdc")
+	}
+	if _, err := (cursorAdapter{}).Unplug(wsOpts); err != nil {
+		t.Fatalf("workspace cursor unplug: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(ws, ".cursor", "rules", "kitatlas.mdc")); !os.IsNotExist(err) {
+		t.Fatal("expected workspace kitatlas.mdc removed on unplug")
+	}
+}
+
+func mustWrite(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mustRead(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return string(b)
+}

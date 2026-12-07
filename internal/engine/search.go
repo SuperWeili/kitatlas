@@ -18,15 +18,21 @@ type FindOptions struct {
 }
 
 // CompactHit is the ultra-low-token card returned by `kitatlas find --ai`.
+// Lifecycle fields (uninstall/install_method/installed_by/notes) are omitted by default to save tokens,
+// and populated only when full=true (`find --ai --full` or `show <id> --ai`).
 type CompactHit struct {
-	ID      string   `json:"id"`
-	Kind    string   `json:"kind"`
-	Harness string   `json:"harness,omitempty"`
-	Path    string   `json:"path"`
-	Usage   string   `json:"usage,omitempty"`
-	Summary string   `json:"summary,omitempty"`
-	Env     []string `json:"env,omitempty"`
-	OK      bool     `json:"ok"`
+	ID            string   `json:"id"`
+	Kind          string   `json:"kind"`
+	Harness       string   `json:"harness,omitempty"`
+	Path          string   `json:"path"`
+	Usage         string   `json:"usage,omitempty"`
+	Summary       string   `json:"summary,omitempty"`
+	Env           []string `json:"env,omitempty"`
+	Uninstall     string   `json:"uninstall,omitempty"`
+	InstallMethod string   `json:"install_method,omitempty"`
+	InstalledBy   string   `json:"installed_by,omitempty"`
+	Notes         string   `json:"notes,omitempty"`
+	OK            bool     `json:"ok"`
 }
 
 // CompactResult is the top-level JSON payload for `--ai` mode.
@@ -189,7 +195,8 @@ func hasWord(words []string, term string) bool {
 }
 
 // ToCompact converts matched assets into ultra-low-token AI cards with live path sanity check.
-func ToCompact(query string, assets []model.Asset, total int) CompactResult {
+// Set full=true to include uninstall instructions, install metadata, and notes.
+func ToCompact(query string, assets []model.Asset, total int, full bool) CompactResult {
 	hits := make([]CompactHit, 0, len(assets))
 	for _, a := range assets {
 		ok := pathReachable(a.Path)
@@ -205,6 +212,12 @@ func ToCompact(query string, assets []model.Asset, total int) CompactResult {
 		}
 		if hit.Harness == "local" {
 			hit.Harness = ""
+		}
+		if full {
+			hit.Uninstall = model.TruncateSummary(a.Uninstall, 200)
+			hit.InstallMethod = a.InstallMethod
+			hit.InstalledBy = a.InstalledBy
+			hit.Notes = model.TruncateSummary(a.Notes, 160)
 		}
 		hits = append(hits, hit)
 	}

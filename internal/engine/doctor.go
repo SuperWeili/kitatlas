@@ -56,7 +56,7 @@ func Doctor(assets []model.Asset) DoctorReport {
 			})
 		}
 
-		for _, field := range []string{a.Summary, a.Usage, a.Path} {
+		for _, field := range []string{a.Summary, a.Usage, a.Uninstall, a.Notes, a.Path} {
 			if redact.HasSuspiciousSecret(field) {
 				assetBad = true
 				rep.Issues = append(rep.Issues, Issue{
