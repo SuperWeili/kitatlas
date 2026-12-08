@@ -81,7 +81,7 @@ func (o PlugOptions) versionOrDefault() string {
 	if strings.TrimSpace(o.Version) != "" {
 		return o.Version
 	}
-	return "0.3.0"
+	return "0.3.1"
 }
 
 func quoteArg(s string) string {

@@ -9,6 +9,7 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/engine"
 	"github.com/SuperWeili/kitatlas/internal/model"
 	"github.com/SuperWeili/kitatlas/internal/scanner"
+	"github.com/SuperWeili/kitatlas/internal/uninstaller"
 )
 
 func useColor() bool {
@@ -43,8 +44,8 @@ Local-First AI & Dev Asset Atlas — fast discovery, zero secrets, minimal token
 %s
   kitatlas scan [--json] [--workspace DIR]       Read-only full scan & X-ray summary
   kitatlas find [QUERY] [--ai] [--full] [--fresh] Fast lookup (--ai = ~65 token JSON)
-  kitatlas show <ID|NAME> [--ai]                 Full asset ID card (usage, uninstall, notes)
-  kitatlas uninstall <ID|NAME> [--clean-record]  Safe read-only uninstall guide & ledger cleanup
+  kitatlas show <ID|NAME> [--ai]                 Full asset details (usage, uninstall, notes)
+  kitatlas uninstall <ID|NAME> [--yes]           Preview or execute safe one-click uninstall (Trash / .bak)
   kitatlas add --name N --path P [OPTIONS]       Register app/runtime/script (+ --uninstall)
   kitatlas rm <ID|NAME>                          Remove a manually registered entry
   kitatlas audit [--json]                        Inspect baseline token bloat & duplicate MCPs
@@ -186,9 +187,8 @@ func renderAssetDetail(a model.Asset) {
 	fmt.Printf("  %-14s %s\n\n", cDim("Updated:"), a.UpdatedAt)
 }
 
-func renderUninstallGuide(a model.Asset) {
+func renderUninstallGuide(a model.Asset, plan uninstaller.Plan) {
 	fmt.Printf("\n%s %s\n%s\n", cBold(cYellow("KitAtlas Safe Uninstall Guide:")), cBold(a.Name), cDim(strings.Repeat("─", 70)))
-	fmt.Printf("  %s KitAtlas never auto-executes destructive commands from JSON.\n\n", cDim("Safety:"))
 	fmt.Printf("  %-15s %s\n", cDim("Asset ID:"), a.ID)
 	fmt.Printf("  %-15s %s\n", cDim("Location:"), a.Path)
 	if a.InstallMethod != "" {
@@ -200,14 +200,23 @@ func renderUninstallGuide(a model.Asset) {
 	if len(a.EnvKeys) > 0 {
 		fmt.Printf("  %-15s %s\n", cDim("Env to Review:"), strings.Join(a.EnvKeys, ", "))
 	}
-	fmt.Printf("\n  %s\n", cBold("Uninstall Steps:"))
-	if a.Uninstall != "" {
-		fmt.Printf("    %s\n", a.Uninstall)
+	fmt.Printf("\n  %s\n", cBold("One-Click Uninstall Plan:"))
+	if plan.CanUninstall {
+		fmt.Printf("    %s\n", plan.SummaryEN)
+		if len(plan.Command) > 0 {
+			fmt.Printf("    %s %s\n", cDim("Command:"), strings.Join(plan.Command, " "))
+		} else if plan.TargetPath != "" {
+			fmt.Printf("    %s %s\n", cDim("Target:"), plan.TargetPath)
+		}
+		fmt.Printf("\n  %s Execute now: %s\n\n",
+			cDim("Run:"), cCyan("kitatlas uninstall \""+a.ID+"\" --yes"))
 	} else {
-		fmt.Printf("    %s\n", cYellow("(No explicit uninstall steps recorded yet. Review the Location & Install Method above before removing.)"))
+		fmt.Printf("    %s\n", cYellow(plan.BlockReasonEN))
+		if a.Uninstall != "" {
+			fmt.Printf("    %s %s\n", cDim("Recorded steps:"), a.Uninstall)
+		}
+		fmt.Println()
 	}
-	fmt.Printf("\n  %s After uninstalling, clean the ledger with: %s\n\n",
-		cDim("Cleanup:"), cCyan("kitatlas uninstall "+a.ID+" --clean-record"))
 }
 
 func renderPlugActions(harness string, actions []adapter.Action, dryRun, isUnplug bool) {

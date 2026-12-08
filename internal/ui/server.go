@@ -27,6 +27,7 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/redact"
 	"github.com/SuperWeili/kitatlas/internal/scanner"
 	"github.com/SuperWeili/kitatlas/internal/store"
+	"github.com/SuperWeili/kitatlas/internal/uninstaller"
 )
 
 //go:embed index.html
@@ -48,6 +49,15 @@ type Options struct {
 	Stderr       io.Writer
 }
 
+// AssetView extends model.Asset with precomputed one-click uninstall capability metadata for the UI.
+type AssetView struct {
+	model.Asset
+	CanUninstall    bool   `json:"can_uninstall"`
+	UninstallAction string `json:"uninstall_action,omitempty"`
+	BlockReason     string `json:"block_reason,omitempty"`
+	BlockReasonEN   string `json:"block_reason_en,omitempty"`
+}
+
 // Server serves the embedded zero-dependency KitAtlas dashboard and authenticated local REST API.
 type Server struct {
 	opts      Options
@@ -57,6 +67,9 @@ type Server struct {
 	mu        sync.Mutex
 	revealFn  func(string) error
 	scanFn    func(ctx context.Context, opts scanner.Options) (scanner.Result, error)
+	trashFn   func(string) error
+	execFn    func(ctx context.Context, name string, args ...string) ([]byte, error)
+	homeDir   string
 }
 
 // StatePayload is the unified initial/refreshed state snapshot returned by GET /api/state and mutations.
@@ -67,7 +80,7 @@ type StatePayload struct {
 	SidecarMode       bool                `json:"sidecar_mode"`
 	SnapshotUpdatedAt string              `json:"snapshot_updated_at,omitempty"`
 	Harnesses         []string            `json:"harnesses"`
-	Assets            []model.Asset       `json:"assets"`
+	Assets            []AssetView         `json:"assets"`
 	Audit             engine.AuditReport  `json:"audit"`
 	Doctor            engine.DoctorReport `json:"doctor"`
 	Config            model.Config        `json:"config"`
@@ -91,7 +104,7 @@ func NewServer(opts Options) (*Server, error) {
 		}
 	}
 	if strings.TrimSpace(opts.Version) == "" {
-		opts.Version = "0.3.0"
+		opts.Version = "0.3.1"
 	}
 	if opts.Stdout == nil {
 		opts.Stdout = os.Stdout
@@ -104,12 +117,14 @@ func NewServer(opts Options) (*Server, error) {
 	if opts.SidecarMode {
 		preload = loadPreloadJS()
 	}
+	homeDir, _ := os.UserHomeDir()
 
 	return &Server{
 		opts:      opts,
 		store:     st,
 		token:     tok,
 		preloadJS: preload,
+		homeDir:   homeDir,
 		revealFn:  RevealInFileManager,
 		scanFn: func(ctx context.Context, sopts scanner.Options) (scanner.Result, error) {
 			return scanner.RunAll(ctx, sopts, scanner.DefaultScanners())
@@ -129,6 +144,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/scan", s.requireAuth(s.handleScan))
 	mux.HandleFunc("/api/assets", s.requireAuth(s.handleAssets))
 	mux.HandleFunc("/api/open-dir", s.requireAuth(s.handleOpenDir))
+	mux.HandleFunc("/api/uninstall/plan", s.requireAuth(s.handleUninstallPlan))
+	mux.HandleFunc("/api/uninstall", s.requireAuth(s.handleUninstall))
 	mux.HandleFunc("/api/config", s.requireAuth(s.handleConfig))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -293,6 +310,84 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		"duration_ms": res.DurationMS,
 		"warnings":    res.Warnings,
 		"state":       state,
+	})
+}
+
+func (s *Server) handleUninstallPlan(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "id is required"})
+		return
+	}
+	asset, ok, err := s.findAssetByID(id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "asset not found"})
+		return
+	}
+	plan := uninstaller.BuildPlan(asset, s.uninstallerOptions())
+	writeJSON(w, http.StatusOK, plan)
+}
+
+func (s *Server) handleUninstall(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	var req struct {
+		ID        string `json:"id"`
+		Workspace string `json:"workspace"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	id := strings.TrimSpace(req.ID)
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "id is required"})
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	asset, ok, err := s.findAssetByID(id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "asset not found"})
+		return
+	}
+
+	res, err := uninstaller.Execute(r.Context(), asset, s.uninstallerOptions())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+
+	// Clean any matching manual entry in registry.json and refresh snapshot so the item vanishes immediately.
+	_, _, _ = s.store.RemoveManual(asset.ID)
+	wsDir := s.resolveWorkspace(req.Workspace)
+	_, _ = s.runScanLocked(r.Context(), wsDir)
+
+	state, err := s.buildStateLocked(wsDir)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"result": res,
+		"state":  state,
 	})
 }
 
@@ -514,24 +609,16 @@ func (s *Server) handleOpenDir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	assets, err := s.store.LoadAll()
+	asset, ok, err := s.findAssetByID(id)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	var targetPath string
-	found := false
-	for _, a := range assets {
-		if a.ID == id {
-			targetPath = strings.TrimSpace(a.Path)
-			found = true
-			break
-		}
-	}
-	if !found {
+	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "asset not found"})
 		return
 	}
+	targetPath := strings.TrimSpace(asset.Path)
 	lower := strings.ToLower(targetPath)
 	if targetPath == "" || strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") ||
 		strings.HasPrefix(targetPath, `\\`) || strings.HasPrefix(targetPath, "//") {
@@ -654,6 +741,28 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) findAssetByID(id string) (model.Asset, bool, error) {
+	assets, err := s.store.LoadAll()
+	if err != nil {
+		return model.Asset{}, false, err
+	}
+	for _, a := range assets {
+		if a.ID == id {
+			return a, true, nil
+		}
+	}
+	return model.Asset{}, false, nil
+}
+
+func (s *Server) uninstallerOptions() uninstaller.Options {
+	return uninstaller.Options{
+		HomeDir:   s.homeDir,
+		StoreHome: s.store.HomeDir,
+		TrashFn:   s.trashFn,
+		ExecFn:    s.execFn,
+	}
+}
+
 func (s *Server) buildState(ctx context.Context, allowInitialScan bool) (StatePayload, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -672,9 +781,12 @@ func (s *Server) runScanLocked(ctx context.Context, wsDir string) (scanner.Resul
 	if err != nil {
 		return scanner.Result{}, err
 	}
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		return scanner.Result{}, err
+	homeDir := s.homeDir
+	if homeDir == "" {
+		homeDir, err = os.UserHomeDir()
+		if err != nil {
+			return scanner.Result{}, err
+		}
 	}
 	res, err := s.scanFn(ctx, scanner.Options{
 		HomeDir:      homeDir,
@@ -705,7 +817,6 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 	auditRep := engine.Audit(assets)
 	docRep := engine.Doctor(assets)
 
-	// Reflect live doctor findings on each asset's health field for immediate UI badges.
 	issueLevel := make(map[string]string, len(docRep.Issues))
 	for _, iss := range docRep.Issues {
 		if iss.Code == "MISSING_PATH" {
@@ -716,16 +827,27 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 			issueLevel[iss.AssetID] = "warning"
 		}
 	}
+
+	uOpts := s.uninstallerOptions()
 	harnessSet := make(map[string]struct{})
-	for i := range assets {
-		if lvl, ok := issueLevel[assets[i].ID]; ok {
-			assets[i].Health = lvl
+	views := make([]AssetView, 0, len(assets))
+	for _, a := range assets {
+		if lvl, ok := issueLevel[a.ID]; ok {
+			a.Health = lvl
 		} else {
-			assets[i].Health = "ok"
+			a.Health = "ok"
 		}
-		if assets[i].Harness != "" {
-			harnessSet[assets[i].Harness] = struct{}{}
+		if a.Harness != "" {
+			harnessSet[a.Harness] = struct{}{}
 		}
+		plan := uninstaller.BuildPlan(a, uOpts)
+		views = append(views, AssetView{
+			Asset:           a,
+			CanUninstall:    plan.CanUninstall,
+			UninstallAction: string(plan.Action),
+			BlockReason:     plan.BlockReason,
+			BlockReasonEN:   plan.BlockReasonEN,
+		})
 	}
 	harnesses := make([]string, 0, len(harnessSet))
 	for h := range harnessSet {
@@ -745,7 +867,7 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 		SidecarMode:       s.opts.SidecarMode,
 		SnapshotUpdatedAt: snapUpdated,
 		Harnesses:         harnesses,
-		Assets:            assets,
+		Assets:            views,
 		Audit:             auditRep,
 		Doctor:            docRep,
 		Config:            cfg,
@@ -834,7 +956,6 @@ func isLocalHostHeader(host string) bool {
 func isAllowedOrigin(origin string) bool {
 	origin = strings.TrimSpace(origin)
 	if origin == "" || origin == "null" {
-		// Same-origin non-browser clients and SafeContentFrame blob documents omit Origin or send "null".
 		return true
 	}
 	u, err := url.Parse(origin)

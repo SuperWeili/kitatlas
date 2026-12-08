@@ -20,9 +20,10 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/scanner"
 	"github.com/SuperWeili/kitatlas/internal/store"
 	"github.com/SuperWeili/kitatlas/internal/ui"
+	"github.com/SuperWeili/kitatlas/internal/uninstaller"
 )
 
-var version = "0.3.0-dev"
+var version = "0.3.1-dev"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -224,14 +225,15 @@ func cmdShow(homeOverride string, args []string) int {
 
 func cmdUninstall(homeOverride string, args []string) int {
 	fs := flag.NewFlagSet("uninstall", flag.ContinueOnError)
+	execYes := fs.Bool("yes", false, "Execute the safe uninstall plan immediately (moves files to OS Trash / backs up MCP configs)")
 	cleanRecord := fs.Bool("clean-record", false, "Remove the manual registry entry after you have uninstalled the software")
-	asJSON := fs.Bool("json", false, "Output uninstall guidance as JSON")
-	if err := fs.Parse(reorderFlags(args, map[string]bool{"clean-record": true, "json": true})); err != nil {
+	asJSON := fs.Bool("json", false, "Output uninstall plan/result as JSON")
+	if err := fs.Parse(reorderFlags(args, map[string]bool{"yes": true, "clean-record": true, "json": true})); err != nil {
 		return 2
 	}
 	query := strings.TrimSpace(strings.Join(fs.Args(), " "))
 	if query == "" {
-		fmt.Fprintln(os.Stderr, "usage: kitatlas uninstall <id-or-name> [--clean-record]")
+		fmt.Fprintln(os.Stderr, "usage: kitatlas uninstall <id-or-name> [--yes] [--clean-record]")
 		return 2
 	}
 
@@ -241,14 +243,40 @@ func cmdUninstall(homeOverride string, args []string) int {
 		return 1
 	}
 
+	st, err := store.Open(homeOverride)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	homeDir, _ := os.UserHomeDir()
+	uOpts := uninstaller.Options{HomeDir: homeDir, StoreHome: st.HomeDir}
+	plan := uninstaller.BuildPlan(*asset, uOpts)
+
+	if *execYes {
+		res, uerr := uninstaller.Execute(context.Background(), *asset, uOpts)
+		if uerr != nil {
+			fmt.Fprintf(os.Stderr, "uninstall failed: %v\n", uerr)
+			return 1
+		}
+		_, _, _ = st.RemoveManual(asset.ID)
+		refreshSnapshotQuiet(homeOverride)
+		if *asJSON {
+			printJSON(map[string]any{"ok": true, "plan": plan, "result": res}, true)
+			return 0
+		}
+		fmt.Printf("%s %s\n", cGreen("✔"), res.MessageEN)
+		if res.BackupPath != "" {
+			fmt.Printf("  %s %s\n", cDim("Backup:"), res.BackupPath)
+		}
+		if len(res.EnvHint) > 0 {
+			fmt.Printf("  %s Review env var(s): %s\n", cYellow("!"), strings.Join(res.EnvHint, ", "))
+		}
+		return 0
+	}
+
 	cleaned := false
 	removedID := ""
 	if *cleanRecord {
-		st, err := store.Open(homeOverride)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: %v\n", err)
-			return 1
-		}
 		removedID, cleaned, err = st.RemoveManual(asset.ID)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error cleaning record: %v\n", err)
@@ -266,6 +294,7 @@ func cmdUninstall(homeOverride string, args []string) int {
 			"uninstall":      asset.Uninstall,
 			"env_keys":       asset.EnvKeys,
 			"notes":          asset.Notes,
+			"plan":           plan,
 		}
 		if *cleanRecord {
 			payload["cleaned_record"] = cleaned
@@ -277,7 +306,7 @@ func cmdUninstall(homeOverride string, args []string) int {
 		return 0
 	}
 
-	renderUninstallGuide(*asset)
+	renderUninstallGuide(*asset, plan)
 	if *cleanRecord {
 		if cleaned {
 			fmt.Printf("%s Removed %s from registry.json\n", cGreen("✔"), removedID)

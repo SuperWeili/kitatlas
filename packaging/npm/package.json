@@ -1,6 +1,6 @@
 {
   "name": "kitatlas",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Local-First AI & Dev Asset Atlas — thin SHA-256-verified launcher for the native Go kitatlas binary.",
   "license": "MIT",
   "repository": {

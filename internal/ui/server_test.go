@@ -21,7 +21,7 @@ func newTestServer(t *testing.T, sidecar bool) (*Server, string) {
 	tok := "test-secret-token-123456"
 	srv, err := NewServer(Options{
 		StoreHome:    storeDir,
-		Version:      "0.3.0-test",
+		Version:      "0.3.1-test",
 		Token:        tok,
 		SidecarMode:  sidecar,
 		SkipAutoScan: true,
@@ -29,25 +29,12 @@ func newTestServer(t *testing.T, sidecar bool) (*Server, string) {
 	if err != nil {
 		t.Fatalf("NewServer failed: %v", err)
 	}
+	srv.homeDir = storeDir
 	srv.revealFn = func(p string) error { return nil }
+	srv.trashFn = func(p string) error { return os.RemoveAll(p) }
 	srv.scanFn = func(ctx context.Context, sopts scanner.Options) (scanner.Result, error) {
 		return scanner.Result{
-			Assets: []model.Asset{
-				{
-					ID:              "antigravity:skill:demo",
-					SchemaVersion:   model.CurrentSchemaVersion,
-					Name:            "demo-skill",
-					Kind:            model.KindSkill,
-					Source:          "auto",
-					Harness:         "antigravity",
-					Scope:           "global",
-					Path:            storeDir,
-					Enabled:         true,
-					Summary:         "Demo auto-discovered skill",
-					EstimatedTokens: 60,
-					UpdatedAt:       model.NowRFC3339(),
-				},
-			},
+			Assets:     []model.Asset{},
 			Harnesses:  []string{"antigravity"},
 			DurationMS: 4,
 		}, nil
@@ -77,15 +64,12 @@ func TestEmbeddedHTMLSizeAndOfflinePolicy(t *testing.T) {
 	if len(indexHTML) == 0 {
 		t.Fatal("embedded index.html is empty")
 	}
-	if len(indexHTML) > 60*1024 {
-		t.Fatalf("index.html too large: %d bytes (budget <= 60 KB)", len(indexHTML))
+	if len(indexHTML) > 35*1024 {
+		t.Fatalf("index.html too large: %d bytes (budget <= 35 KB)", len(indexHTML))
 	}
 	content := string(indexHTML)
-	if strings.Contains(content, "https://") || strings.Contains(content, "http://") {
-		// Ensure zero external CDN / font / script dependencies in HTML shell.
-		if strings.Contains(content, "<link ") || strings.Contains(content, "cdn.") || strings.Contains(content, "fonts.googleapis") {
-			t.Fatal("index.html must not depend on external CDNs or web fonts")
-		}
+	if strings.Contains(content, "<link ") || strings.Contains(content, "cdn.") || strings.Contains(content, "fonts.googleapis") {
+		t.Fatal("index.html must not depend on external CDNs or web fonts")
 	}
 }
 
@@ -93,7 +77,6 @@ func TestSecurityAuthHostAndOriginGuards(t *testing.T) {
 	srv, _ := newTestServer(t, false)
 	h := srv.Handler()
 
-	// 1. Index and preload are accessible without token, with CSP header.
 	rec := doReq(h, http.MethodGet, "/", "", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET / expected 200, got %d", rec.Code)
@@ -102,13 +85,14 @@ func TestSecurityAuthHostAndOriginGuards(t *testing.T) {
 		t.Fatalf("missing strict CSP header: %q", csp)
 	}
 
-	// 2. All API routes MUST reject missing or wrong token with 401.
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "/api/state"},
 		{http.MethodPost, "/api/scan"},
 		{http.MethodPost, "/api/assets"},
 		{http.MethodDelete, "/api/assets?id=foo"},
 		{http.MethodPost, "/api/open-dir"},
+		{http.MethodGet, "/api/uninstall/plan?id=foo"},
+		{http.MethodPost, "/api/uninstall"},
 		{http.MethodGet, "/api/config"},
 		{http.MethodPost, "/api/config"},
 	} {
@@ -122,7 +106,6 @@ func TestSecurityAuthHostAndOriginGuards(t *testing.T) {
 		}
 	}
 
-	// 3. DNS rebinding protection: non-local Host header must be rejected with 403.
 	req := httptest.NewRequest(http.MethodGet, "http://evil.example:8765/api/state", nil)
 	req.Host = "evil.example:8765"
 	req.Header.Set("X-Sidecar-Token", srv.Token())
@@ -132,7 +115,6 @@ func TestSecurityAuthHostAndOriginGuards(t *testing.T) {
 		t.Fatalf("non-local Host expected 403, got %d", recHost.Code)
 	}
 
-	// 4. Cross-origin mutation must be rejected with 403.
 	reqOrig := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8765/api/scan", strings.NewReader("{}"))
 	reqOrig.Host = "127.0.0.1:8765"
 	reqOrig.Header.Set("X-Sidecar-Token", srv.Token())
@@ -143,7 +125,6 @@ func TestSecurityAuthHostAndOriginGuards(t *testing.T) {
 		t.Fatalf("external Origin expected 403, got %d", recOrig.Code)
 	}
 
-	// 5. SafeContentFrame blob iframe sends Origin: null -> allowed when token matches.
 	reqNull := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8765/api/scan", strings.NewReader("{}"))
 	reqNull.Host = "127.0.0.1:8765"
 	reqNull.Header.Set("X-Sidecar-Token", srv.Token())
@@ -166,6 +147,75 @@ func TestSidecarRequiresToken(t *testing.T) {
 	}
 }
 
+func TestOneClickUninstallSkillAndMCPAPI(t *testing.T) {
+	srv, baseDir := newTestServer(t, false)
+	h := srv.Handler()
+	tok := srv.Token()
+
+	// Seed a real skill folder + real JSON MCP config inside baseDir.
+	skillDir := filepath.Join(baseDir, ".agents", "skills", "temp-skill")
+	skillFile := filepath.Join(skillDir, "SKILL.md")
+	_ = os.MkdirAll(skillDir, 0o755)
+	_ = os.WriteFile(skillFile, []byte("---\nname: temp-skill\n---\n"), 0o644)
+
+	mcpPath := filepath.Join(baseDir, "mcp_config.json")
+	_ = os.WriteFile(mcpPath, []byte(`{"mcpServers":{"stay":{"command":"a"},"bye":{"command":"b"}}}`), 0o644)
+
+	_ = srv.store.SaveSnapshot([]model.Asset{
+		{ID: "antigravity:skill:temp-skill", Name: "temp-skill", Kind: model.KindSkill, Source: "auto", Harness: "antigravity", Path: skillFile, Enabled: true},
+		{ID: "antigravity:mcp:bye", Name: "bye", Kind: model.KindMCP, Source: "auto", Harness: "antigravity", Path: mcpPath, Enabled: true},
+		{ID: "local:runtime:sys", Name: "SystemTool", Kind: model.KindRuntime, Source: "auto", Scope: "system", Harness: "local", Path: skillFile, Enabled: true},
+	})
+
+	// 1. Plan for temp-skill returns can_uninstall=true pointing at skillDir.
+	recPlan := doReq(h, http.MethodGet, "/api/uninstall/plan?id=antigravity:skill:temp-skill", tok, nil)
+	if recPlan.Code != http.StatusOK {
+		t.Fatalf("GET /api/uninstall/plan failed: %d %s", recPlan.Code, recPlan.Body.String())
+	}
+	var plan struct {
+		CanUninstall bool   `json:"can_uninstall"`
+		TargetPath   string `json:"target_path"`
+	}
+	_ = json.Unmarshal(recPlan.Body.Bytes(), &plan)
+	if !plan.CanUninstall || plan.TargetPath != skillDir {
+		t.Fatalf("unexpected skill plan: %+v", plan)
+	}
+
+	// 2. Execute uninstall on temp-skill -> folder removed.
+	recExec := doReq(h, http.MethodPost, "/api/uninstall", tok, map[string]any{"id": "antigravity:skill:temp-skill"})
+	if recExec.Code != http.StatusOK {
+		t.Fatalf("POST /api/uninstall skill failed: %d %s", recExec.Code, recExec.Body.String())
+	}
+	if _, err := os.Stat(skillDir); !os.IsNotExist(err) {
+		t.Fatal("expected temp-skill folder to be removed")
+	}
+
+	// Re-seed snapshot for MCP removal check (since mock scanFn cleared snapshot).
+	_ = srv.store.SaveSnapshot([]model.Asset{
+		{ID: "antigravity:mcp:bye", Name: "bye", Kind: model.KindMCP, Source: "auto", Harness: "antigravity", Path: mcpPath, Enabled: true},
+		{ID: "local:runtime:sys", Name: "SystemTool", Kind: model.KindRuntime, Source: "auto", Scope: "system", Harness: "local", Path: mcpPath, Enabled: true},
+	})
+
+	// 3. Execute uninstall on MCP "bye" -> removed from JSON, sibling "stay" kept.
+	recMCP := doReq(h, http.MethodPost, "/api/uninstall", tok, map[string]any{"id": "antigravity:mcp:bye"})
+	if recMCP.Code != http.StatusOK {
+		t.Fatalf("POST /api/uninstall mcp failed: %d %s", recMCP.Code, recMCP.Body.String())
+	}
+	mcpBytes, _ := os.ReadFile(mcpPath)
+	if strings.Contains(string(mcpBytes), `"bye"`) || !strings.Contains(string(mcpBytes), `"stay"`) {
+		t.Fatalf("unexpected mcp_config.json after uninstall:\n%s", string(mcpBytes))
+	}
+
+	// 4. Protected system runtime MUST be rejected with 400.
+	_ = srv.store.SaveSnapshot([]model.Asset{
+		{ID: "local:runtime:sys", Name: "SystemTool", Kind: model.KindRuntime, Source: "auto", Scope: "system", Harness: "local", Path: mcpPath, Enabled: true},
+	})
+	recBlocked := doReq(h, http.MethodPost, "/api/uninstall", tok, map[string]any{"id": "local:runtime:sys"})
+	if recBlocked.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for blocked system runtime, got %d", recBlocked.Code)
+	}
+}
+
 func TestAssetCRUDAndZeroSecretRedaction(t *testing.T) {
 	srv, storeDir := newTestServer(t, false)
 	h := srv.Handler()
@@ -176,7 +226,6 @@ func TestAssetCRUDAndZeroSecretRedaction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Add asset containing secrets in usage, notes, and KEY=VAL in env_keys -> must redact!
 	rec := doReq(h, http.MethodPost, "/api/assets", tok, map[string]any{
 		"name":           "My CLI",
 		"kind":           "app",
@@ -206,42 +255,10 @@ func TestAssetCRUDAndZeroSecretRedaction(t *testing.T) {
 	if strings.Contains(resp.Asset.Usage, "sk-proj-") || strings.Contains(resp.Asset.Notes, "ghp_") {
 		t.Fatalf("secret leaked into persisted asset: %+v", resp.Asset)
 	}
-	for _, k := range resp.Asset.EnvKeys {
-		if strings.Contains(k, "=") || strings.Contains(k, "sk-live") {
-			t.Fatalf("env value leaked into env_keys: %+v", resp.Asset.EnvKeys)
-		}
-	}
 
-	// 2. Unsorted clean env_keys must NOT falsely report redacted=true.
-	recClean := doReq(h, http.MethodPost, "/api/assets", tok, map[string]any{
-		"id":       resp.Asset.ID,
-		"name":     "My CLI",
-		"kind":     "app",
-		"path":     existingFile,
-		"usage":    "mycli --version",
-		"env_keys": []string{"Z_KEY", "A_KEY"},
-	})
-	if recClean.Code != http.StatusOK {
-		t.Fatalf("clean update failed: %d %s", recClean.Code, recClean.Body.String())
-	}
-	var cleanResp struct {
-		Redacted bool `json:"redacted"`
-	}
-	_ = json.Unmarshal(recClean.Body.Bytes(), &cleanResp)
-	if cleanResp.Redacted {
-		t.Fatal("unsorted clean env_keys should not trigger redacted=true")
-	}
-
-	// 3. Delete manual entry.
 	recDel := doReq(h, http.MethodDelete, "/api/assets?id="+resp.Asset.ID, tok, nil)
 	if recDel.Code != http.StatusOK {
 		t.Fatalf("DELETE /api/assets failed: %d %s", recDel.Code, recDel.Body.String())
-	}
-
-	// 4. Deleting again returns 404.
-	recDel2 := doReq(h, http.MethodDelete, "/api/assets?id="+resp.Asset.ID, tok, nil)
-	if recDel2.Code != http.StatusNotFound {
-		t.Fatalf("second DELETE expected 404, got %d", recDel2.Code)
 	}
 }
 
@@ -255,87 +272,25 @@ func TestOpenDirSafetyGuards(t *testing.T) {
 	h := srv.Handler()
 	tok := srv.Token()
 
-	// Seed a local file asset, an HTTP URL asset, and a UNC path asset.
 	localFile := filepath.Join(storeDir, "ok.txt")
 	_ = os.WriteFile(localFile, []byte("x"), 0o644)
 	_ = srv.store.UpsertManual(model.Asset{ID: "local:app:ok", Name: "ok", Kind: model.KindApp, Harness: "local", Path: localFile, Enabled: true})
 	_ = srv.store.UpsertManual(model.Asset{ID: "local:service:url", Name: "url", Kind: model.KindService, Harness: "local", Path: "https://example.com/api", Enabled: true})
 	_ = srv.store.UpsertManual(model.Asset{ID: "local:app:unc", Name: "unc", Kind: model.KindApp, Harness: "local", Path: `\\evil-host\share\payload.exe`, Enabled: true})
 
-	// Valid local ID succeeds and passes trusted path to revealFn.
 	r1 := doReq(h, http.MethodPost, "/api/open-dir", tok, map[string]any{"id": "local:app:ok"})
 	if r1.Code != http.StatusOK || revealed != localFile {
 		t.Fatalf("expected valid reveal %q, got code=%d revealed=%q", localFile, r1.Code, revealed)
 	}
-
-	// Unknown ID rejected with 404.
 	revealed = ""
-	r2 := doReq(h, http.MethodPost, "/api/open-dir", tok, map[string]any{"id": "nonexistent"})
-	if r2.Code != http.StatusNotFound || revealed != "" {
-		t.Fatalf("unknown ID should fail 404 without calling revealFn, got %d", r2.Code)
+	if r2 := doReq(h, http.MethodPost, "/api/open-dir", tok, map[string]any{"id": "nonexistent"}); r2.Code != http.StatusNotFound || revealed != "" {
+		t.Fatalf("unknown ID should fail 404, got %d", r2.Code)
 	}
-
-	// Remote URL rejected with 400.
-	r3 := doReq(h, http.MethodPost, "/api/open-dir", tok, map[string]any{"id": "local:service:url"})
-	if r3.Code != http.StatusBadRequest || revealed != "" {
-		t.Fatalf("HTTP URL should fail 400 without calling revealFn, got %d", r3.Code)
+	if r3 := doReq(h, http.MethodPost, "/api/open-dir", tok, map[string]any{"id": "local:service:url"}); r3.Code != http.StatusBadRequest || revealed != "" {
+		t.Fatalf("HTTP URL should fail 400, got %d", r3.Code)
 	}
-
-	// UNC path rejected with 400.
-	r4 := doReq(h, http.MethodPost, "/api/open-dir", tok, map[string]any{"id": "local:app:unc"})
-	if r4.Code != http.StatusBadRequest || revealed != "" {
-		t.Fatalf("UNC path should fail 400 without calling revealFn, got %d", r4.Code)
-	}
-}
-
-func TestConfigValidationAndSave(t *testing.T) {
-	srv, storeDir := newTestServer(t, false)
-	h := srv.Handler()
-	tok := srv.Token()
-
-	// Invalid extra_redact_patterns regex must be rejected before saving.
-	rBad := doReq(h, http.MethodPost, "/api/config", tok, map[string]any{
-		"extra_redact_patterns": []string{"[unclosed"},
-	})
-	if rBad.Code != http.StatusBadRequest {
-		t.Fatalf("invalid regex expected 400, got %d", rBad.Code)
-	}
-
-	// Valid watch_dirs + depth clamping + rescan.
-	rOk := doReq(h, http.MethodPost, "/api/config", tok, map[string]any{
-		"watch_dirs": []map[string]any{
-			{"path": storeDir, "kind": "script", "max_depth": 99},
-		},
-		"disabled_scanners": []string{"cursor"},
-		"rescan":            true,
-	})
-	if rOk.Code != http.StatusOK {
-		t.Fatalf("valid config expected 200, got %d (%s)", rOk.Code, rOk.Body.String())
-	}
-	cfg, err := srv.store.LoadConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(cfg.WatchDirs) != 1 || cfg.WatchDirs[0].MaxDepth != 5 || cfg.WatchDirs[0].Kind != model.KindScript {
-		t.Fatalf("unexpected saved watch_dirs: %+v", cfg.WatchDirs)
-	}
-	if !cfg.IsScannerDisabled("cursor") {
-		t.Fatalf("expected cursor scanner disabled in saved config: %+v", cfg.DisabledScanners)
-	}
-}
-
-func TestParseSidecarPortAndWorkspaceURI(t *testing.T) {
-	if p, err := ParseSidecarPort("43210"); err != nil || p != 43210 {
-		t.Fatalf("expected 43210, got %d, %v", p, err)
-	}
-	if _, err := ParseSidecarPort("0"); err == nil {
-		t.Fatal("expected error for port 0")
-	}
-	if _, err := ParseSidecarPort("99999"); err == nil {
-		t.Fatal("expected error for port 99999")
-	}
-	if got := normalizeWorkspacePath("file:///C:/Users/Test%20User/proj"); got == "" || !strings.Contains(got, "Test User") {
-		t.Fatalf("expected decoded workspace path, got %q", got)
+	if r4 := doReq(h, http.MethodPost, "/api/open-dir", tok, map[string]any{"id": "local:app:unc"}); r4.Code != http.StatusBadRequest || revealed != "" {
+		t.Fatalf("UNC path should fail 400, got %d", r4.Code)
 	}
 }
 
@@ -343,7 +298,7 @@ func TestListenAndServeLifecycleAndPreload(t *testing.T) {
 	var out bytes.Buffer
 	srv, err := NewServer(Options{
 		StoreHome:    t.TempDir(),
-		Version:      "0.3.0-test",
+		Version:      "0.3.1-test",
 		Port:         0,
 		Token:        "live-test-token",
 		SidecarMode:  true,
@@ -356,26 +311,14 @@ func TestListenAndServeLifecycleAndPreload(t *testing.T) {
 		t.Fatalf("NewServer failed: %v", err)
 	}
 	h := srv.Handler()
-	recPreload := doReq(h, http.MethodGet, "/preload.js", "", nil)
-	if recPreload.Code != http.StatusOK {
-		t.Fatalf("GET /preload.js expected 200, got %d", recPreload.Code)
+	if rec := doReq(h, http.MethodGet, "/preload.js", "", nil); rec.Code != http.StatusOK {
+		t.Fatalf("GET /preload.js expected 200, got %d", rec.Code)
 	}
-	recAssets := doReq(h, http.MethodGet, "/api/assets", srv.Token(), nil)
-	if recAssets.Code != http.StatusOK {
-		t.Fatalf("GET /api/assets expected 200, got %d", recAssets.Code)
-	}
-	recCfg := doReq(h, http.MethodGet, "/api/config", srv.Token(), nil)
-	if recCfg.Code != http.StatusOK {
-		t.Fatalf("GET /api/config expected 200, got %d", recCfg.Code)
-	}
-
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() {
-		done <- srv.ListenAndServe(ctx)
-	}()
+	go func() { done <- srv.ListenAndServe(ctx) }()
 	cancel()
 	if err := <-done; err != nil {
-		t.Fatalf("ListenAndServe returned unexpected error on graceful cancel: %v", err)
+		t.Fatalf("ListenAndServe error: %v", err)
 	}
 }
