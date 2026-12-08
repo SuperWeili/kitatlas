@@ -28,7 +28,13 @@ func parseMarkdownMeta(path string) (frontmatter, int64, string, error) {
 	text := string(data)
 	var fm frontmatter
 	trimmed := strings.TrimPrefix(text, "\uFEFF")
-	if strings.HasPrefix(trimmed, "---\n") || strings.HasPrefix(trimmed, "---\r\n") {
+	if strings.HasPrefix(trimmed, "---\r\n") {
+		rest := trimmed[5:]
+		if idx := strings.Index(rest, "\n---"); idx >= 0 {
+			rawFM := strings.TrimSuffix(rest[:idx], "\r")
+			_ = yaml.Unmarshal([]byte(rawFM), &fm)
+		}
+	} else if strings.HasPrefix(trimmed, "---\n") {
 		rest := trimmed[4:]
 		if idx := strings.Index(rest, "\n---"); idx >= 0 {
 			rawFM := rest[:idx]
@@ -119,13 +125,13 @@ func scanSkillDir(dir, harness, scope string, disabled map[string]bool) []model.
 }
 
 type mcpServerEntry struct {
-	Command   string            `json:"command"`
-	Args      []string          `json:"args"`
-	URL       string            `json:"url"`
-	ServerURL string            `json:"serverUrl"`
-	Env       map[string]string `json:"env"`
-	Headers   map[string]string `json:"headers"`
-	Disabled  bool              `json:"disabled"`
+	Command   string         `json:"command"`
+	Args      []string       `json:"args"`
+	URL       string         `json:"url"`
+	ServerURL string         `json:"serverUrl"`
+	Env       map[string]any `json:"env"`
+	Headers   map[string]any `json:"headers"`
+	Disabled  bool           `json:"disabled"`
 }
 
 // defaultMCPTokenBaseline is a conservative per-server schema token estimate when live handshake isn't run.
@@ -163,8 +169,8 @@ func parseMCPConfigFile(path, harness, scope string, enabledOverride *bool) []mo
 			usage = strings.TrimSpace(srv.Command + " " + strings.Join(scrubbedArgs, " "))
 		}
 		// Extract keys ONLY from env and headers; drop every single value immediately.
-		envKeys := redact.EnvKeysOnly(srv.Env)
-		for _, hk := range redact.EnvKeysOnly(srv.Headers) {
+		envKeys := redact.EnvKeysFromAny(srv.Env)
+		for _, hk := range redact.EnvKeysFromAny(srv.Headers) {
 			envKeys = append(envKeys, "HEADER:"+hk)
 		}
 		estTokens := 0
@@ -203,6 +209,10 @@ func scanRuleFile(path, harness, scope, displayName string, alwaysOn bool) *mode
 	if err != nil {
 		return nil
 	}
+	return buildRuleAsset(path, harness, scope, displayName, alwaysOn, fm, size, text)
+}
+
+func buildRuleAsset(path, harness, scope, displayName string, alwaysOn bool, fm frontmatter, size int64, text string) *model.Asset {
 	summary := model.TruncateSummary(fm.Description, 140)
 	if summary == "" {
 		summary = "Instruction rule file (" + displayName + ")"

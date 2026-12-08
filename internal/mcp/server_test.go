@@ -13,7 +13,7 @@ func TestMCPServeRegisterAndFind(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
-		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"kitatlas_register","arguments":{"name":"FFmpeg","kind":"app","path":"D:\\Tools\\ffmpeg","usage":"ffmpeg -i in.mp4 --token=sk-proj-secret1234567890 out.mp4","uninstall":"Remove D:\\Tools\\ffmpeg","method":"zip-extract","installed_by":"antigravity","tags":["video","ffmpeg"]}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"kitatlas_register","arguments":{"name":"FFmpeg","kind":"app","harness":"local","path":"D:\\Tools\\ffmpeg","usage":"ffmpeg -i in.mp4 --token=sk-proj-secret1234567890 out.mp4","uninstall":"Remove D:\\Tools\\ffmpeg","method":"zip-extract","installed_by":"antigravity","tags":["video","ffmpeg"]}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"kitatlas_find","arguments":{"query":"ffmpeg","full":false}}}`,
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"kitatlas_find","arguments":{"query":"ffmpeg","full":true}}}`,
 	}, "\n") + "\n"

@@ -19,14 +19,18 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/store"
 )
 
-var version = "0.2.0-dev"
+var version = "0.2.1-dev"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
 func run(rawArgs []string) int {
-	homeOverride, args := extractGlobalHome(rawArgs)
+	homeOverride, args, err := extractGlobalHome(rawArgs)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 2
+	}
 	if len(args) == 0 {
 		printHelp()
 		return 0
@@ -129,16 +133,25 @@ func cmdFind(homeOverride string, args []string) int {
 	fs := flag.NewFlagSet("find", flag.ContinueOnError)
 	aiMode := fs.Bool("ai", false, "Ultra-compact JSON output optimized for minimal LLM token usage")
 	full := fs.Bool("full", false, "Include uninstall steps, install method, installed_by, and notes in --ai mode")
+	fresh := fs.Bool("fresh", false, "Run a live read-only scan before searching")
 	asJSON := fs.Bool("json", false, "Full JSON output")
 	kind := fs.String("kind", "", "Filter by kind (skill|mcp|plugin|rule|runtime|app|script|service)")
 	harness := fs.String("harness", "", "Filter by harness (antigravity|codex|claude-code|cursor|local)")
 	limit := fs.Int("limit", 0, "Max results (default: 5 in --ai mode, 25 in human mode)")
 	all := fs.Bool("all", false, "Include disabled assets")
-	if err := fs.Parse(reorderFlags(args, map[string]bool{"ai": true, "full": true, "json": true, "all": true})); err != nil {
+	if err := fs.Parse(reorderFlags(args, map[string]bool{"ai": true, "full": true, "fresh": true, "json": true, "all": true})); err != nil {
 		return 2
 	}
 
-	assets, err := loadAssetsOrQuickScan(homeOverride)
+	var (
+		assets []model.Asset
+		err    error
+	)
+	if *fresh {
+		assets, err = loadFreshAssets(homeOverride)
+	} else {
+		assets, err = loadAssetsOrQuickScan(homeOverride)
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
@@ -223,8 +236,23 @@ func cmdUninstall(homeOverride string, args []string) int {
 		return 1
 	}
 
+	cleaned := false
+	removedID := ""
+	if *cleanRecord {
+		st, err := store.Open(homeOverride)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			return 1
+		}
+		removedID, cleaned, err = st.RemoveManual(asset.ID)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error cleaning record: %v\n", err)
+			return 1
+		}
+	}
+
 	if *asJSON {
-		printJSON(map[string]any{
+		payload := map[string]any{
 			"id":             asset.ID,
 			"name":           asset.Name,
 			"path":           asset.Path,
@@ -233,23 +261,20 @@ func cmdUninstall(homeOverride string, args []string) int {
 			"uninstall":      asset.Uninstall,
 			"env_keys":       asset.EnvKeys,
 			"notes":          asset.Notes,
-		}, true)
-	} else {
-		renderUninstallGuide(*asset)
+		}
+		if *cleanRecord {
+			payload["cleaned_record"] = cleaned
+			if removedID != "" {
+				payload["removed_id"] = removedID
+			}
+		}
+		printJSON(payload, true)
+		return 0
 	}
 
+	renderUninstallGuide(*asset)
 	if *cleanRecord {
-		st, err := store.Open(homeOverride)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: %v\n", err)
-			return 1
-		}
-		removedID, ok, err := st.RemoveManual(asset.ID)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "error cleaning record: %v\n", err)
-			return 1
-		}
-		if ok {
+		if cleaned {
 			fmt.Printf("%s Removed %s from registry.json\n", cGreen("✔"), removedID)
 		} else {
 			fmt.Printf("%s Entry %s is auto-discovered; run `kitatlas scan` after uninstalling to refresh the snapshot.\n", cDim("•"), asset.ID)
@@ -495,8 +520,44 @@ func cmdHook(homeOverride string, args []string) int {
 		_, _ = fmt.Fprintln(os.Stdout, "{}")
 		return 0
 	}
-	_ = hook.Handle(args[0], args[1], st.HomeDir, os.Stdin, os.Stdout)
+	_ = hook.Handle(hook.HandleOptions{
+		Harness:    args[0],
+		Event:      args[1],
+		StoreHome:  st.HomeDir,
+		BinaryPath: currentExecutablePath(),
+		PinHome:    strings.TrimSpace(homeOverride) != "",
+		OnExtensionChange: func() {
+			refreshSnapshotQuiet(homeOverride)
+		},
+	}, os.Stdin, os.Stdout)
 	return 0
+}
+
+func currentExecutablePath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "kitatlas"
+	}
+	if realExe, rerr := filepath.EvalSymlinks(exe); rerr == nil {
+		exe = realExe
+	}
+	return filepath.Clean(exe)
+}
+
+func refreshSnapshotQuiet(homeOverride string) {
+	st, cfg, homeDir, wsDir, err := initContext(homeOverride, "")
+	if err != nil {
+		return
+	}
+	res, err := scanner.RunAll(context.Background(), scanner.Options{
+		HomeDir:      homeDir,
+		WorkspaceDir: wsDir,
+		Config:       cfg,
+	}, scanner.DefaultScanners())
+	if err != nil {
+		return
+	}
+	_ = st.SaveSnapshot(res.Assets)
 }
 
 func cmdMCP(homeOverride string) int {
@@ -569,6 +630,27 @@ func initContext(homeOverride, workspaceFlag string) (*store.Store, model.Config
 	return st, cfg, homeDir, wsDir, nil
 }
 
+func loadFreshAssets(homeOverride string) ([]model.Asset, error) {
+	st, cfg, homeDir, wsDir, err := initContext(homeOverride, "")
+	if err != nil {
+		return nil, err
+	}
+	res, err := scanner.RunAll(context.Background(), scanner.Options{
+		HomeDir:      homeDir,
+		WorkspaceDir: wsDir,
+		Config:       cfg,
+	}, scanner.DefaultScanners())
+	if err != nil {
+		return nil, err
+	}
+	_ = st.SaveSnapshot(res.Assets)
+	all, err := st.LoadAll()
+	if err != nil {
+		return res.Assets, nil
+	}
+	return all, nil
+}
+
 func loadAssetsOrQuickScan(homeOverride string) ([]model.Asset, error) {
 	st, cfg, homeDir, wsDir, err := initContext(homeOverride, "")
 	if err != nil {
@@ -610,23 +692,29 @@ func resolveSingleAsset(homeOverride, query string) (*model.Asset, error) {
 }
 
 // extractGlobalHome parses `--home <dir>` or `--home=<dir>` anywhere in args so all subcommands honor it.
-func extractGlobalHome(args []string) (string, []string) {
+func extractGlobalHome(args []string) (string, []string, error) {
 	var home string
 	out := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if arg == "--home" && i+1 < len(args) {
+		if arg == "--home" {
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+				return "", nil, fmt.Errorf("--home requires a directory path")
+			}
 			home = args[i+1]
 			i++
 			continue
 		}
 		if strings.HasPrefix(arg, "--home=") {
 			home = strings.TrimPrefix(arg, "--home=")
+			if strings.TrimSpace(home) == "" {
+				return "", nil, fmt.Errorf("--home requires a directory path")
+			}
 			continue
 		}
 		out = append(out, arg)
 	}
-	return strings.TrimSpace(home), out
+	return strings.TrimSpace(home), out, nil
 }
 
 // reorderFlags lets users pass positional arguments before or after flags with Go's stdlib flag package.
@@ -642,7 +730,8 @@ func reorderFlags(args []string, boolFlags map[string]bool) []string {
 			flags = append(flags, arg)
 			if !strings.Contains(arg, "=") {
 				name := strings.TrimLeft(arg, "-")
-				if !boolFlags[name] && i+1 < len(args) {
+				isBool := name == "h" || name == "help" || (boolFlags != nil && boolFlags[name])
+				if !isBool && i+1 < len(args) {
 					i++
 					flags = append(flags, args[i])
 				}

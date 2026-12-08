@@ -82,9 +82,18 @@ func scanAGYPlugins(pluginsDir, scope string, overrides map[string]bool) []model
 			continue
 		}
 		pDir := filepath.Join(pluginsDir, entry.Name())
-		manifestPath := filepath.Join(pDir, "plugin.json")
-		data, err := os.ReadFile(manifestPath)
-		if err != nil {
+		var data []byte
+		for _, rel := range []string{
+			"plugin.json",
+			filepath.Join(".antigravity-plugin", "plugin.json"),
+			filepath.Join(".gemini-plugin", "plugin.json"),
+		} {
+			if b, rerr := os.ReadFile(filepath.Join(pDir, rel)); rerr == nil {
+				data = b
+				break
+			}
+		}
+		if len(data) == 0 {
 			continue
 		}
 		var manifest struct {

@@ -27,8 +27,9 @@ var builtinRules = []rule{
 	{regexp.MustCompile(`\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b`), Placeholder},
 	// URL basic-auth credentials: https://user:secret@host
 	{regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+\-.]*://[^:/@\s]+:)([^@\s]+)(@)`), "${1}" + Placeholder + "${3}"},
-	// Authorization headers / bearer tokens
+	// Authorization headers / bearer tokens / x-api-key headers
 	{regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9\-\._~\+\/]{8,}=*`), "${1} " + Placeholder},
+	{regexp.MustCompile(`(?i)\b(x-api-key)\s*[:=]\s*("[^"]+"|'[^']+'|[^\s"';,]+)`), "${1}: " + Placeholder},
 	// CLI flag secrets: --api-key=xxx, --token xxx, -p=xxx
 	{regexp.MustCompile(`(?i)(--?(?:api[-_]?key|access[-_]?token|auth[-_]?token|token|secret|password|passwd|client[-_]?secret)(?:=|\s+))("[^"]+"|'[^']+'|[^\s"']+)`), "${1}" + Placeholder},
 	// Inline env assignment: OPENAI_API_KEY=xxx
@@ -119,6 +120,7 @@ func SanitizeAsset(a *model.Asset, extra []*regexp.Regexp) {
 	if a == nil {
 		return
 	}
+	a.Name = ScrubText(a.Name, extra)
 	a.Summary = ScrubText(a.Summary, extra)
 	a.Usage = ScrubText(a.Usage, extra)
 	a.Uninstall = ScrubText(a.Uninstall, extra)
@@ -126,6 +128,9 @@ func SanitizeAsset(a *model.Asset, extra []*regexp.Regexp) {
 	a.Path = ScrubText(a.Path, extra)
 	for i, ep := range a.Endpoints {
 		a.Endpoints[i] = ScrubText(ep, extra)
+	}
+	for i, tag := range a.Tags {
+		a.Tags[i] = ScrubText(tag, extra)
 	}
 	if len(a.EnvKeys) > 0 {
 		seen := make(map[string]struct{}, len(a.EnvKeys))

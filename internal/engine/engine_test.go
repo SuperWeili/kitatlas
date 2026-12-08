@@ -17,13 +17,13 @@ func TestFindRankingAndCompactOutput(t *testing.T) {
 
 	assets := []model.Asset{
 		{
-			ID:      "local:runtime:jdk17",
-			Name:    "Java 17",
-			Kind:    model.KindRuntime,
-			Source:  "manual",
-			Harness: "local",
-			Path:    jdkPath,
-			Enabled: true,
+			ID:            "local:runtime:jdk17",
+			Name:          "Java 17",
+			Kind:          model.KindRuntime,
+			Source:        "manual",
+			Harness:       "local",
+			Path:          jdkPath,
+			Enabled:       true,
 			Summary:       "JDK 17.0.12 runtime for Maven and Gradle builds",
 			Usage:         "Set JAVA_HOME=" + jdkPath,
 			Uninstall:     "Remove " + jdkPath + " and clear JAVA_HOME",
@@ -66,6 +66,33 @@ func TestFindRankingAndCompactOutput(t *testing.T) {
 	javaHits, javaTotal := Find(assets, FindOptions{Query: "java", Limit: 5})
 	if javaTotal != 1 || javaHits[0].ID != "local:runtime:jdk17" {
 		t.Fatalf("expected only jdk17 for single-term java, got total=%d hits=%+v", javaTotal, javaHits)
+	}
+
+	// Notes and install_method search regression.
+	noteHits, _ := Find(assets, FindOptions{Query: "spring boot", Limit: 3})
+	if len(noteHits) != 1 || noteHits[0].ID != "local:runtime:jdk17" {
+		t.Fatalf("expected Notes search to match jdk17, got %+v", noteHits)
+	}
+	methodHits, _ := Find(assets, FindOptions{Query: "zip-extract", Limit: 3})
+	if len(methodHits) != 1 || methodHits[0].ID != "local:runtime:jdk17" {
+		t.Fatalf("expected InstallMethod search to match jdk17, got %+v", methodHits)
+	}
+
+	// Chinese punctuation splitting & short CJK term search regression.
+	cjkAssets := []model.Asset{
+		{
+			ID:      "local:script:video",
+			Name:    "视频压缩脚本",
+			Kind:    model.KindScript,
+			Harness: "local",
+			Path:    jdkPath,
+			Enabled: true,
+			Summary: "本地固化，用于视频构建与压制。",
+		},
+	}
+	cjkHits, _ := Find(cjkAssets, FindOptions{Query: "构建", Limit: 3})
+	if len(cjkHits) != 1 || cjkHits[0].ID != "local:script:video" {
+		t.Fatalf("expected CJK term search to match across full-width punctuation, got %+v", cjkHits)
 	}
 
 	compact := ToCompact("java maven", hits, total, false)
@@ -128,30 +155,62 @@ func TestAuditAndDoctor(t *testing.T) {
 			Enabled: true,
 			Usage:   "curl -H 'Authorization: Bearer supersecretvalue12345' https://api.example.com",
 		},
+		{
+			ID:      "local:app:envleak",
+			Name:    "envleak",
+			Kind:    model.KindApp,
+			Source:  "manual",
+			Harness: "local",
+			Path:    existingFile,
+			Enabled: true,
+			Usage:   "run",
+			EnvKeys: []string{"API_KEY=raw_leaked_secret"},
+		},
+		{
+			ID:              "antigravity:skill:dup-skill-1",
+			Name:            "harness-creator",
+			Kind:            model.KindSkill,
+			Harness:         "antigravity",
+			Path:            existingFile,
+			Enabled:         true,
+			EstimatedTokens: 60,
+		},
+		{
+			ID:              "antigravity:skill:dup-skill-2",
+			Name:            "harness-creator",
+			Kind:            model.KindSkill,
+			Harness:         "antigravity",
+			Path:            filepath.Join(tmp, "second-skill.md"),
+			Enabled:         true,
+			EstimatedTokens: 60,
+		},
 	}
 
 	rep := Audit(assets)
 	if len(rep.DuplicateMCPs) != 1 || rep.DuplicateMCPs[0].Name != "github" {
 		t.Fatalf("expected duplicate github MCP, got %+v", rep.DuplicateMCPs)
 	}
+	if len(rep.DuplicateSkills) != 1 || rep.DuplicateSkills[0].Name != "harness-creator" {
+		t.Fatalf("expected duplicate harness-creator skill, got %+v", rep.DuplicateSkills)
+	}
 	if len(rep.OversizedRules) != 1 {
 		t.Fatalf("expected 1 oversized rule, got %+v", rep.OversizedRules)
 	}
-	if rep.TotalBaselineTokens != 10100 {
-		t.Fatalf("expected 10100 total baseline tokens, got %d", rep.TotalBaselineTokens)
+	if rep.TotalBaselineTokens != 10220 {
+		t.Fatalf("expected 10220 total baseline tokens, got %d", rep.TotalBaselineTokens)
 	}
 
 	doc := Doctor(assets)
-	foundMissing, foundSecret := false, false
+	foundMissing, secretCount := false, 0
 	for _, iss := range doc.Issues {
 		if iss.Code == "MISSING_PATH" {
 			foundMissing = true
 		}
 		if iss.Code == "SUSPICIOUS_SECRET" {
-			foundSecret = true
+			secretCount++
 		}
 	}
-	if !foundMissing || !foundSecret {
-		t.Fatalf("expected MISSING_PATH and SUSPICIOUS_SECRET issues, got %+v", doc.Issues)
+	if !foundMissing || secretCount < 2 {
+		t.Fatalf("expected MISSING_PATH and >=2 SUSPICIOUS_SECRET issues (usage + env_keys), got %+v", doc.Issues)
 	}
 }

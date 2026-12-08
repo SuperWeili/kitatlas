@@ -25,18 +25,19 @@ func TestRunAllMultiHarnessAndRedaction(t *testing.T) {
 	ws := t.TempDir()
 	scriptsDir := filepath.Join(t.TempDir(), "my-scripts")
 
-	// Antigravity skill + plugin + MCP with secret
+	// Antigravity skill + plugin (.antigravity-plugin manifest) + MULTI-MCP with secret & numeric env
 	writeTestFile(t, filepath.Join(home, ".gemini", "config", "skills", "pdf-tool", "SKILL.md"),
-		"---\nname: pdf-tool\ndescription: Extract text and tables from PDFs.\n---\n# PDF Tool\n")
-	writeTestFile(t, filepath.Join(home, ".gemini", "config", "plugins", "demo-plug", "plugin.json"),
+		"---\r\nname: pdf-tool\r\ndescription: Extract text and tables from PDFs.\r\n---\r\n# PDF Tool\r\n")
+	writeTestFile(t, filepath.Join(home, ".gemini", "config", "plugins", "demo-plug", ".antigravity-plugin", "plugin.json"),
 		`{"name":"demo-plug","displayName":"Demo Plugin","description":"Sample AGY plugin"}`)
 	writeTestFile(t, filepath.Join(home, ".gemini", "config", "mcp_config.json"),
-		`{"mcpServers":{"github":{"command":"npx","args":["-y","@mcp/github","--token=ghp_1234567890abcdef1234567890abcdef"],"env":{"GITHUB_TOKEN":"ghp_secret_value_should_never_appear"}}}}`)
+		`{"mcpServers":{"github":{"command":"npx","args":["-y","@mcp/github","--token=ghp_1234567890abcdef1234567890abcdef"],"env":{"GITHUB_TOKEN":"ghp_secret_value_should_never_appear","PORT":8080}},"sqlite":{"command":"sqlite-mcp","args":["db.sqlite"]}}}`)
 
-	// Codex TOML MCP with secret
+	// Codex TOML with TWO MCP servers (regression test for P0 multi-MCP drop!) + global AGENTS.md
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	writeTestFile(t, filepath.Join(home, ".codex", "config.toml"),
-		"[mcp_servers.github]\ncommand = \"npx\"\nargs = [\"-y\", \"@mcp/github\"]\n[mcp_servers.github.env]\nOPENAI_API_KEY = \"sk-proj-supersecret1234567890\"\n")
+		"[mcp_servers.rea]\ncommand = \"rea\"\n[mcp_servers.node_repl]\ncommand = \"npx\"\nargs = [\"-y\", \"@mcp/node\"]\n[mcp_servers.node_repl.env]\nOPENAI_API_KEY = \"sk-proj-supersecret1234567890\"\n")
+	writeTestFile(t, filepath.Join(home, ".codex", "AGENTS.md"), "# Global Codex Rule\nUse KitAtlas.\n")
 
 	// Claude Code CLAUDE.md & .mcp.json
 	writeTestFile(t, filepath.Join(ws, "CLAUDE.md"), "# Project Rules\nAlways run tests before merging.\n")
@@ -47,8 +48,8 @@ func TestRunAllMultiHarnessAndRedaction(t *testing.T) {
 	writeTestFile(t, filepath.Join(ws, ".cursor", "rules", "style.mdc"),
 		"---\ndescription: Code style guidelines\nalwaysApply: true\n---\nUse gofmt.\n")
 
-	// User watched script directory
-	writeTestFile(t, filepath.Join(scriptsDir, "compress-video.py"),
+	// User watched script directory with spaces in filename & lowercase batch rem comment
+	writeTestFile(t, filepath.Join(scriptsDir, "compress video.py"),
 		"#!/usr/bin/env python3\n# Compress MP4 videos with ffmpeg CRF 24\nprint('ok')\n")
 
 	cfg := model.DefaultConfig()
@@ -64,8 +65,23 @@ func TestRunAllMultiHarnessAndRedaction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunAll error: %v", err)
 	}
-	if len(res.Assets) < 7 {
-		t.Fatalf("expected >= 7 assets across 4 harnesses + watchdirs, got %d: %+v", len(res.Assets), res.Assets)
+
+	// Verify multi-MCP regression: BOTH AGY MCPs (github + sqlite) AND BOTH Codex MCPs (rea + node_repl) must exist!
+	foundIDs := make(map[string]model.Asset, len(res.Assets))
+	for _, a := range res.Assets {
+		foundIDs[a.ID] = a
+	}
+	for _, wantID := range []string{
+		"antigravity:mcp:github",
+		"antigravity:mcp:sqlite",
+		"antigravity:plugin:demo-plug",
+		"codex:mcp:rea",
+		"codex:mcp:node_repl",
+		"codex:rule:agents.md-global",
+	} {
+		if _, ok := foundIDs[wantID]; !ok {
+			t.Fatalf("missing expected asset %q (found %d assets)", wantID, len(res.Assets))
+		}
 	}
 
 	// Verify ZERO secrets leaked into any asset field.
@@ -78,14 +94,14 @@ func TestRunAllMultiHarnessAndRedaction(t *testing.T) {
 		}
 	}
 
-	// Verify script comment extraction worked.
+	// Verify script comment extraction and quoting for path with spaces.
 	foundScript := false
 	for _, a := range res.Assets {
-		if a.Name == "compress-video" && strings.Contains(a.Summary, "ffmpeg CRF 24") {
+		if a.Name == "compress video" && strings.Contains(a.Summary, "ffmpeg CRF 24") && strings.Contains(a.Usage, `"`) {
 			foundScript = true
 		}
 	}
 	if !foundScript {
-		t.Fatalf("expected watchdirs scanner to extract script summary")
+		t.Fatalf("expected watchdirs scanner to extract script summary and quote spaces in usage")
 	}
 }

@@ -108,6 +108,10 @@ func RunAll(ctx context.Context, opts Options, scanners []Scanner) (Result, erro
 		redact.SanitizeAsset(&a, extraRedact)
 
 		pk := string(a.Kind) + "|" + a.Harness + "|" + normKey(a.Path)
+		if a.Kind == model.KindMCP {
+			// Multiple MCP servers legitimately share one config file (mcp_config.json / config.toml).
+			pk = string(a.Kind) + "|" + a.Harness + "|" + strings.ToLower(strings.TrimSpace(a.Name)) + "|" + normKey(a.Path)
+		}
 		if a.Path != "" {
 			if _, dup := seenPathKind[pk]; dup {
 				continue
@@ -152,6 +156,10 @@ func RunAll(ctx context.Context, opts Options, scanners []Scanner) (Result, erro
 func normKey(p string) string {
 	if p == "" {
 		return ""
+	}
+	lower := strings.ToLower(strings.TrimSpace(p))
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		return lower
 	}
 	p = filepath.Clean(p)
 	if runtime.GOOS == "windows" {

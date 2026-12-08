@@ -44,9 +44,9 @@ func TestScrubTextBuiltins(t *testing.T) {
 			want: "postgres://admin:<REDACTED>@localhost:5432/app",
 		},
 		{
-			name: "bearer header",
-			in:   "Authorization: Bearer abcdef1234567890xyz==",
-			want: "Authorization: Bearer <REDACTED>",
+			name: "bearer and x-api-key headers",
+			in:   "Authorization: Bearer abcdef1234567890xyz== x-api-key: superSecretHeaderKey99",
+			want: "Authorization: Bearer <REDACTED> x-api-key: <REDACTED>",
 		},
 		{
 			name: "cli flags with equals and space",
@@ -120,15 +120,24 @@ func TestSanitizeAssetAndHasSuspiciousSecret(t *testing.T) {
 	SanitizeAsset(nil, nil) // no-op safety
 
 	a := &model.Asset{
+		Name:      "Tool sk-proj-nameleak12345678",
 		Path:      "https://user:pass123@example.com/mcp",
 		Summary:   "uses sk-proj-1234567890abcdef",
 		Usage:     "cli --token=mysecretvalue123",
 		Uninstall: "rm -rf /opt/tool # token ghp_1234567890abcdef1234567890abcdef",
 		Notes:     "DB_PASSWORD=topsecretvalue",
+		Tags:      []string{"clean", "x-api-key=secretTagVal99"},
 		Endpoints: []string{"http://admin:pwd999@127.0.0.1:8080"},
 		EnvKeys:   []string{"OPENAI_API_KEY=leaked_value", "JAVA_HOME", "JAVA_HOME", " =bad"},
 	}
 	SanitizeAsset(a, nil)
+
+	if a.Name != "Tool <REDACTED>" {
+		t.Fatalf("unsanitized name: %q", a.Name)
+	}
+	if a.Tags[1] != "x-api-key: <REDACTED>" {
+		t.Fatalf("unsanitized tag: %q", a.Tags[1])
+	}
 
 	if a.Path != "https://user:<REDACTED>@example.com/mcp" {
 		t.Fatalf("unsanitized path: %q", a.Path)

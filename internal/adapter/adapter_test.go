@@ -16,11 +16,13 @@ func TestAllAdaptersDryRunIdempotencyAndLosslessUnplug(t *testing.T) {
 	existingCodexAgents := "# My Custom Codex Rules\nDo not delete me.\n"
 	existingCodexHooks := `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo user-hook"}]}]}}`
 	existingClaudeMD := "# My Global Claude Rules\nKeep intact.\n"
+	existingClaudeSettings := `{"theme":"dark","hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo claude-user-hook"}]}]}}`
 	existingCursorMCP := `{"mcpServers":{"user-db":{"command":"sqlite-mcp"}}}`
 
 	mustWrite(t, filepath.Join(home, ".codex", "AGENTS.md"), existingCodexAgents)
 	mustWrite(t, filepath.Join(home, ".codex", "hooks.json"), existingCodexHooks)
 	mustWrite(t, filepath.Join(home, ".claude", "CLAUDE.md"), existingClaudeMD)
+	mustWrite(t, filepath.Join(home, ".claude", "settings.json"), existingClaudeSettings)
 	mustWrite(t, filepath.Join(home, ".cursor", "mcp.json"), existingCursorMCP)
 
 	opts := PlugOptions{
@@ -53,10 +55,26 @@ func TestAllAdaptersDryRunIdempotencyAndLosslessUnplug(t *testing.T) {
 		}
 	}
 
-	// Verify Antigravity hooks.json sits at plugin root & pins binary + --home.
+	// Verify Antigravity hooks.json & rules/AGENTS.md line 2 pin binary + --home (P0-2 regression).
 	agyHooks := mustRead(t, filepath.Join(home, ".gemini", "config", "plugins", "kitatlas", "hooks.json"))
 	if !strings.Contains(agyHooks, "kitatlas.exe") || !strings.Contains(agyHooks, `D:\\DevHub\\kitatlas`) {
 		t.Fatalf("expected pinned binary and store home in AGY hooks.json, got:\n%s", agyHooks)
+	}
+	agyRules := mustRead(t, filepath.Join(home, ".gemini", "config", "plugins", "kitatlas", "rules", "AGENTS.md"))
+	if !strings.Contains(agyRules, `add --home D:\DevHub\kitatlas`) {
+		t.Fatalf("expected RuleMarkdown line 2 to pin --home on add, got:\n%s", agyRules)
+	}
+
+	// Verify Claude single SKILL.md (no duplicate in plugins/) and settings.json non-destructive merge.
+	if _, err := os.Stat(filepath.Join(home, ".claude", "plugins", "kitatlas", "skills", "kitatlas", "SKILL.md")); !os.IsNotExist(err) {
+		t.Fatal("Claude adapter must NOT write a duplicate SKILL.md inside plugins/kitatlas/skills/")
+	}
+	claudeSettings := mustRead(t, filepath.Join(home, ".claude", "settings.json"))
+	if !strings.Contains(claudeSettings, `"theme": "dark"`) || !strings.Contains(claudeSettings, "echo claude-user-hook") || strings.Count(claudeSettings, "claude-code post-tool") != 1 {
+		t.Fatalf("unexpected Claude settings.json:\n%s", claudeSettings)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude", "settings.json.kitatlas.bak")); err != nil {
+		t.Fatal("expected .kitatlas.bak for Claude settings.json")
 	}
 
 	// Verify Codex AGENTS.md kept user text + added exactly ONE KitAtlas marker block + created .bak.
@@ -94,6 +112,9 @@ func TestAllAdaptersDryRunIdempotencyAndLosslessUnplug(t *testing.T) {
 	}
 	if got := mustRead(t, filepath.Join(home, ".claude", "CLAUDE.md")); strings.TrimSpace(got) != strings.TrimSpace(existingClaudeMD) {
 		t.Fatalf("Claude CLAUDE.md not cleanly restored:\n%q", got)
+	}
+	if got := mustRead(t, filepath.Join(home, ".claude", "settings.json")); !strings.Contains(got, `"theme": "dark"`) || !strings.Contains(got, "echo claude-user-hook") || strings.Contains(got, "kitatlas") {
+		t.Fatalf("Claude settings.json not cleanly restored:\n%s", got)
 	}
 	if got := mustRead(t, filepath.Join(home, ".cursor", "mcp.json")); !strings.Contains(got, "user-db") || strings.Contains(got, "kitatlas") {
 		t.Fatalf("Cursor mcp.json not cleanly restored:\n%s", got)

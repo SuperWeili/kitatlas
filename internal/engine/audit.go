@@ -27,10 +27,11 @@ type HarnessAudit struct {
 	TotalBaselineTokens int    `json:"total_baseline_tokens"`
 }
 
-// DuplicateGroup highlights an MCP server configured redundantly across multiple harnesses or files.
+// DuplicateGroup highlights an MCP server or Skill configured redundantly across configs or roots.
 type DuplicateGroup struct {
 	Name      string   `json:"name"`
 	Harnesses []string `json:"harnesses"`
+	Paths     []string `json:"paths,omitempty"`
 	Count     int      `json:"count"`
 }
 
@@ -45,6 +46,7 @@ type AuditReport struct {
 	TotalMCPTokens       int                     `json:"total_mcp_tokens"`
 	TotalBaselineTokens  int                     `json:"total_baseline_tokens"`
 	DuplicateMCPs        []DuplicateGroup        `json:"duplicate_mcps,omitempty"`
+	DuplicateSkills      []DuplicateGroup        `json:"duplicate_skills,omitempty"`
 	OversizedRules       []model.Asset           `json:"oversized_rules,omitempty"`
 	Recommendations      []string                `json:"recommendations,omitempty"`
 }
@@ -57,7 +59,13 @@ func Audit(assets []model.Asset) AuditReport {
 	}
 
 	byHarness := make(map[string]*HarnessAudit)
-	mcpGroups := make(map[string][]string)
+	type dupAcc struct {
+		name      string
+		harnesses []string
+		paths     []string
+	}
+	mcpGroups := make(map[string]*dupAcc)
+	skillGroups := make(map[string]*dupAcc)
 
 	for _, a := range assets {
 		rep.CountsByKind[a.Kind]++
@@ -76,6 +84,14 @@ func Audit(assets []model.Asset) AuditReport {
 				if a.Enabled {
 					ha.SkillMetaTokens += a.EstimatedTokens
 					rep.TotalSkillMetaTokens += a.EstimatedTokens
+					skey := a.Harness + "|" + strings.ToLower(strings.TrimSpace(a.Name))
+					acc, ok := skillGroups[skey]
+					if !ok {
+						acc = &dupAcc{name: strings.ToLower(strings.TrimSpace(a.Name))}
+						skillGroups[skey] = acc
+					}
+					acc.harnesses = append(acc.harnesses, a.Harness)
+					acc.paths = append(acc.paths, a.Path)
 				}
 			case model.KindMCP:
 				ha.MCPs++
@@ -83,7 +99,13 @@ func Audit(assets []model.Asset) AuditReport {
 					ha.MCPTokens += a.EstimatedTokens
 					rep.TotalMCPTokens += a.EstimatedTokens
 					key := strings.ToLower(strings.TrimSpace(a.Name))
-					mcpGroups[key] = append(mcpGroups[key], a.Harness)
+					acc, ok := mcpGroups[key]
+					if !ok {
+						acc = &dupAcc{name: key}
+						mcpGroups[key] = acc
+					}
+					acc.harnesses = append(acc.harnesses, a.Harness)
+					acc.paths = append(acc.paths, a.Path)
 				}
 			case model.KindPlugin:
 				ha.Plugins++
@@ -112,19 +134,37 @@ func Audit(assets []model.Asset) AuditReport {
 	})
 	rep.TotalBaselineTokens = rep.TotalRuleTokens + rep.TotalSkillMetaTokens + rep.TotalMCPTokens
 
-	for name, harnesses := range mcpGroups {
-		if len(harnesses) < 2 {
+	for _, acc := range mcpGroups {
+		if len(acc.harnesses) < 2 {
 			continue
 		}
-		sort.Strings(harnesses)
+		sort.Strings(acc.harnesses)
+		sort.Strings(acc.paths)
 		rep.DuplicateMCPs = append(rep.DuplicateMCPs, DuplicateGroup{
-			Name:      name,
-			Harnesses: harnesses,
-			Count:     len(harnesses),
+			Name:      acc.name,
+			Harnesses: acc.harnesses,
+			Paths:     acc.paths,
+			Count:     len(acc.harnesses),
 		})
 	}
 	sort.Slice(rep.DuplicateMCPs, func(i, j int) bool {
 		return rep.DuplicateMCPs[i].Name < rep.DuplicateMCPs[j].Name
+	})
+
+	for _, acc := range skillGroups {
+		if len(acc.paths) < 2 {
+			continue
+		}
+		sort.Strings(acc.paths)
+		rep.DuplicateSkills = append(rep.DuplicateSkills, DuplicateGroup{
+			Name:      acc.name,
+			Harnesses: []string{acc.harnesses[0]},
+			Paths:     acc.paths,
+			Count:     len(acc.paths),
+		})
+	}
+	sort.Slice(rep.DuplicateSkills, func(i, j int) bool {
+		return rep.DuplicateSkills[i].Name < rep.DuplicateSkills[j].Name
 	})
 
 	if len(rep.OversizedRules) > 0 {
@@ -134,6 +174,10 @@ func Audit(assets []model.Asset) AuditReport {
 	if len(rep.DuplicateMCPs) > 0 {
 		rep.Recommendations = append(rep.Recommendations,
 			fmt.Sprintf("%d MCP server(s) are duplicated across configs; disable unused copies or scope them per workspace.", len(rep.DuplicateMCPs)))
+	}
+	if len(rep.DuplicateSkills) > 0 {
+		rep.Recommendations = append(rep.Recommendations,
+			fmt.Sprintf("%d skill(s) exist in multiple discovery roots within the same harness (higher priority shadows lower); remove stale copies.", len(rep.DuplicateSkills)))
 	}
 	if rep.TotalMCPTokens >= 7200 {
 		rep.Recommendations = append(rep.Recommendations,

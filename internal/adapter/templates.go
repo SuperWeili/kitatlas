@@ -76,10 +76,10 @@ func RuleMarkdown(harness string, opts PlugOptions) string {
 	hf := homeFlagSuffix(opts)
 	return fmt.Sprintf(`## KitAtlas Asset Discipline
 1. **Locate First**: Before searching disks or installing a tool/runtime/script/MCP/skill, run `+"`%s find \"<keywords>\" --ai%s`"+` to reuse what is already installed.
-2. **Record Installs**: After installing any tool/CLI/MCP/skill/plugin or writing a reusable script, run `+"`%s add`"+` (`+"`--path`"+`, `+"`--usage`"+`, `+"`--uninstall`"+`, `+"`--method`"+`, `+"`--installed-by %s`"+`).
+2. **Record Installs**: After installing any tool/CLI/MCP/skill/plugin or writing a reusable script, run `+"`%s add%s`"+` (`+"`--path`"+`, `+"`--usage`"+`, `+"`--uninstall`"+`, `+"`--method`"+`, `+"`--installed-by %s`"+`).
 3. **Track Removals**: When asked how to uninstall an asset, check `+"`%s show \"<name>\" --ai%s`"+`; after uninstalling, run `+"`%s rm \"<name>\"%s`"+`.
 4. **Zero Secrets**: Never pass raw API keys or passwords to KitAtlas; pass env var names only via `+"`--env`"+`.
-`, bin, hf, bin, harness, bin, hf, bin, hf)
+`, bin, hf, bin, hf, harness, bin, hf, bin, hf)
 }
 
 // CursorMDCRule wraps the 4-line rule in Cursor's modern .mdc frontmatter format.

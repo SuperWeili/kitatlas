@@ -10,9 +10,18 @@ import (
 	"time"
 )
 
+// HandleOptions configures execution of the two-stage anti-forgetting Hook state machine.
+type HandleOptions struct {
+	Harness           string
+	Event             string
+	StoreHome         string
+	BinaryPath        string // Pinned executable path so Stop reminders match the exact installed binary.
+	PinHome           bool   // When true, include `--home <StoreHome>` in Stop nudge commands to prevent split-brain.
+	OnExtensionChange func() // Optional callback invoked only on AI extension install/uninstall to keep snapshot fresh.
+}
+
 // IncomingPayload is a unified superset of Antigravity, Claude Code, and Codex CLI hook stdin JSON.
 type IncomingPayload struct {
-	// Common / Antigravity fields
 	ConversationID     string `json:"conversationId"`
 	SessionID          string `json:"session_id"`
 	HookEventName      string `json:"hookEventName"`
@@ -21,13 +30,11 @@ type IncomingPayload struct {
 	StopHookActive     bool   `json:"stop_hook_active"`
 	TerminationReason  string `json:"terminationReason"`
 
-	// Antigravity toolCall envelope
 	ToolCall *struct {
 		Name string         `json:"name"`
 		Args map[string]any `json:"args"`
 	} `json:"toolCall"`
 
-	// Claude Code / Codex tool_input envelope
 	ToolName  string         `json:"tool_name"`
 	ToolInput map[string]any `json:"tool_input"`
 	Command   string         `json:"command"`
@@ -42,7 +49,7 @@ type pendingState struct {
 
 // Handle executes the ultra-fast two-stage Hook state machine and always writes valid JSON to stdout.
 // Any internal read/parse error safely falls back to `{}` so the host AI loop is never disrupted.
-func Handle(harness, event, storeHome string, stdin io.Reader, stdout io.Writer) error {
+func Handle(opts HandleOptions, stdin io.Reader, stdout io.Writer) error {
 	raw, err := io.ReadAll(io.LimitReader(stdin, 512*1024))
 	if err != nil || len(strings.TrimSpace(string(raw))) == 0 {
 		return writeEmptyJSON(stdout)
@@ -60,17 +67,17 @@ func Handle(harness, event, storeHome string, stdin io.Reader, stdout io.Writer)
 		convID = "default"
 	}
 
-	pendingDir := filepath.Join(storeHome, "pending")
+	pendingDir := filepath.Join(opts.StoreHome, "pending")
 	statePath := filepath.Join(pendingDir, safeFileName(convID)+".json")
 
-	switch strings.ToLower(strings.TrimSpace(event)) {
+	switch strings.ToLower(strings.TrimSpace(opts.Event)) {
 	case "post-tool", "posttooluse":
-		handlePostTool(payload, pendingDir, statePath)
+		handlePostTool(opts, convID, payload, pendingDir, statePath)
 		// Critical invariant: PostToolUse NEVER overwrites command stdout; always emit `{}`.
 		return writeEmptyJSON(stdout)
 
 	case "stop":
-		resp := handleStop(strings.ToLower(strings.TrimSpace(harness)), payload, statePath)
+		resp := handleStop(opts, convID, payload, statePath)
 		return writeJSON(stdout, resp)
 
 	default:
@@ -78,8 +85,7 @@ func Handle(harness, event, storeHome string, stdin io.Reader, stdout io.Writer)
 	}
 }
 
-func handlePostTool(p IncomingPayload, pendingDir, statePath string) {
-	// Ignore failed commands so we never record a failed installation.
+func handlePostTool(opts HandleOptions, convID string, p IncomingPayload, pendingDir, statePath string) {
 	if strings.TrimSpace(p.Error) != "" {
 		return
 	}
@@ -90,59 +96,127 @@ func handlePostTool(p IncomingPayload, pendingDir, statePath string) {
 	det := ClassifyCommand(cmd)
 	switch det.Kind {
 	case EventRecorded:
-		// Agent already recorded/cleaned up via kitatlas add/rm; clear session debt.
-		_ = os.Remove(statePath)
+		settlePendingDebt(cmd, convID, pendingDir, statePath)
 		return
 	case EventInstall, EventUninstall:
 		pruneStalePending(pendingDir, 24*time.Hour)
-		st := loadPending(statePath, p.ConversationID)
+		st := loadPending(statePath, convID)
+		dup := false
 		for _, existing := range st.Items {
 			if existing.Kind == det.Kind && existing.Method == det.Method && existing.Target == det.Target {
-				return
+				dup = true
+				break
 			}
 		}
-		st.Items = append(st.Items, det)
-		st.Nudged = false
-		st.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-		_ = savePending(pendingDir, statePath, st)
+		if !dup {
+			st.Items = append(st.Items, det)
+			st.Nudged = false
+			st.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+			_ = savePendingAtomic(pendingDir, statePath, st)
+		}
+		if IsAIExtensionEvent(det) && opts.OnExtensionChange != nil {
+			opts.OnExtensionChange()
+		}
 	}
 }
 
-func handleStop(harness string, p IncomingPayload, statePath string) map[string]any {
-	// Hard anti-loop guard: never force a second continuation.
+// settlePendingDebt removes ONLY pending entries matched by the `kitatlas add`/`rm` command.
+// If the command has no extractable target matching any pending item, it clears the queue to avoid false nagging.
+func settlePendingDebt(cmd, convID, pendingDir, statePath string) {
+	st := loadPending(statePath, convID)
+	if len(st.Items) == 0 {
+		_ = os.Remove(statePath)
+		return
+	}
+	targets := ExtractLedgerTargets(cmd)
+	if len(targets) == 0 {
+		_ = os.Remove(statePath)
+		return
+	}
+
+	remaining := make([]Detection, 0, len(st.Items))
+	matchedAny := false
+	for _, item := range st.Items {
+		if itemMatchesTargets(item, targets) {
+			matchedAny = true
+			continue
+		}
+		remaining = append(remaining, item)
+	}
+
+	if !matchedAny || len(remaining) == 0 {
+		_ = os.Remove(statePath)
+		return
+	}
+	st.Items = remaining
+	st.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	_ = savePendingAtomic(pendingDir, statePath, st)
+}
+
+func itemMatchesTargets(item Detection, targets []string) bool {
+	itemTarget := strings.ToLower(strings.TrimSpace(item.Target))
+	itemBase := strings.ToLower(strings.TrimSuffix(filepath.Base(item.Target), filepath.Ext(item.Target)))
+	for _, t := range targets {
+		if t == "" || len(t) < 2 {
+			continue
+		}
+		if strings.Contains(itemTarget, t) || strings.Contains(t, itemTarget) {
+			return true
+		}
+		if itemBase != "" && len(itemBase) >= 2 && (strings.Contains(itemBase, t) || strings.Contains(t, itemBase)) {
+			return true
+		}
+	}
+	return false
+}
+
+func handleStop(opts HandleOptions, convID string, p IncomingPayload, statePath string) map[string]any {
+	harness := strings.ToLower(strings.TrimSpace(opts.Harness))
 	if p.ContinuationActive || p.StopHookActive {
 		return map[string]any{}
 	}
-	// Never block user cancel, errors, or token/invocation limits in Antigravity.
 	if harness == "antigravity" && p.TerminationReason != "" && p.TerminationReason != "NO_TOOL_CALL" {
 		return map[string]any{}
 	}
 
-	st := loadPending(statePath, p.ConversationID)
+	st := loadPending(statePath, convID)
 	if len(st.Items) == 0 || st.Nudged {
 		return map[string]any{}
 	}
 
-	// Mark nudged before returning so even if the agent declines to run kitatlas add, next Stop exits cleanly.
 	st.Nudged = true
 	st.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	_ = savePending(filepath.Dir(statePath), statePath, st)
+	_ = savePendingAtomic(filepath.Dir(statePath), statePath, st)
 
-	reason := buildNudgeReason(harness, st.Items)
+	reason := buildNudgeReason(opts, harness, st.Items)
 	if harness == "antigravity" {
 		return map[string]any{
 			"decision": "continue",
 			"reason":   reason,
 		}
 	}
-	// Claude Code & Codex CLI standard Stop block schema
 	return map[string]any{
 		"decision": "block",
 		"reason":   reason,
 	}
 }
 
-func buildNudgeReason(harness string, items []Detection) string {
+func buildNudgeReason(opts HandleOptions, harness string, items []Detection) string {
+	bin := strings.TrimSpace(opts.BinaryPath)
+	if bin == "" {
+		bin = "kitatlas"
+	} else if strings.ContainsAny(bin, " \t") {
+		bin = `"` + bin + `"`
+	}
+	homeFlag := ""
+	if opts.PinHome && strings.TrimSpace(opts.StoreHome) != "" {
+		h := opts.StoreHome
+		if strings.ContainsAny(h, " \t") {
+			h = `"` + h + `"`
+		}
+		homeFlag = " --home " + h
+	}
+
 	var installs, uninstalls []string
 	for _, it := range items {
 		if it.Kind == EventUninstall {
@@ -159,14 +233,14 @@ func buildNudgeReason(harness string, items []Detection) string {
 	var msgs []string
 	if len(installs) > 0 {
 		msgs = append(msgs, fmt.Sprintf(
-			"[KitAtlas] Detected unrecorded tool/extension install(s): %s. Before finishing, run `kitatlas add --name ... --kind ... --path ... --usage ... --uninstall ... --method ... --installed-by %s` to record its location, launch usage, and uninstall steps (skip only if temporary).",
-			strings.Join(installs, "; "), harness,
+			"[KitAtlas] Detected unrecorded tool/extension install(s): %s. Before finishing, run `%s add --name ... --kind ... --path ... --usage ... --uninstall ... --method ... --installed-by %s%s` to record its location, launch usage, and uninstall steps (skip only if temporary).",
+			strings.Join(installs, "; "), bin, harness, homeFlag,
 		))
 	}
 	if len(uninstalls) > 0 {
 		msgs = append(msgs, fmt.Sprintf(
-			"[KitAtlas] Detected uninstall(s): %s. If tracked in KitAtlas, run `kitatlas rm <id-or-name>` to keep the registry clean.",
-			strings.Join(uninstalls, ", "),
+			"[KitAtlas] Detected uninstall(s): %s. If tracked in KitAtlas, run `%s rm <id-or-name>%s` to keep the registry clean.",
+			strings.Join(uninstalls, ", "), bin, homeFlag,
 		))
 	}
 	return strings.Join(msgs, " ")
@@ -199,10 +273,14 @@ func loadPending(path, convID string) pendingState {
 	if err := json.Unmarshal(data, &st); err != nil {
 		return pendingState{ConversationID: convID}
 	}
+	if st.ConversationID == "" {
+		st.ConversationID = convID
+	}
 	return st
 }
 
-func savePending(dir, path string, st pendingState) error {
+// savePendingAtomic writes pending state via temp file + rename so concurrent tool calls cannot corrupt JSON.
+func savePendingAtomic(dir, path string, st pendingState) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -210,7 +288,25 @@ func savePending(dir, path string, st pendingState) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o644)
+	tmp, err := os.CreateTemp(dir, ".pending-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return nil
 }
 
 func pruneStalePending(dir string, maxAge time.Duration) {

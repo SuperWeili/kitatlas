@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/SuperWeili/kitatlas/internal/model"
 )
@@ -52,13 +53,12 @@ func (watchDirsScanner) Scan(ctx context.Context, opts Options) ([]model.Asset, 
 		if maxDepth <= 0 {
 			maxDepth = 2
 		}
-		baseDepth := pathDepth(root)
 
 		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || ctx.Err() != nil {
 				return nil
 			}
-			depth := pathDepth(p) - baseDepth
+			depth := relDepth(root, p)
 			if d.IsDir() {
 				if depth > 0 && (ignores[strings.ToLower(d.Name())] || strings.HasPrefix(d.Name(), ".")) {
 					return filepath.SkipDir
@@ -83,9 +83,13 @@ func (watchDirsScanner) Scan(ctx context.Context, opts Options) ([]model.Asset, 
 				}
 			}
 			name := strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
-			usage := p
+			quotedPath := p
+			if strings.ContainsAny(p, " \t") {
+				quotedPath = `"` + p + `"`
+			}
+			usage := quotedPath
 			if isScript && runner != "" {
-				usage = runner + p
+				usage = runner + quotedPath
 			}
 			summary := "Local " + string(kind) + " in " + filepath.Base(root)
 			if isScript {
@@ -118,9 +122,12 @@ func (watchDirsScanner) Scan(ctx context.Context, opts Options) ([]model.Asset, 
 	return assets, nil
 }
 
-func pathDepth(p string) int {
-	clean := filepath.Clean(p)
-	return strings.Count(clean, string(filepath.Separator))
+func relDepth(root, target string) int {
+	rel, err := filepath.Rel(root, target)
+	if err != nil || rel == "." || rel == "" {
+		return 0
+	}
+	return strings.Count(rel, string(filepath.Separator)) + 1
 }
 
 func extractScriptComment(path string) string {
@@ -135,10 +142,11 @@ func extractScriptComment(path string) string {
 		if line == "" || strings.HasPrefix(line, "#!") {
 			continue
 		}
-		for _, prefix := range []string{"#", "//", "::", "REM "} {
-			if strings.HasPrefix(line, prefix) {
-				c := strings.TrimSpace(strings.TrimPrefix(line, prefix))
-				if len(c) >= 4 {
+		lower := strings.ToLower(line)
+		for _, prefix := range []string{"#", "//", "::", "rem "} {
+			if strings.HasPrefix(lower, prefix) {
+				c := strings.TrimSpace(line[len(prefix):])
+				if utf8.RuneCountInString(c) >= 2 {
 					return model.TruncateSummary(c, 120)
 				}
 			}

@@ -121,6 +121,7 @@ func toolSchemas() []map[string]any {
 				"properties": map[string]any{
 					"name":         map[string]any{"type": "string"},
 					"kind":         map[string]any{"type": "string", "description": "runtime|app|script|service|mcp|skill|plugin|rule"},
+					"harness":      map[string]any{"type": "string", "description": "Owner harness (default: local)"},
 					"path":         map[string]any{"type": "string"},
 					"summary":      map[string]any{"type": "string"},
 					"usage":        map[string]any{"type": "string"},
@@ -183,6 +184,7 @@ func handleToolCall(id any, storeHome, name string, rawArgs json.RawMessage) rpc
 		var args struct {
 			Name        string   `json:"name"`
 			Kind        string   `json:"kind"`
+			Harness     string   `json:"harness"`
 			Path        string   `json:"path"`
 			Summary     string   `json:"summary"`
 			Usage       string   `json:"usage"`
@@ -216,13 +218,17 @@ func handleToolCall(id any, storeHome, name string, rawArgs json.RawMessage) rpc
 		if sum == "" {
 			sum = args.Name + " (" + args.Kind + ")"
 		}
+		harness := strings.TrimSpace(args.Harness)
+		if harness == "" {
+			harness = "local"
+		}
 		asset := model.Asset{
-			ID:            model.MakeID("local", model.AssetKind(args.Kind), args.Name),
+			ID:            model.MakeID(harness, model.AssetKind(args.Kind), args.Name),
 			SchemaVersion: model.CurrentSchemaVersion,
 			Name:          strings.TrimSpace(args.Name),
 			Kind:          model.AssetKind(args.Kind),
 			Source:        "manual",
-			Harness:       "local",
+			Harness:       harness,
 			Scope:         "global",
 			Path:          cleanPath,
 			Enabled:       true,

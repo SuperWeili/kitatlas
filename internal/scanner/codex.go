@@ -45,9 +45,12 @@ func (codexScanner) Scan(_ context.Context, opts Options) ([]model.Asset, error)
 	globalCfgPath := filepath.Join(codexHome, "config.toml")
 	assets = append(assets, parseCodexToml(globalCfgPath, "global", disabledSkills)...)
 
-	// 2. Global Codex skills & plugins
+	// 2. Global Codex skills, plugins, and AGENTS.md
 	assets = append(assets, scanSkillDir(filepath.Join(codexHome, "skills"), "codex", "global", disabledSkills)...)
 	assets = append(assets, scanCodexPlugins(filepath.Join(codexHome, "plugins"), "global")...)
+	if r := scanRuleFile(filepath.Join(codexHome, "AGENTS.md"), "codex", "global", "AGENTS.md", true); r != nil {
+		assets = append(assets, *r)
+	}
 
 	// 3. Workspace Codex config, skills, and plugin
 	if opts.WorkspaceDir != "" {

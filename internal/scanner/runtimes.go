@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/SuperWeili/kitatlas/internal/model"
 )
@@ -52,69 +53,91 @@ var curatedTools = []curatedTool{
 	{Bin: "brew", Name: "Homebrew", Kind: model.KindApp, Summary: "macOS/Linux package manager", Tags: []string{"macos", "linux", "pkg", "brew"}},
 }
 
-func (runtimesScanner) Scan(_ context.Context, _ Options) ([]model.Asset, error) {
-	var assets []model.Asset
-	seenExec := make(map[string]struct{})
+func (runtimesScanner) Scan(ctx context.Context, _ Options) ([]model.Asset, error) {
+	type probeResult struct {
+		asset    *model.Asset
+		resolved string
+	}
+	results := make([]probeResult, len(curatedTools))
+	var wg sync.WaitGroup
 
-	for _, tool := range curatedTools {
-		binPath, err := exec.LookPath(tool.Bin)
-		var envKeys []string
-		rootDir := ""
+	for idx, tool := range curatedTools {
+		wg.Add(1)
+		go func(i int, t curatedTool) {
+			defer wg.Done()
+			if ctx.Err() != nil {
+				return
+			}
+			binPath, err := exec.LookPath(t.Bin)
+			var envKeys []string
+			rootDir := ""
 
-		if tool.EnvHint != "" {
-			if val := strings.TrimSpace(os.Getenv(tool.EnvHint)); val != "" {
-				if st, serr := os.Stat(val); serr == nil && st.IsDir() {
-					rootDir = filepath.Clean(val)
-					envKeys = append(envKeys, tool.EnvHint)
+			if t.EnvHint != "" {
+				if val := strings.TrimSpace(os.Getenv(t.EnvHint)); val != "" {
+					if st, serr := os.Stat(val); serr == nil && st.IsDir() {
+						rootDir = filepath.Clean(val)
+						envKeys = append(envKeys, t.EnvHint)
+					}
 				}
 			}
-		}
+			if err != nil && rootDir == "" {
+				return
+			}
 
-		if err != nil && rootDir == "" {
+			resolved := binPath
+			if binPath != "" {
+				if realPath, rerr := filepath.EvalSymlinks(binPath); rerr == nil {
+					resolved = realPath
+				}
+				resolved = filepath.Clean(resolved)
+			}
+
+			displayPath := resolved
+			if displayPath == "" {
+				displayPath = rootDir
+			}
+			usage := t.Bin + " --version"
+			if resolved != "" {
+				usage = resolved + " --version"
+			}
+			if rootDir != "" && t.EnvHint != "" {
+				displayPath = rootDir
+				usage = t.EnvHint + "=" + rootDir + " | " + usage
+			}
+
+			a := model.Asset{
+				ID:      model.MakeID("local", t.Kind, t.Bin),
+				Name:    t.Name,
+				Kind:    t.Kind,
+				Source:  "auto",
+				Harness: "local",
+				Scope:   "system",
+				Path:    displayPath,
+				Enabled: true,
+				Summary: t.Summary,
+				Usage:   usage,
+				Tags:    append([]string{}, t.Tags...),
+				EnvKeys: envKeys,
+			}
+			results[i] = probeResult{asset: &a, resolved: resolved}
+		}(idx, tool)
+	}
+	wg.Wait()
+
+	var assets []model.Asset
+	seenExec := make(map[string]struct{}, len(results))
+	for _, r := range results {
+		if r.asset == nil {
 			continue
 		}
-
-		resolved := binPath
-		if binPath != "" {
-			if realPath, rerr := filepath.EvalSymlinks(binPath); rerr == nil {
-				resolved = realPath
-			}
-			resolved = filepath.Clean(resolved)
-			if _, dup := seenExec[normKey(resolved)]; dup {
+		if r.resolved != "" {
+			key := normKey(r.resolved)
+			if _, dup := seenExec[key]; dup {
 				continue
 			}
-			seenExec[normKey(resolved)] = struct{}{}
+			seenExec[key] = struct{}{}
 		}
-
-		displayPath := resolved
-		if displayPath == "" {
-			displayPath = rootDir
-		}
-		// Prefer physical root directory for env-anchored runtimes (e.g., D:\jdk17\jdk-17.0.12, D:\go, D:\nvm)
-		// while preserving exact executable invocation in usage.
-		usage := tool.Bin + " --version"
-		if resolved != "" {
-			usage = resolved + " --version"
-		}
-		if rootDir != "" && tool.EnvHint != "" {
-			displayPath = rootDir
-			usage = tool.EnvHint + "=" + rootDir + " | " + usage
-		}
-
-		assets = append(assets, model.Asset{
-			ID:      model.MakeID("local", tool.Kind, tool.Bin),
-			Name:    tool.Name,
-			Kind:    tool.Kind,
-			Source:  "auto",
-			Harness: "local",
-			Scope:   "system",
-			Path:    displayPath,
-			Enabled: true,
-			Summary: tool.Summary,
-			Usage:   usage,
-			Tags:    append([]string{}, tool.Tags...),
-			EnvKeys: envKeys,
-		})
+		assets = append(assets, *r.asset)
 	}
 	return assets, nil
 }

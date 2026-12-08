@@ -164,8 +164,10 @@ func (s *Store) LoadAll() ([]model.Asset, error) {
 
 	for _, a := range autoAssets {
 		byID[a.ID] = a
-		if np := normPath(a.Path); np != "" {
-			pathToID[np] = a.ID
+		if a.Kind != model.KindMCP {
+			if np := normPath(a.Path); np != "" {
+				pathToID[np] = a.ID
+			}
 		}
 	}
 
@@ -174,12 +176,14 @@ func (s *Store) LoadAll() ([]model.Asset, error) {
 			byID[m.ID] = mergeManual(existing, m)
 			continue
 		}
-		if np := normPath(m.Path); np != "" {
-			if autoID, ok := pathToID[np]; ok && byID[autoID].Kind == m.Kind {
-				merged := mergeManual(byID[autoID], m)
-				delete(byID, autoID)
-				byID[merged.ID] = merged
-				continue
+		if m.Kind != model.KindMCP {
+			if np := normPath(m.Path); np != "" {
+				if autoID, ok := pathToID[np]; ok && byID[autoID].Kind == m.Kind {
+					merged := mergeManual(byID[autoID], m)
+					delete(byID, autoID)
+					byID[merged.ID] = merged
+					continue
+				}
 			}
 		}
 		byID[m.ID] = m
@@ -237,6 +241,10 @@ func normPath(p string) string {
 	p = strings.TrimSpace(p)
 	if p == "" {
 		return ""
+	}
+	lower := strings.ToLower(p)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		return lower
 	}
 	p = filepath.Clean(p)
 	if runtime.GOOS == "windows" {

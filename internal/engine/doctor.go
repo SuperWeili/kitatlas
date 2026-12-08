@@ -31,10 +31,9 @@ func Doctor(assets []model.Asset) DoctorReport {
 	seenID := make(map[string]bool, len(assets))
 
 	for _, a := range assets {
-		assetBad := false
+		hasError := false
 
 		if seenID[a.ID] {
-			assetBad = true
 			rep.Issues = append(rep.Issues, Issue{
 				Severity: "warn",
 				AssetID:  a.ID,
@@ -46,7 +45,7 @@ func Doctor(assets []model.Asset) DoctorReport {
 		seenID[a.ID] = true
 
 		if !pathReachable(a.Path) {
-			assetBad = true
+			hasError = true
 			rep.Issues = append(rep.Issues, Issue{
 				Severity: "error",
 				AssetID:  a.ID,
@@ -56,18 +55,15 @@ func Doctor(assets []model.Asset) DoctorReport {
 			})
 		}
 
-		for _, field := range []string{a.Summary, a.Usage, a.Uninstall, a.Notes, a.Path} {
-			if redact.HasSuspiciousSecret(field) {
-				assetBad = true
-				rep.Issues = append(rep.Issues, Issue{
-					Severity: "error",
-					AssetID:  a.ID,
-					Name:     a.Name,
-					Code:     "SUSPICIOUS_SECRET",
-					Message:  "Potential unredacted secret detected; re-save or sanitize this entry immediately.",
-				})
-				break
-			}
+		if assetHasSuspiciousSecret(a) {
+			hasError = true
+			rep.Issues = append(rep.Issues, Issue{
+				Severity: "error",
+				AssetID:  a.ID,
+				Name:     a.Name,
+				Code:     "SUSPICIOUS_SECRET",
+				Message:  "Potential unredacted secret detected; re-save or sanitize this entry immediately.",
+			})
 		}
 
 		if a.Source == "manual" && strings.TrimSpace(a.Usage) == "" &&
@@ -81,7 +77,7 @@ func Doctor(assets []model.Asset) DoctorReport {
 			})
 		}
 
-		if !assetBad {
+		if !hasError {
 			rep.Healthy++
 		}
 	}
@@ -93,4 +89,28 @@ func Doctor(assets []model.Asset) DoctorReport {
 		return rep.Issues[i].AssetID < rep.Issues[j].AssetID
 	})
 	return rep
+}
+
+func assetHasSuspiciousSecret(a model.Asset) bool {
+	for _, field := range []string{a.Name, a.Summary, a.Usage, a.Uninstall, a.Notes, a.Path} {
+		if redact.HasSuspiciousSecret(field) {
+			return true
+		}
+	}
+	for _, ep := range a.Endpoints {
+		if redact.HasSuspiciousSecret(ep) {
+			return true
+		}
+	}
+	for _, tag := range a.Tags {
+		if redact.HasSuspiciousSecret(tag) {
+			return true
+		}
+	}
+	for _, ek := range a.EnvKeys {
+		if strings.Contains(ek, "=") || redact.HasSuspiciousSecret(ek) {
+			return true
+		}
+	}
+	return false
 }

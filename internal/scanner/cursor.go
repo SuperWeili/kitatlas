@@ -49,12 +49,12 @@ func scanCursorMDC(rulesDir string) []model.Asset {
 			continue
 		}
 		path := filepath.Join(rulesDir, entry.Name())
-		fm, _, _, err := parseMarkdownMeta(path)
+		fm, size, text, err := parseMarkdownMeta(path)
 		if err != nil {
 			continue
 		}
 		alwaysOn := fm.AlwaysApply != nil && *fm.AlwaysApply
-		if r := scanRuleFile(path, "cursor", "workspace", entry.Name(), alwaysOn); r != nil {
+		if r := buildRuleAsset(path, "cursor", "workspace", entry.Name(), alwaysOn, fm, size, text); r != nil {
 			out = append(out, *r)
 		}
 	}

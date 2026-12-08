@@ -1,0 +1,171 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func captureStdout(t *testing.T, fn func() int) (int, string) {
+	t.Helper()
+	orig := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	code := fn()
+	_ = w.Close()
+	os.Stdout = orig
+	var buf bytes.Buffer
+	_, _ = io.Copy(&buf, r)
+	_ = r.Close()
+	return code, buf.String()
+}
+
+func TestExtractGlobalHomeAndReorderFlags(t *testing.T) {
+	home, rest, err := extractGlobalHome([]string{"find", "jdk", "--home", `D:\DevHub\kitatlas`, "--ai"})
+	if err != nil || home != `D:\DevHub\kitatlas` || !reflect.DeepEqual(rest, []string{"find", "jdk", "--ai"}) {
+		t.Fatalf("extractGlobalHome failed: home=%q rest=%v err=%v", home, rest, err)
+	}
+	home2, rest2, err := extractGlobalHome([]string{`--home=D:\Custom`, "scan"})
+	if err != nil || home2 != `D:\Custom` || !reflect.DeepEqual(rest2, []string{"scan"}) {
+		t.Fatalf("extractGlobalHome(=) failed: home=%q rest=%v err=%v", home2, rest2, err)
+	}
+	if _, _, err := extractGlobalHome([]string{"scan", "--home"}); err == nil {
+		t.Fatal("expected error for dangling --home flag")
+	}
+
+	reordered := reorderFlags([]string{"jdk", "--ai", "--limit", "3", "-h"}, map[string]bool{"ai": true})
+	want := []string{"--ai", "--limit", "3", "-h", "jdk"}
+	if !reflect.DeepEqual(reordered, want) {
+		t.Fatalf("reorderFlags got %v, want %v", reordered, want)
+	}
+}
+
+func TestCLIEndToEndLifecycle(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	storeHome := t.TempDir()
+	toolDir := filepath.Join(t.TempDir(), "ffmpeg")
+	if err := os.MkdirAll(toolDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Version & Help
+	if code, out := captureStdout(t, func() int { return run([]string{"version"}) }); code != 0 || !strings.Contains(out, "kitatlas ") {
+		t.Fatalf("version failed: code=%d out=%q", code, out)
+	}
+	if code, out := captureStdout(t, func() int { return run([]string{"help"}) }); code != 0 || !strings.Contains(out, "--fresh") {
+		t.Fatalf("help failed: code=%d out=%q", code, out)
+	}
+
+	// 2. Add asset with uninstall & secret scrubbing
+	code, out := captureStdout(t, func() int {
+		return run([]string{
+			"add", "--home", storeHome,
+			"--name", "FFmpeg CLI",
+			"--kind", "app",
+			"--path", toolDir,
+			"--summary", "视频转码工具，支持压制。",
+			"--usage", "ffmpeg -i in.mp4 --token=sk-proj-secret1234567890 out.mp4",
+			"--uninstall", "Delete " + toolDir,
+			"--method", "zip-extract",
+			"--installed-by", "antigravity",
+			"--tags", "video,ffmpeg",
+			"--env", "PATH",
+		})
+	})
+	if code != 0 || !strings.Contains(out, "Registered") {
+		t.Fatalf("add failed: code=%d out=%q", code, out)
+	}
+
+	// 3. Find --ai (default lean omits uninstall; --full includes it)
+	code, out = captureStdout(t, func() int { return run([]string{"find", "转码", "--ai", "--home", storeHome}) })
+	if code != 0 || strings.Contains(out, "Delete ") || strings.Contains(out, "sk-proj-secret") {
+		t.Fatalf("find --ai failed or leaked: code=%d out=%q", code, out)
+	}
+	code, out = captureStdout(t, func() int { return run([]string{"find", "ffmpeg", "--ai", "--full", "--home", storeHome}) })
+	if code != 0 || !strings.Contains(out, "Delete ") || !strings.Contains(out, "zip-extract") {
+		t.Fatalf("find --ai --full failed: code=%d out=%q", code, out)
+	}
+
+	// 4. Show --ai
+	code, out = captureStdout(t, func() int { return run([]string{"show", "FFmpeg CLI", "--ai", "--home", storeHome}) })
+	if code != 0 || !strings.Contains(out, "antigravity") {
+		t.Fatalf("show --ai failed: code=%d out=%q", code, out)
+	}
+
+	// 5. Audit & Doctor JSON
+	code, out = captureStdout(t, func() int { return run([]string{"audit", "--json", "--home", storeHome}) })
+	if code != 0 || !strings.Contains(out, `"total_assets"`) {
+		t.Fatalf("audit --json failed: code=%d out=%q", code, out)
+	}
+	code, out = captureStdout(t, func() int { return run([]string{"doctor", "--json", "--home", storeHome}) })
+	if code != 0 || !strings.Contains(out, `"healthy": 1`) {
+		t.Fatalf("doctor --json failed: code=%d out=%q", code, out)
+	}
+
+	// 6. Uninstall --json --clean-record MUST produce ONE single valid JSON document (P1-6 regression).
+	code, out = captureStdout(t, func() int {
+		return run([]string{"uninstall", "FFmpeg CLI", "--json", "--clean-record", "--home", storeHome})
+	})
+	if code != 0 {
+		t.Fatalf("uninstall failed: code=%d out=%q", code, out)
+	}
+	var uResp map[string]any
+	if err := json.Unmarshal([]byte(out), &uResp); err != nil {
+		t.Fatalf("uninstall --json --clean-record produced invalid JSON: %v\n%s", err, out)
+	}
+	if uResp["cleaned_record"] != true {
+		t.Fatalf("expected cleaned_record=true, got %+v", uResp)
+	}
+
+	// 7. Plug --dry-run and human views (find, show, audit, doctor, scan, rm, hook)
+	code, out = captureStdout(t, func() int {
+		return run([]string{"plug", "antigravity", "--dry-run", "--home", storeHome})
+	})
+	if code != 0 || !strings.Contains(out, "[DRY-RUN]") {
+		t.Fatalf("plug --dry-run failed: code=%d out=%q", code, out)
+	}
+	code, out = captureStdout(t, func() int {
+		return run([]string{"unplug", "antigravity", "--dry-run", "--home", storeHome})
+	})
+	if code != 0 {
+		t.Fatalf("unplug --dry-run failed: code=%d out=%q", code, out)
+	}
+
+	// Re-add one item and exercise human-formatted find, show, uninstall, audit, doctor, and rm.
+	_, _ = captureStdout(t, func() int {
+		return run([]string{"add", "--home", storeHome, "--name", "DemoTool", "--kind", "script", "--path", toolDir, "--usage", "demo --run", "--uninstall", "rm demo"})
+	})
+	if code, out := captureStdout(t, func() int { return run([]string{"find", "DemoTool", "--home", storeHome}) }); code != 0 || !strings.Contains(out, "DemoTool") {
+		t.Fatalf("human find failed: code=%d out=%q", code, out)
+	}
+	if code, out := captureStdout(t, func() int { return run([]string{"show", "DemoTool", "--home", storeHome}) }); code != 0 || !strings.Contains(out, "Uninstall:") {
+		t.Fatalf("human show failed: code=%d out=%q", code, out)
+	}
+	if code, out := captureStdout(t, func() int { return run([]string{"uninstall", "DemoTool", "--home", storeHome}) }); code != 0 || !strings.Contains(out, "Safe Uninstall Guide") {
+		t.Fatalf("human uninstall failed: code=%d out=%q", code, out)
+	}
+	if code, out := captureStdout(t, func() int { return run([]string{"audit", "--home", storeHome}) }); code != 0 || !strings.Contains(out, "KitAtlas Token & Bloat Audit") {
+		t.Fatalf("human audit failed: code=%d out=%q", code, out)
+	}
+	if code, out := captureStdout(t, func() int { return run([]string{"doctor", "--home", storeHome}) }); code != 0 || !strings.Contains(out, "KitAtlas Doctor") {
+		t.Fatalf("human doctor failed: code=%d out=%q", code, out)
+	}
+	if code, out := captureStdout(t, func() int { return run([]string{"rm", "DemoTool", "--home", storeHome}) }); code != 0 || !strings.Contains(out, "Removed") {
+		t.Fatalf("rm failed: code=%d out=%q", code, out)
+	}
+	// Error handling branches
+	if code, _ := captureStdout(t, func() int { return run([]string{"unknown-cmd"}) }); code != 2 {
+		t.Fatalf("expected exit code 2 for unknown command, got %d", code)
+	}
+	if code, _ := captureStdout(t, func() int { return run([]string{"scan", "--home"}) }); code != 2 {
+		t.Fatalf("expected exit code 2 for dangling --home, got %d", code)
+	}
+}

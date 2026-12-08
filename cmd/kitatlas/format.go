@@ -42,7 +42,7 @@ Local-First AI & Dev Asset Atlas — fast discovery, zero secrets, minimal token
 
 %s
   kitatlas scan [--json] [--workspace DIR]       Read-only full scan & X-ray summary
-  kitatlas find [QUERY] [--ai] [--full]          Fast lookup (--ai = ~65 token JSON)
+  kitatlas find [QUERY] [--ai] [--full] [--fresh] Fast lookup (--ai = ~65 token JSON)
   kitatlas show <ID|NAME> [--ai]                 Full asset ID card (usage, uninstall, notes)
   kitatlas uninstall <ID|NAME> [--clean-record]  Safe read-only uninstall guide & ledger cleanup
   kitatlas add --name N --path P [OPTIONS]       Register app/runtime/script (+ --uninstall)
@@ -83,15 +83,17 @@ func renderScanDashboard(storeHome string, res scanner.Result, audit engine.Audi
 		}
 	}
 
-	fmt.Printf("  %-34s  %s\n", cBold("ASSET SUMMARY"), cBold("TOKEN & HEALTH AUDIT"))
+	// Pad plain strings BEFORE applying ANSI bold escapes so columns align identically in color & plain terminals.
+	fmt.Printf("  %s  %s\n", cBold(fmt.Sprintf("%-34s", "ASSET SUMMARY")), cBold("TOKEN & HEALTH AUDIT"))
 	fmt.Printf("  ├─ Skills ............. %-10d  %s Rules (always-on):  ~%d tokens/turn\n",
 		audit.CountsByKind[model.KindSkill], cYellow("•"), audit.TotalRuleTokens)
 	fmt.Printf("  ├─ MCP Servers ........ %-10d  %s MCP baseline est.:  ~%d tokens/session\n",
 		audit.CountsByKind[model.KindMCP], cYellow("•"), audit.TotalMCPTokens)
 	fmt.Printf("  ├─ Plugins & Rules .... %-10d  %s Skill metadata:     ~%d tokens/turn\n",
 		audit.CountsByKind[model.KindPlugin]+audit.CountsByKind[model.KindRule], cCyan("•"), audit.TotalSkillMetaTokens)
-	fmt.Printf("  ├─ Local Runtimes ..... %-10d  %s Duplicate MCPs:     %d\n",
-		audit.CountsByKind[model.KindRuntime], statusMark(len(audit.DuplicateMCPs) == 0), len(audit.DuplicateMCPs))
+	fmt.Printf("  ├─ Local Runtimes ..... %-10d  %s Duplicate MCP/Skill: %d / %d\n",
+		audit.CountsByKind[model.KindRuntime], statusMark(len(audit.DuplicateMCPs) == 0 && len(audit.DuplicateSkills) == 0),
+		len(audit.DuplicateMCPs), len(audit.DuplicateSkills))
 	fmt.Printf("  └─ Apps/Scripts/Svcs .. %-10d  %s Broken/Error paths: %d\n\n",
 		audit.CountsByKind[model.KindApp]+audit.CountsByKind[model.KindScript]+audit.CountsByKind[model.KindService],
 		statusMark(errCount == 0), errCount)
@@ -247,8 +249,8 @@ func renderAuditReport(rep engine.AuditReport) {
 		rep.TotalAssets, rep.EnabledAssets, cBold(fmt.Sprintf("~%d tokens", rep.TotalBaselineTokens)))
 
 	if len(rep.Harnesses) > 0 {
-		fmt.Printf("%-14s %6s %5s %7s %5s %10s %10s %10s\n",
-			cBold("HARNESS"), "SKILLS", "MCPS", "PLUGINS", "RULES", "RULE_TOK", "MCP_EST", "TOTAL_EST")
+		fmt.Printf("%s %6s %5s %7s %5s %10s %10s %10s\n",
+			cBold(fmt.Sprintf("%-14s", "HARNESS")), "SKILLS", "MCPS", "PLUGINS", "RULES", "RULE_TOK", "MCP_EST", "TOTAL_EST")
 		for _, h := range rep.Harnesses {
 			fmt.Printf("%-14s %6d %5d %7d %5d %10d %10d %10d\n",
 				h.Harness, h.Skills, h.MCPs, h.Plugins, h.Rules, h.RuleTokens, h.MCPTokens, h.TotalBaselineTokens)
@@ -260,6 +262,17 @@ func renderAuditReport(rep engine.AuditReport) {
 		fmt.Printf("%s\n", cBold(cYellow("Duplicate MCP Servers")))
 		for _, d := range rep.DuplicateMCPs {
 			fmt.Printf("  %s %s (%dx: %s)\n", cYellow("⚠"), d.Name, d.Count, strings.Join(d.Harnesses, ", "))
+		}
+		fmt.Println()
+	}
+
+	if len(rep.DuplicateSkills) > 0 {
+		fmt.Printf("%s\n", cBold(cYellow("Duplicate / Shadowed Skills")))
+		for _, d := range rep.DuplicateSkills {
+			fmt.Printf("  %s %s (%dx in %s)\n", cYellow("⚠"), d.Name, d.Count, strings.Join(d.Harnesses, ", "))
+			for _, p := range d.Paths {
+				fmt.Printf("      %s\n", cDim(p))
+			}
 		}
 		fmt.Println()
 	}

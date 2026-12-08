@@ -1,9 +1,11 @@
 package hook
 
 import (
+	"path/filepath"
 	"regexp"
 	"strings"
 
+	"github.com/SuperWeili/kitatlas/internal/model"
 	"github.com/SuperWeili/kitatlas/internal/redact"
 )
 
@@ -27,16 +29,17 @@ type Detection struct {
 }
 
 var (
-	reKitAtlasLedger = regexp.MustCompile(`(?i)\bkitatlas(?:\.exe)?\s+(?:add|register|rm|remove|del|uninstall\b[^\n]*--clean-record)\b`)
+	// Matches `kitatlas add`, `"D:\...\kitatlas.exe" add`, `& '...\kitatlas.exe' --home D:\foo add`, etc.
+	reKitAtlasLedger = regexp.MustCompile(`(?i)\bkitatlas(?:\.exe)?["']?(?:\s+--home(?:=|\s+)(?:"[^"]+"|'[^']+'|\S+))*\s+(?:add|register|rm|remove|del|uninstall\b[^\n]*--clean-record)\b`)
 
 	// Global package manager installs (strictly excludes local project dependency installs).
 	reWingetInstall = regexp.MustCompile(`(?i)\bwinget\s+install\b([^\n;&|]+)`)
 	reScoopInstall  = regexp.MustCompile(`(?i)\bscoop\s+install\b([^\n;&|]+)`)
 	reChocoInstall  = regexp.MustCompile(`(?i)\bchoco\s+install\b([^\n;&|]+)`)
 	reBrewInstall   = regexp.MustCompile(`(?i)\bbrew\s+install\b([^\n;&|]+)`)
-	reNPMGlobal     = regexp.MustCompile(`(?i)\bnpm\s+(?:i|install|add)\b([^\n;&|]+)`)
-	rePNPMGlobal    = regexp.MustCompile(`(?i)\bpnpm\s+(?:i|install|add)\b([^\n;&|]+)`)
-	reBunGlobal     = regexp.MustCompile(`(?i)\bbun\s+(?:i|install|add)\b([^\n;&|]+)`)
+	reNPMGlobal     = regexp.MustCompile(`(?i)\bnpm\s+(?:(-g|--global)\s+)?(?:i|install|add)\b([^\n;&|]+)`)
+	rePNPMGlobal    = regexp.MustCompile(`(?i)\bpnpm\s+(?:(-g|--global)\s+)?(?:i|install|add)\b([^\n;&|]+)`)
+	reBunGlobal     = regexp.MustCompile(`(?i)\bbun\s+(?:(-g|--global)\s+)?(?:i|install|add)\b([^\n;&|]+)`)
 	rePipxInstall   = regexp.MustCompile(`(?i)\bpipx\s+install\b([^\n;&|]+)`)
 	reUVToolInstall = regexp.MustCompile(`(?i)\buv\s+tool\s+install\b([^\n;&|]+)`)
 	reGoInstall     = regexp.MustCompile(`(?i)\bgo\s+install\b([^\n;&|]+)`)
@@ -49,8 +52,15 @@ var (
 	reSkillsAdd   = regexp.MustCompile(`(?i)\b(?:npx\s+skills|git\s+skill)\s+add\b([^\n;&|]+)`)
 	reArchiveDest = regexp.MustCompile(`(?i)(?:Expand-Archive|ExtractToDirectory|tar(?:\.exe)?\s+-[a-z]*x[a-z]*f)\b([^\n;&|]+)`)
 
-	// Uninstalls (so KitAtlas can remind the AI to clean stale registry entries)
-	reUninstall = regexp.MustCompile(`(?i)\b(winget|scoop|choco|brew|pipx|cargo)\s+uninstall\b([^\n;&|]+)|\b(uv\s+tool)\s+uninstall\b([^\n;&|]+)|\bnpm\s+(?:uninstall|rm|remove)\b([^\n;&|]+)|\b(agy\s+plugin\s+uninstall|codex\s+mcp\s+remove|claude\s+mcp\s+remove)\b([^\n;&|]+)`)
+	// Uninstalls (mirrors every supported global install manager + AI extensions)
+	reUninstall = regexp.MustCompile(`(?i)\b(winget|scoop|choco|brew|pipx|cargo)\s+uninstall\b([^\n;&|]+)|\b(uv\s+tool)\s+uninstall\b([^\n;&|]+)|\b(npm|pnpm|bun)\s+(?:(-g|--global)\s+)?(?:uninstall|rm|remove)\b([^\n;&|]+)|\b(agy\s+plugin\s+uninstall|codex\s+mcp\s+remove|claude\s+mcp\s+remove)\b([^\n;&|]+)`)
+
+	reDestFlag    = regexp.MustCompile(`(?i)(?:-DestinationPath|-C)\s+("[^"]+"|'[^']+'|[^\s;&|]+)`)
+	reExtractPair = regexp.MustCompile(`(?i)ExtractToDirectory\s*\([^,]+,\s*("[^"]+"|'[^']+'|[^)\s]+)`)
+
+	reAddNameFlag = regexp.MustCompile(`(?i)--name(?:=|\s+)("[^"]+"|'[^']+'|[^\s;&|]+)`)
+	reAddPathFlag = regexp.MustCompile(`(?i)--path(?:=|\s+)("[^"]+"|'[^']+'|[^\s;&|]+)`)
+	reRmArg       = regexp.MustCompile(`(?i)\b(?:rm|remove|del|uninstall)\s+("[^"]+"|'[^']+'|[^\s;&|-][^\s;&|]*)`)
 )
 
 // ClassifyCommand inspects a completed shell command with high precision and zero project-dependency false positives.
@@ -63,24 +73,25 @@ func ClassifyCommand(rawCmd string) Detection {
 		return Detection{Kind: EventRecorded}
 	}
 
-	safeCmd := redact.ScrubText(cmd, nil)
-	if len(safeCmd) > 200 {
-		safeCmd = safeCmd[:197] + "..."
-	}
+	safeCmd := model.TruncateSummary(redact.ScrubText(cmd, nil), 200)
 
 	// 1. Uninstall commands
 	if m := reUninstall.FindStringSubmatch(cmd); len(m) > 0 {
-		// For npm uninstall, only trigger if -g/--global is present.
-		if m[5] != "" && !hasGlobalFlag(m[5]) {
+		// Group 5 = npm|pnpm|bun; require -g/--global either before (m[6]) or after (m[7]) subcommand.
+		if m[5] != "" && m[6] == "" && !hasGlobalFlag(m[7]) {
 			return Detection{}
 		}
-		target := firstNonEmptyArg(m[2], m[4], m[5], m[7])
+		method := "uninstall"
+		if m[8] != "" {
+			method = "ext-uninstall"
+		}
+		target := firstNonEmptyArg(m[2], m[4], m[7], m[9])
 		if target == "" {
 			target = "package"
 		}
 		return Detection{
 			Kind:    EventUninstall,
-			Method:  "uninstall",
+			Method:  method,
 			Target:  target,
 			Command: safeCmd,
 		}
@@ -103,16 +114,16 @@ func ClassifyCommand(rawCmd string) Detection {
 		pkg := extractPkgName(m[1])
 		return installDet("brew", pkg, "brew uninstall "+pkg, safeCmd)
 	}
-	if m := reNPMGlobal.FindStringSubmatch(cmd); len(m) > 1 && hasGlobalFlag(m[1]) {
-		pkg := extractPkgName(m[1])
+	if m := reNPMGlobal.FindStringSubmatch(cmd); len(m) > 2 && (m[1] != "" || hasGlobalFlag(m[2])) {
+		pkg := extractPkgName(m[2])
 		return installDet("npm-global", pkg, "npm uninstall -g "+pkg, safeCmd)
 	}
-	if m := rePNPMGlobal.FindStringSubmatch(cmd); len(m) > 1 && hasGlobalFlag(m[1]) {
-		pkg := extractPkgName(m[1])
+	if m := rePNPMGlobal.FindStringSubmatch(cmd); len(m) > 2 && (m[1] != "" || hasGlobalFlag(m[2])) {
+		pkg := extractPkgName(m[2])
 		return installDet("pnpm-global", pkg, "pnpm remove -g "+pkg, safeCmd)
 	}
-	if m := reBunGlobal.FindStringSubmatch(cmd); len(m) > 1 && hasGlobalFlag(m[1]) {
-		pkg := extractPkgName(m[1])
+	if m := reBunGlobal.FindStringSubmatch(cmd); len(m) > 2 && (m[1] != "" || hasGlobalFlag(m[2])) {
+		pkg := extractPkgName(m[2])
 		return installDet("bun-global", pkg, "bun remove -g "+pkg, safeCmd)
 	}
 	if m := rePipxInstall.FindStringSubmatch(cmd); len(m) > 1 {
@@ -165,10 +176,43 @@ func ClassifyCommand(rawCmd string) Detection {
 	return Detection{}
 }
 
-var (
-	reDestFlag    = regexp.MustCompile(`(?i)(?:-DestinationPath|-C)\s+("[^"]+"|'[^']+'|[^\s;&|]+)`)
-	reExtractPair = regexp.MustCompile(`(?i)ExtractToDirectory\s*\([^,]+,\s*("[^"]+"|'[^']+'|[^)\s]+)`)
-)
+// IsAIExtensionEvent reports whether a detection represents an AI Skill/MCP/Plugin install or removal
+// that warrants refreshing snapshot.auto.json so subsequent `find --ai` calls stay fresh.
+func IsAIExtensionEvent(det Detection) bool {
+	switch det.Method {
+	case "agy-plugin", "codex-mcp", "claude-mcp", "skill-install", "ext-uninstall":
+		return true
+	default:
+		return false
+	}
+}
+
+// ExtractLedgerTargets extracts candidate asset names/paths from a `kitatlas add` or `kitatlas rm` command
+// for per-item debt settlement.
+func ExtractLedgerTargets(rawCmd string) []string {
+	var targets []string
+	addTok := func(raw string) {
+		clean := strings.TrimSpace(strings.Trim(raw, `"'`))
+		if clean == "" {
+			return
+		}
+		targets = append(targets, strings.ToLower(clean))
+		base := strings.TrimSuffix(filepath.Base(clean), filepath.Ext(clean))
+		if base != "" && base != "." && base != string(filepath.Separator) {
+			targets = append(targets, strings.ToLower(base))
+		}
+	}
+	for _, m := range reAddNameFlag.FindAllStringSubmatch(rawCmd, -1) {
+		addTok(m[1])
+	}
+	for _, m := range reAddPathFlag.FindAllStringSubmatch(rawCmd, -1) {
+		addTok(m[1])
+	}
+	for _, m := range reRmArg.FindAllStringSubmatch(rawCmd, -1) {
+		addTok(m[1])
+	}
+	return targets
+}
 
 func extractArchiveDestination(cmd string) string {
 	if m := reDestFlag.FindStringSubmatch(cmd); len(m) > 1 {

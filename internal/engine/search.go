@@ -4,6 +4,8 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/SuperWeili/kitatlas/internal/model"
 )
@@ -124,16 +126,25 @@ func scoreAsset(a model.Asset, terms []string) (int, int) {
 	summary := strings.ToLower(a.Summary)
 	usage := strings.ToLower(a.Usage)
 	path := strings.ToLower(a.Path)
+	notes := strings.ToLower(a.Notes)
+	uninstall := strings.ToLower(a.Uninstall)
+	method := strings.ToLower(a.InstallMethod)
+	installedBy := strings.ToLower(a.InstalledBy)
+
+	nameWords := splitWords(name)
 	summaryWords := splitWords(summary)
 
 	total := 0
 	matchedTerms := 0
 	for _, term := range terms {
 		termScore := 0
+		termIsCJK := containsCJK(term)
+		termRunes := utf8.RuneCountInString(term)
+
 		switch {
 		case name == term || id == term:
 			termScore += 100
-		case hasWord(splitWords(name), term):
+		case hasWord(nameWords, term):
 			termScore += 70
 		case strings.HasPrefix(name, term):
 			termScore += 55
@@ -156,11 +167,17 @@ func scoreAsset(a model.Asset, terms []string) (int, int) {
 		}
 		if hasWord(summaryWords, term) {
 			termScore += 18
-		} else if len(term) >= 5 && strings.Contains(summary, term) {
-			termScore += 10
+		} else if (termIsCJK || termRunes >= 5) && strings.Contains(summary, term) {
+			termScore += 12
+		}
+		if method == term || installedBy == term {
+			termScore += 14
 		}
 		if strings.Contains(usage, term) || strings.Contains(path, term) {
 			termScore += 8
+		}
+		if (termIsCJK || termRunes >= 3) && (strings.Contains(notes, term) || strings.Contains(uninstall, term)) {
+			termScore += 6
 		}
 		if termScore > 0 {
 			matchedTerms++
@@ -181,8 +198,17 @@ func scoreAsset(a model.Asset, terms []string) (int, int) {
 
 func splitWords(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool {
-		return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r >= 0x4e00)
+		return !(unicode.IsLetter(r) || unicode.IsDigit(r))
 	})
+}
+
+func containsCJK(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasWord(words []string, term string) bool {
