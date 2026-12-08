@@ -1,0 +1,117 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.3.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Verify Quality & 100% Redact Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Check gofmt & go vet
+        run: |
+          UNFMT=$(gofmt -l .)
+          if [ -n "$UNFMT" ]; then
+            echo "ERROR: Unformatted Go files:"
+            echo "$UNFMT"
+            exit 1
+          fi
+          go vet ./...
+
+      - name: Run full tests with -race
+        run: go test -race -v ./...
+
+      - name: Enforce 100% Zero-Secret redaction coverage
+        run: |
+          go test -coverprofile=redact.out ./internal/redact
+          TOTAL=$(go tool cover -func=redact.out | awk '/^total:/ {print $3}')
+          echo "Redact coverage: $TOTAL"
+          if [ "$TOTAL" != "100.0%" ]; then
+            echo "ERROR: internal/redact must maintain 100.0% statement coverage!"
+            exit 1
+          fi
+
+  build-and-release:
+    name: Build 6 Targets & Publish Release
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Resolve version
+        id: ver
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Cross-compile stripped static binaries
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          mkdir -p dist
+          TARGETS=(
+            "windows amd64 zip"
+            "windows arm64 zip"
+            "darwin amd64 tar.gz"
+            "darwin arm64 tar.gz"
+            "linux amd64 tar.gz"
+            "linux arm64 tar.gz"
+          )
+          for entry in "${TARGETS[@]}"; do
+            read -r GOOS GOARCH FMT <<< "$entry"
+            EXT=""
+            if [ "$GOOS" = "windows" ]; then EXT=".exe"; fi
+            STAGE="dist/stage_${GOOS}_${GOARCH}"
+            mkdir -p "$STAGE"
+            echo "Building kitatlas ${VERSION} for ${GOOS}/${GOARCH}..."
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
+              go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" \
+              -o "${STAGE}/kitatlas${EXT}" ./cmd/kitatlas
+            cp LICENSE README.md README_zh.md "$STAGE/"
+            ARCHIVE="kitatlas_${VERSION}_${GOOS}_${GOARCH}.${FMT}"
+            if [ "$FMT" = "zip" ]; then
+              (cd "$STAGE" && zip -q -r "../${ARCHIVE}" .)
+            else
+              tar -czf "dist/${ARCHIVE}" -C "$STAGE" .
+            fi
+            rm -rf "$STAGE"
+          done
+          (cd dist && sha256sum kitatlas_* > checksums.txt)
+          cat dist/checksums.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: KitAtlas ${{ steps.ver.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            dist/kitatlas_*
+            dist/checksums.txt

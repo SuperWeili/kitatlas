@@ -49,6 +49,11 @@ func TestScrubTextBuiltins(t *testing.T) {
 			want: "Authorization: Bearer <REDACTED> x-api-key: <REDACTED>",
 		},
 		{
+			name: "hyphenated prose not mangled",
+			in:   "KitAtlas low-token tool lookup and Zero-Secret policy",
+			want: "KitAtlas low-token tool lookup and Zero-Secret policy",
+		},
+		{
 			name: "cli flags with equals and space",
 			in:   "tool --api-key=secret_val_123 --token myTokenValue99 --password 'p@ss word'",
 			want: "tool --api-key=<REDACTED> --token <REDACTED> --password <REDACTED>",

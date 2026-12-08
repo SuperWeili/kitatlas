@@ -3,7 +3,7 @@
 # 🗺️ KitAtlas
 
 **本地优先的 AI 与开发资产统一索引中枢**  
-*一个仅 ~3.9 MB 的 Go 单文件二进制：给人类一张全机工具地图，给 AI 一个节省 80%~95% Token 的秒查导航与装完防遗忘插件。*
+*一个仅 `~7.3–8.0 MB` 的 Go 单文件二进制：给人类一张可视化全机工具地图，给 AI 一个节省 80%~95% Token 的秒查导航与装完防遗忘插件。*
 
 [![CI](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
@@ -24,31 +24,33 @@
 - **本地运行时、绿色软件和 AI 随手写的小脚本**越堆越多，既忘了目录在哪，也忘了怎么启动、要配什么环境变量。
 - **隐形 Token 税**：臃肿的常驻规则与重复配置的 MCP 每轮对话都在悄悄烧掉几千上万 Token；而 AI 每次找工具都要盲扫目录、试错重试（单次耗费 **1,500–5,000+ Tokens**），甚至把你电脑里早就装好的东西再装一遍。
 
-**KitAtlas 用一个仅 ~3.7 MB 的单文件原生 Go 程序同时解决人和 AI 的痛点（零外部运行时、零数据库、零联网上报）：**
+**KitAtlas 用一个仅 `~7.3–8.0 MB` 的单文件原生 Go 程序同时解决人和 AI 的痛点（零外部运行时、零 `node_modules`、零数据库、零联网上报）：**
 
-1. **毫秒级全机 X 光扫描（`kitatlas scan`）**：只读并发扫描 4 大 AI 工具扩展 + 高频开发运行时 + 你的自定义目录，`< 100 ms` 出结果。
+1. **毫秒级全机 X 光扫描（`kitatlas scan`）**：只读并发扫描 4 大 AI 工具扩展 + 高频开发运行时 + 你的自定义目录，实测仅需 **`~19 ms`**。
 2. **面向 AI 的极省 Token 检索（`kitatlas find <关键词> --ai`）**：约 **`17 ms`** 返回精简 JSON 卡片（仅 `~60–200 Tokens`），直出物理路径、启动命令与所需环境变量键名。
-3. **Token 膨胀体检 & 路径巡检（`audit` & `doctor`）**：一眼定位重复 MCP、超重常驻规则（`> 24 KB`）、断链失效路径与潜在密钥泄露风险。
+3. **四端原生插件与装完防遗忘 Hook（`kitatlas plug`）**：一键无损接入 Antigravity / Codex / Claude Code / Cursor，内置 ~18ms 两段式 Hook（`PostToolUse` + `Stop`）确保每次装完软件或写完脚本都补录路径、启动命令与安全卸载步骤。
+4. **内嵌双端零依赖可视化看板（`kitatlas ui`）**：单个 `< 60 KB` 原生 HTML 通过 `//go:embed` 内嵌进二进制，同时驱动**本地浏览器三栏工作台**与 **Antigravity 原生侧边栏面板**（对大模型 **`0` Token** 占用，支持中/英双语与宿主主题联动）。
+5. **Token 膨胀体检 & 路径巡检（`audit` & `doctor`）**：一眼定位重复 MCP、同生态被遮蔽的重复 Skill、超重常驻规则（`> 24 KB`）、断链失效路径与潜在密钥泄露风险。
 
 ---
 
 ## 本机实测 X 光报告
 
 ```text
-  KitAtlas v0.1.0  • Local-First AI & Dev Asset Atlas
+  KitAtlas v0.3.0  • Local-First AI & Dev Asset Atlas
   ──────────────────────────────────────────────────────────────────────
   ✔ Harnesses: antigravity, codex
-  ✔ Indexed 47 assets in 57ms (100% Read-Only • Zero Secrets Stored)
+  ✔ Indexed 52 assets in 19ms (100% Read-Only • Zero Secrets Stored)
   • Store: D:\DevHub\kitatlas
 
   ASSET SUMMARY                       TOKEN & HEALTH AUDIT
-  ├─ Skills ............. 29          • Rules (always-on):  ~385 tokens/turn
-  ├─ MCP Servers ........ 2           • MCP baseline est.:  ~1800 tokens/session
-  ├─ Plugins & Rules .... 6           • Skill metadata:     ~3098 tokens/turn
-  ├─ Local Runtimes ..... 7           ✔ Duplicate MCPs:     0
-  └─ Apps/Scripts/Svcs .. 3           ✔ Broken/Error paths: 0
+  ├─ Skills ............. 31          • Rules (always-on):  ~410 tokens/turn
+  ├─ MCP Servers ........ 3           • MCP baseline est.:  ~2700 tokens/session
+  ├─ Plugins & Rules .... 6           • Skill metadata:     ~3240 tokens/turn
+  ├─ Local Runtimes ..... 7           ✖ Duplicate MCP/Skill: 0 / 2
+  └─ Apps/Scripts/Svcs .. 5           ✔ Broken/Error paths: 0
 
-  Next:  kitatlas find <query> [--ai]   |   kitatlas audit   |   kitatlas doctor
+  Next:  kitatlas ui  |  kitatlas find <query> [--ai]  |  kitatlas plug antigravity --dry-run
 ```
 
 ### AI 紧凑检索实测（`~17 ms`，仅 `~65 Tokens`）
@@ -83,15 +85,26 @@ $ kitatlas find "jdk java" --ai
 
 ## 快速开始
 
-### 从源码编译（需要 Go 1.24+）
+### 方式一：`npx` 零安装即用（带 SHA-256 校验的极薄启动器）
+
+```bash
+npx kitatlas scan
+npx kitatlas ui
+```
+
+*(首次运行自动从 GitHub Releases 拉取对应系统的原生 Go 单文件并强制校验 SHA-256，缓存至 `$KITATLAS_HOME/bin`，无任何 `postinstall` 脚本。)*
+
+### 方式二：GitHub Releases 直接下载单文件
+
+前往 [GitHub Releases](https://github.com/SuperWeili/kitatlas/releases) 下载对应系统与架构（Windows / macOS / Linux，`amd64` / `arm64`）压缩包并核对 `checksums.txt`，解压后放入 `PATH` 即可。
+
+### 方式三：从源码编译（需要 Go 1.24+）
 
 ```bash
 git clone https://github.com/SuperWeili/kitatlas.git
 cd kitatlas
-go build -ldflags="-s -w" -o bin/kitatlas ./cmd/kitatlas
+go build -trimpath -ldflags="-s -w" -o bin/kitatlas ./cmd/kitatlas
 ```
-
-*(后续版本将提供 GitHub Releases Win/macOS/Linux 单文件下载、Homebrew / Scoop / Winget 以及极薄 `npx kitatlas` 零安装体验。)*
 
 ---
 
@@ -117,8 +130,11 @@ kitatlas add --name "Java 17 (JDK 17.0.12)" --kind runtime --path "D:\jdk17\jdk-
   --tags "java,jdk17,maven,gradle" \
   --env "JAVA_HOME"
 
-# 3.5 一键无损安装 / 卸载 4 大 AI 工具原生插件（含 10ms 两段式防遗忘 Hook 与可选 2 工具 MCP）
-kitatlas plug <antigravity|codex|claude|cursor|all> [--dry-run] [--with-mcp] [--workspace]
+# 3.4 启动内嵌双端本地可视化看板（自动打开 127.0.0.1 随机端口，关闭即退出零常驻）
+kitatlas ui [--port N] [--no-open]
+
+# 3.5 一键无损安装 / 卸载 4 大 AI 工具原生插件（含 18ms 防遗忘 Hook、Antigravity 侧边栏面板与可选 2 工具 MCP）
+kitatlas plug <antigravity|codex|claude|cursor|all> [--dry-run] [--with-mcp] [--no-sidecar] [--workspace]
 kitatlas unplug <antigravity|codex|claude|cursor|all> [--dry-run] [--workspace]
 
 # 4. 删除一条手动登记项
@@ -189,7 +205,7 @@ KitAtlas 刻意保持极致克制（**仅 2 个外部 Go 解析依赖**，零重
 
 - [x] **Stage 1（`v0.1.0`）— 极简 Go 底座**：`scan`、`find [--ai]`、`add`/`rm`、`audit`、`doctor`；Antigravity / Codex / Claude Code / Cursor / 本机运行时 / 自定义目录 6 大扫描器；100% 单测覆盖脱敏引擎（单文件 ~3.7 MB，`< 20 ms` 检索）
 - [x] **Stage 2（`v0.2.0`）— 多端原生 AI 插件**：完整资产身份证（`uninstall`/`install_method`/`installed_by`/`notes` + 安全只读 `show`/`uninstall`）、4 端无损插件安装/卸载（`--dry-run` 预览 + `.kitatlas.bak` 备份）、~18ms 两段式防遗忘 Hook（`PostToolUse` 静默捕安装 + `Stop` 单次防死循环补录）与可选极简 2 工具 Stdio MCP Server（单文件仅 ~3.88 MB，零新增依赖）
-- [ ] **Stage 3（`v0.3.0`）— 内嵌零依赖双端可视化**：单个 `< 60 KB` 原生 HTML（`//go:embed`）同时驱动 `kitatlas ui` 本地浏览器看板与 Antigravity 原生侧边栏面板（对大模型 `0` Token 占用）+ 三平台 GitHub Releases 与极薄 `npx kitatlas` 包装器
+- [x] **Stage 3（`v0.3.0`）— 内嵌零依赖双端可视化与开源发布套件**：单个 `< 60 KB` 原生 HTML（`//go:embed`，中/英双语、暗/亮与 Antigravity 宿主主题自动联动）同时驱动 `kitatlas ui` 本地浏览器工作台与 Antigravity 原生侧边栏面板（对大模型 `0` Token 占用）+ 6 平台 GitHub Releases 自动流水线与 SHA-256 校验的极薄 `npx kitatlas` 包装器
 
 ---
 

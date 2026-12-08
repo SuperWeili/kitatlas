@@ -49,8 +49,9 @@ Local-First AI & Dev Asset Atlas — fast discovery, zero secrets, minimal token
   kitatlas rm <ID|NAME>                          Remove a manually registered entry
   kitatlas audit [--json]                        Inspect baseline token bloat & duplicate MCPs
   kitatlas doctor [--json]                       Check broken paths & secret hygiene
-  kitatlas plug <agy|codex|claude|cursor|all>    Install native AI plugin (--dry-run, --with-mcp)
+  kitatlas plug <agy|codex|claude|cursor|all>    Install native AI plugin (--dry-run, --with-mcp, --no-sidecar)
   kitatlas unplug <agy|codex|claude|cursor|all>  Cleanly remove KitAtlas plugin
+  kitatlas ui [--port N] [--no-open] [--sidecar] Launch embedded local dashboard (0 LLM tokens)
   kitatlas mcp                                   Run optional minimal 2-tool stdio MCP server
   kitatlas version                               Print version
 
@@ -105,7 +106,7 @@ func renderScanDashboard(storeHome string, res scanner.Result, audit engine.Audi
 		fmt.Println()
 	}
 
-	fmt.Printf("  %s\n", cDim("Next:  kitatlas find <query> [--ai]  |  kitatlas plug antigravity --dry-run  |  kitatlas audit"))
+	fmt.Printf("  %s\n", cDim("Next:  kitatlas ui  |  kitatlas find <query> [--ai]  |  kitatlas plug antigravity --dry-run"))
 	fmt.Println()
 }
 

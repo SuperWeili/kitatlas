@@ -1,0 +1,903 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>KitAtlas — Local-First AI & Dev Asset Atlas</title>
+<script src="/preload.js"></script>
+<style>
+:root{
+  color-scheme:dark light;
+  --bg:#0B0F17;--s1:#111827;--s2:#172033;--s3:#1E293B;
+  --bd:rgba(148,163,184,.14);--bds:rgba(148,163,184,.28);
+  --ink:#E8EEF6;--mut:#8B9BB4;--acc:#2DD4BF;--acci:#042F2E;--accs:rgba(45,212,191,.12);
+  --ok:#22C55E;--wrn:#F59E0B;--wrns:rgba(245,158,11,.11);--err:#F43F5E;--errs:rgba(244,63,94,.12);
+  --mcp:#A78BFA;--skl:#38BDF8;--code:#070B12;--shd:0 12px 32px rgba(0,0,0,.42);
+  --fui:'Inter','Segoe UI Variable','Segoe UI','PingFang SC','Microsoft YaHei UI',system-ui,-apple-system,sans-serif;
+  --fmo:'JetBrains Mono','Cascadia Code','SFMono-Regular',Consolas,ui-monospace,monospace;
+}
+html[data-theme="light"]{
+  --bg:#F4F7FA;--s1:#FFF;--s2:#F1F5F9;--s3:#E2E8F0;
+  --bd:rgba(15,23,42,.10);--bds:rgba(15,23,42,.20);
+  --ink:#0F172A;--mut:#475569;--acc:#0D9488;--acci:#FFF;--accs:rgba(13,148,136,.10);
+  --ok:#16A34A;--wrn:#D97706;--wrns:rgba(217,119,6,.10);--err:#E11D48;--errs:rgba(225,29,72,.10);
+  --mcp:#7C3AED;--skl:#0284C7;--code:#0F172A;--shd:0 10px 28px rgba(15,23,42,.12);
+}
+body.is-sidecar{
+  --bg:var(--background,#0B0F17);--s1:var(--card,rgba(127,127,127,.06));
+  --s2:var(--secondary,rgba(127,127,127,.11));--s3:var(--secondary,rgba(127,127,127,.18));
+  --bd:var(--border,rgba(127,127,127,.22));--bds:var(--border,rgba(127,127,127,.36));
+  --ink:var(--foreground,#E8EEF6);--mut:var(--muted-foreground,#8B9BB4);--code:rgba(15,23,42,.85);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;padding:0}
+body{background:var(--bg)!important;color:var(--ink)!important;font:13px/1.5 var(--fui)!important;overflow:hidden;-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}
+button,input,select,textarea{font:inherit;color:inherit}
+button{appearance:none;border:1px solid var(--bd);background:var(--s2);color:var(--ink);border-radius:7px;padding:5px 10px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:500;transition:background .12s,border-color .12s,opacity .12s;white-space:nowrap}
+button:hover:not(:disabled){background:var(--s3);border-color:var(--bds)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.pri{background:var(--acc);color:var(--acci);border-color:transparent;font-weight:600}
+button.pri:hover:not(:disabled){opacity:.9;background:var(--acc)}
+button.dan{background:var(--errs);color:var(--err);border-color:rgba(244,63,94,.30)}
+button.dan:hover:not(:disabled){background:rgba(244,63,94,.22)}
+button.gho{background:transparent;border-color:transparent}
+button.gho:hover:not(:disabled){background:var(--s2);border-color:var(--bd)}
+button.sm{padding:3px 8px;font-size:11px;border-radius:6px}
+.mono{font-family:var(--fmo)}.mut{color:var(--mut)}.f11{font-size:11px}.f12{font-size:12px}.fw6{font-weight:600}
+.col{display:flex;flex-direction:column;gap:6px}.row{display:flex;align-items:center;gap:7px}.wrap{flex-wrap:wrap}.w100{width:100%}.full{grid-column:1/-1}.brk{word-break:break-all}
+
+.app{display:flex;flex-direction:column;height:100vh;width:100vw;overflow:hidden}
+.top{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--bd);background:var(--s1);flex-shrink:0}
+.brand{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.bmark{width:24px;height:24px;border-radius:7px;background:var(--accs);border:1px solid rgba(45,212,191,.35);display:grid;place-items:center;color:var(--acc)}
+.bname{font-weight:700;font-size:14px;letter-spacing:-.02em}
+.ver{font-family:var(--fmo);font-size:10px;padding:1px 6px;border-radius:99px;background:var(--s2);color:var(--mut);border:1px solid var(--bd)}
+.swrap{position:relative;flex:1;max-width:520px;min-width:120px}
+.swrap input{width:100%;background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:6px 56px 6px 28px;font-size:12.5px}
+.swrap input::placeholder{color:var(--mut)}
+.sico{position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--mut);pointer-events:none;font-size:12px}
+.skbd{position:absolute;right:8px;top:50%;transform:translateY(-50%);font-family:var(--fmo);font-size:10px;color:var(--mut);border:1px solid var(--bd);border-radius:4px;padding:1px 5px;background:var(--s1)}
+.sclr{position:absolute;right:8px;top:50%;transform:translateY(-50%);border:0;background:transparent;color:var(--mut);padding:2px 5px;font-size:13px}
+.tacts{display:flex;align-items:center;gap:6px;margin-left:auto;flex-shrink:0}
+.mstag{font-family:var(--fmo);font-size:10.5px;color:var(--mut);font-variant-numeric:tabular-nums}
+
+.cnav{display:none;flex-direction:column;gap:7px;padding:8px 12px;border-bottom:1px solid var(--bd);background:var(--s1);flex-shrink:0}
+.tabs{display:flex;gap:4px}
+.tbtn{flex:1;padding:5px 6px;font-size:11.5px;border-radius:7px;background:transparent;border-color:transparent;color:var(--mut)}
+.tbtn.on{background:var(--accs);color:var(--acc);border-color:rgba(45,212,191,.30);font-weight:600}
+.pscr{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;padding:0 16px 2px 0;-webkit-mask-image:linear-gradient(to right,#000 92%,transparent);mask-image:linear-gradient(to right,#000 92%,transparent)}
+.pscr::-webkit-scrollbar{display:none}
+
+.ws{flex:1;display:grid;grid-template-columns:224px minmax(0,1fr) 396px;min-height:0;overflow:hidden}
+.rail{border-right:1px solid var(--bd);background:var(--s1);padding:12px 10px;display:flex;flex-direction:column;gap:14px;overflow-y:auto}
+.rtitle{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);font-weight:600;padding:0 8px 4px}
+.rlist{display:flex;flex-direction:column;gap:2px}
+.ritem{width:100%;justify-content:space-between;padding:6px 9px;border-radius:7px;background:transparent;border:1px solid transparent;font-size:12.5px}
+.ritem:hover{background:var(--s2)}
+.ritem.on{background:var(--accs);color:var(--acc);border-color:rgba(45,212,191,.28);font-weight:600}
+.rcnt{font-family:var(--fmo);font-size:11px;color:var(--mut);font-variant-numeric:tabular-nums}
+.ritem.on .rcnt{color:var(--acc)}
+.rfoot{margin-top:auto;padding:10px 8px 4px;border-top:1px solid var(--bd);font-size:11px;color:var(--mut);display:flex;flex-direction:column;gap:4px}
+.zbdg{display:inline-flex;align-items:center;gap:5px;color:var(--ok);font-weight:500;font-size:11px}
+
+.main{display:flex;flex-direction:column;min-height:0;overflow-y:auto;padding:14px 16px 24px;gap:12px}
+.xgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.mcard{background:var(--s1);border:1px solid var(--bd);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:3px;text-align:left;cursor:pointer;white-space:normal;align-items:stretch}
+.mcard:hover{border-color:var(--bds);background:var(--s2)}
+.mcard.stat{cursor:default}.mcard.stat:hover{background:var(--s1);border-color:var(--bd)}
+.mlbl{font-size:11px;color:var(--mut)}
+.mval{font-size:18px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.msub{font-size:10.5px;color:var(--mut);font-variant-numeric:tabular-nums}
+
+.tbar{height:6px;width:100%;border-radius:99px;background:var(--s2);overflow:hidden;display:flex;gap:1px}
+.ts-r{background:var(--wrn)}.ts-m{background:var(--mcp)}.ts-s{background:var(--skl)}
+
+.tool{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.chip{padding:4px 9px;font-size:11.5px;border-radius:99px;background:var(--s1);border:1px solid var(--bd);color:var(--mut)}
+.chip.on{background:var(--accs);color:var(--acc);border-color:rgba(45,212,191,.38);font-weight:600}
+.ssel{background:var(--s1);border:1px solid var(--bd);border-radius:7px;padding:4px 8px;font-size:11.5px}
+
+.alist{display:flex;flex-direction:column;border:1px solid var(--bd);border-radius:10px;background:var(--s1);overflow:hidden}
+.arow{padding:10px 12px;border:0;border-bottom:1px solid var(--bd);border-left:3px solid transparent;border-radius:0;background:transparent;width:100%;display:flex;flex-direction:column;gap:4px;text-align:left;white-space:normal;align-items:stretch;justify-content:flex-start}
+.arow:last-child{border-bottom:0}.arow:hover{background:var(--s2)}.arow.sel{background:var(--accs);border-left-color:var(--acc)}
+.atop{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.atitle{display:flex;align-items:center;gap:7px;min-width:0}
+.aname{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.asum{font-size:12px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.afoot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--mut)}
+.apath{font-family:var(--fmo);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.85}
+
+.dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;display:inline-block}
+.d-ok{background:var(--ok)}.d-wrn{background:var(--wrn)}.d-err{background:var(--err)}.d-dim{background:var(--mut);opacity:.5}
+.hdot{width:7px;height:7px;border-radius:50%;flex-shrink:0;display:inline-block}
+.bdg{font-family:var(--fmo);font-size:10.5px;padding:1px 6px;border-radius:5px;border:1px solid var(--bd);background:var(--s2);color:var(--mut);display:inline-flex;align-items:center;gap:4px;flex-shrink:0}
+.bdg-acc{color:var(--acc);background:var(--accs);border-color:rgba(45,212,191,.28)}
+.bdg-wrn{color:var(--wrn);background:var(--wrns);border-color:rgba(245,158,11,.30)}
+.bdg-err{color:var(--err);background:var(--errs);border-color:rgba(244,63,94,.30)}
+.bdg-ok{color:var(--ok);background:rgba(34,197,94,.12);border-color:rgba(34,197,94,.28)}
+
+.insp{border-left:1px solid var(--bd);background:var(--s1);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.ihead{padding:14px 16px 12px;border-bottom:1px solid var(--bd);display:flex;flex-direction:column;gap:6px;flex-shrink:0}
+.iback{display:none}
+.iname{font-size:15px;font-weight:700;letter-spacing:-.015em;line-height:1.3;word-break:break-word}
+.iid{font-family:var(--fmo);font-size:11px;color:var(--mut);word-break:break-all}
+.ibody{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:14px}
+.ifoot{padding:10px 16px;border-top:1px solid var(--bd);display:flex;align-items:center;gap:8px;justify-content:space-between;flex-shrink:0}
+.iempty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px;color:var(--mut);gap:8px}
+
+.flbl{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);font-weight:600;display:flex;align-items:center;justify-content:space-between}
+.cbox{font-family:var(--fmo);font-size:11.5px;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--bd);word-break:break-all;user-select:all}
+.cmdbox{font-family:var(--fmo);font-size:11.5px;padding:9px 11px;border-radius:8px;background:var(--code);color:#E2E8F0;border:1px solid rgba(148,163,184,.20);white-space:pre-wrap;word-break:break-word;user-select:all}
+.ubox{padding:10px 12px;border-radius:8px;background:var(--wrns);border:1px solid rgba(245,158,11,.30);border-left:3px solid var(--wrn);display:flex;flex-direction:column;gap:8px}
+.utxt{font-family:var(--fmo);font-size:11.5px;white-space:pre-wrap;word-break:break-word}
+.mgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.mcell{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:7px 9px}
+.mk{font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+.mv{font-size:12px;font-weight:500;margin-top:2px;word-break:break-word}
+
+.pnl{background:var(--s1);border:1px solid var(--bd);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.ptitle{font-size:13.5px;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.hbrow{display:flex;flex-direction:column;gap:5px;padding:8px 0;border-bottom:1px solid var(--bd)}
+.hbrow:last-child{border-bottom:0}
+.hbmeta{font-size:11px;color:var(--mut);display:flex;gap:10px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.sw{width:9px;height:9px;border-radius:3px;display:inline-block}
+.icard{padding:10px 12px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);display:flex;flex-direction:column;gap:4px;cursor:pointer;text-align:left;width:100%;white-space:normal;align-items:stretch}
+.icard:hover{border-color:var(--bds);background:var(--s2)}
+.wdrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--bd)}
+.inp{background:var(--bg);border:1px solid var(--bd);border-radius:7px;padding:6px 9px;font-size:12.5px}
+
+.fgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ff{display:flex;flex-direction:column;gap:4px}
+.ff label{font-size:11.5px;font-weight:600;color:var(--mut)}
+.ff input,.ff select,.ff textarea{width:100%;background:var(--bg);border:1px solid var(--bd);border-radius:7px;padding:7px 9px;font-size:12.5px}
+.ff textarea{resize:vertical;min-height:56px;font-family:var(--fmo);font-size:11.5px}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:8px}
+.cpill{display:flex;align-items:center;gap:7px;padding:7px 10px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);font-size:12px;cursor:pointer}
+
+.mbd{position:fixed;inset:0;background:rgba(0,0,0,.60);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;padding:16px;z-index:60}
+.mdl{width:100%;max-width:560px;max-height:90vh;background:var(--s1);border:1px solid var(--bds);border-radius:12px;box-shadow:var(--shd);display:flex;flex-direction:column;overflow:hidden}
+.mhead{padding:12px 16px;border-bottom:1px solid var(--bd);display:flex;align-items:center;justify-content:space-between}
+.mbody{padding:14px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+.mfoot{padding:10px 16px;border-top:1px solid var(--bd);display:flex;justify-content:flex-end;gap:8px}
+.sban{padding:7px 10px;border-radius:7px;background:rgba(34,197,94,.10);border:1px solid rgba(34,197,94,.25);font-size:11.5px;color:var(--ok)}
+
+.twrap{position:fixed;right:16px;bottom:16px;z-index:80;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.toast{background:var(--s2);color:var(--ink);border:1px solid var(--bds);border-left:3px solid var(--acc);border-radius:8px;padding:8px 12px;font-size:12px;box-shadow:var(--shd);max-width:340px}
+.toast.warn{border-left-color:var(--wrn)}.toast.err{border-left-color:var(--err)}
+.empty{padding:36px 20px;text-align:center;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:10px}
+
+body.is-sidecar #theme-btn{display:none}
+body.is-compact .ws{grid-template-columns:minmax(0,1fr);position:relative}
+body.is-compact .rail{display:none}
+body.is-compact .cnav{display:flex}
+body.is-compact .xgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+body.is-compact .top{flex-wrap:wrap;padding:8px 10px;gap:6px}
+body.is-compact .swrap{order:3;flex-basis:100%;max-width:none}
+body.is-compact .fgrid{grid-template-columns:1fr}
+body.is-compact .iback{display:inline-flex}
+body.is-compact .insp{position:fixed;inset:0;z-index:50;border-left:0;transform:translateX(100%);visibility:hidden;transition:transform .16s ease,visibility .16s ease}
+body.is-compact .insp.open{transform:translateX(0);visibility:visible}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <div class="bmark" aria-hidden="true">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+      </div>
+      <span class="bname">KitAtlas</span>
+      <span class="ver" id="ver-pill">v0.3.0</span>
+    </div>
+    <div class="swrap">
+      <span class="sico" aria-hidden="true">⌕</span>
+      <input id="q" type="text" autocomplete="off" spellcheck="false"/>
+      <span class="skbd" id="q-kbd">Ctrl+K</span>
+      <button type="button" class="sclr" id="q-clr" hidden aria-label="Clear">×</button>
+    </div>
+    <div class="tacts">
+      <span class="mstag" id="scan-ms" hidden></span>
+      <button type="button" id="rescan-btn"></button>
+      <button type="button" class="pri" id="add-btn"></button>
+      <button type="button" class="gho sm" id="lang-btn">EN</button>
+      <button type="button" class="gho sm" id="theme-btn" title="Theme">◐</button>
+    </div>
+  </header>
+
+  <nav class="cnav">
+    <div class="tabs" id="c-tabs"></div>
+    <div class="pscr" id="c-h"></div>
+    <div class="pscr" id="c-k"></div>
+  </nav>
+
+  <div class="ws">
+    <aside class="rail">
+      <div><div class="rtitle" data-i18n="views"></div><div class="rlist" id="r-views"></div></div>
+      <div><div class="rtitle" data-i18n="harnesses"></div><div class="rlist" id="r-h"></div></div>
+      <div><div class="rtitle" data-i18n="kinds"></div><div class="rlist" id="r-k"></div></div>
+      <div class="rfoot">
+        <div class="zbdg" id="z-bdg"></div>
+        <div class="mono f11 brk" id="store-path"></div>
+      </div>
+    </aside>
+    <main class="main" id="main"></main>
+    <aside class="insp" id="insp" aria-label="Asset Passport"></aside>
+  </div>
+</div>
+
+<div class="mbd" id="mbd" hidden>
+  <div class="mdl" role="dialog" aria-modal="true" aria-labelledby="m-title">
+    <div class="mhead">
+      <div class="fw6" id="m-title" style="font-size:14px"></div>
+      <button type="button" class="gho sm" id="m-x">×</button>
+    </div>
+    <form class="mbody" id="aform">
+      <div class="sban" data-i18n="mSec"></div>
+      <input type="hidden" name="id"/>
+      <div class="fgrid">
+        <div class="ff"><label for="fn" data-i18n="flName"></label><input id="fn" name="name" required/></div>
+        <div class="ff"><label for="fk" data-i18n="flKind"></label><select id="fk" name="kind"><option value="app">app</option><option value="runtime">runtime</option><option value="script">script</option><option value="service">service</option><option value="skill">skill</option><option value="mcp">mcp</option><option value="plugin">plugin</option><option value="rule">rule</option></select></div>
+        <div class="ff full"><label for="fp" data-i18n="flPath"></label><input id="fp" name="path" required class="mono"/></div>
+        <div class="ff full"><label for="fs" data-i18n="flSum"></label><input id="fs" name="summary"/></div>
+        <div class="ff full"><label for="fu" data-i18n="flUse"></label><textarea id="fu" name="usage" rows="2"></textarea></div>
+        <div class="ff full"><label for="fun" data-i18n="flUn"></label><textarea id="fun" name="uninstall" rows="2"></textarea></div>
+        <div class="ff"><label for="fm" data-i18n="flMet"></label><input id="fm" name="install_method" list="dl-m"/><datalist id="dl-m"><option value="winget"/><option value="scoop"/><option value="brew"/><option value="npm-global"/><option value="uv-tool"/><option value="pipx"/><option value="go-install"/><option value="zip-extract"/><option value="git-clone"/><option value="ai-script"/><option value="manual"/></datalist></div>
+        <div class="ff"><label for="fb" data-i18n="flBy"></label><input id="fb" name="installed_by" list="dl-b"/><datalist id="dl-b"><option value="antigravity"/><option value="codex"/><option value="claude-code"/><option value="cursor"/><option value="manual"/></datalist></div>
+        <div class="ff"><label for="fh" data-i18n="flHar"></label><select id="fh" name="harness"><option value="local">local</option><option value="antigravity">antigravity</option><option value="codex">codex</option><option value="claude-code">claude-code</option><option value="cursor">cursor</option></select></div>
+        <div class="ff"><label for="fe" data-i18n="flEnv"></label><input id="fe" name="env_keys" placeholder="JAVA_HOME, PATH" class="mono"/></div>
+        <div class="ff full"><label for="ft" data-i18n="flTag"></label><input id="ft" name="tags" placeholder="cli, git, build"/></div>
+        <div class="ff full"><label for="fno" data-i18n="flNot"></label><textarea id="fno" name="notes" rows="2"></textarea></div>
+      </div>
+    </form>
+    <div class="mfoot">
+      <button type="button" id="m-cancel" data-i18n="cancel"></button>
+      <button type="submit" form="aform" class="pri" data-i18n="save"></button>
+    </div>
+  </div>
+</div>
+<div class="twrap" id="toasts" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+  const HC = { antigravity:'#38BDF8', codex:'#A78BFA', 'claude-code':'#FB923C', cursor:'#34D399', local:'#94A3B8' };
+  const KINDS = ['skill','mcp','plugin','rule','runtime','app','script','service'];
+  const SCANNERS = ['antigravity','codex','claude-code','cursor','runtimes','watch-dirs'];
+  const I18N = {
+    zh: {
+      qPh:'搜索工具、路径、启动命令、卸载步骤、标签...', rescan:'重新扫描', scanning:'扫描中...', add:'+ 登记',
+      views:'视图导航', harnesses:'按生态', kinds:'按类型', all:'全部',
+      vAtlas:'资产图谱', vAudit:'Token 体检', vDoc:'健康巡检', vCfg:'监控目录', zSec:'Zero-Secret 本地脱敏',
+      mTot:'已索引资产', mEn:n=>`${n} 项启用`, mTok:'基线 Token 估算', mDup:'重复 MCP / Skill',
+      mDup0:'无重复冲突', mDup1:'点击定位冲突路径', mHlth:'路径与密钥健康', mIss:n=>n?`${n} 项待处理`:'全部正常',
+      qfAll:'全部', qfMan:'手动/AI 登记', qfUn:'含卸载指引', qfAI:'AI 安装', qfIss:'异常项',
+      sMan:'手动/AI 登记优先', sNam:'名称 A→Z', sTok:'Token 从高到低', sRec:'最近更新',
+      show:(a,b)=>`显示 ${a} / ${b} 项资产`, bUn:'含卸载', bMan:'已登记', bDis:'已禁用',
+      empty:'没有匹配当前筛选条件的资产。', clr:'清空筛选', back:'← 返回列表',
+      iEmpty:'选择左侧任意资产', iDesc:'查看物理路径、启动命令、安装来源与安全只读卸载指引。',
+      sPath:'物理坐标 Path', cpPath:'复制路径', openDir:'打开所在目录',
+      sUse:'启动与用法 Usage', cpCmd:'复制命令', noUse:'暂未记录启动命令',
+      sUn:'安全卸载指引 (只读)', cpStep:'复制步骤', cleanRec:'已卸载，清理台账', okClean:'确认清理台账？',
+      noUn:'暂未记录卸载步骤。建议补充卸载命令与环境变量回退说明。',
+      safe:'KitAtlas 绝不自动静默执行卸载命令，所有删除均由你确认后手动执行。',
+      sMeta:'资产身份证元数据', kSrc:'来源层', kMet:'安装方式', kBy:'安装者', kTok:'Token 估算', kUpd:'更新时间',
+      sEnv:'所需环境变量（仅键名 · 零密钥）', sTag:'检索标签', sNot:'备忘说明',
+      bEdit:'编辑登记', bAnn:'补充用法 / 卸载指引', bDel:'移除台账', okDel:'再次点击确认移除',
+      aHero:'全机基线上下文占用总览', aRule:'常驻 Rules', aMCP:'MCP 估算', aSkl:'Skill 元数据',
+      aHar:'分生态基线拆解', aDM:'重复 MCP 服务器', aDS:'重复 / 被遮蔽的 Skill', aOver:'超重常驻规则 (>24KB / >4k tok)',
+      aClean:'基线上下文干净精简，未检出冲突项。',
+      dTitle:'路径可达性与密钥卫生巡检', dOk:'全部资产路径均存在且通过 Zero-Secret 脱敏检查！',
+      dChk:'已巡检', dHlth:'健康', dErr:'错误', dWrn:'警告', dGo:'查看资产 →',
+      cTitle:'本地监控目录（watch_dirs）', cDesc:'声明存放绿色软件、脚本或工具链的目录（如 D:\\Tools），保存后自动扫描。',
+      cNone:'暂未配置自定义监控目录。', cAdd:'添加目录', cSave:'保存并重扫', cScan:'扫描器开关（取消勾选即禁用）',
+      cStore:'当前数据目录', cPh:'例如 D:\\Tools 或 D:\\DevHub\\scripts', cDep:'深度',
+      mAdd:'登记新资产', mEdit:'编辑资产身份证', mAnn:'为自动发现项补充说明 / 卸载指引',
+      mSec:'Zero-Secret 保护已启用：文本落盘前自动脱敏密钥；环境变量仅填键名（如 JAVA_HOME），勿填值。',
+      flName:'名称 *', flKind:'类型 *', flPath:'物理路径或 URL *', flSum:'一句话用途摘要',
+      flUse:'启动 / 使用命令', flUn:'安全卸载与环境变量清理步骤', flMet:'安装方式', flBy:'安装来源',
+      flHar:'归属生态', flEnv:'环境变量键名（逗号分隔）', flTag:'检索标签（逗号分隔）', flNot:'补充备忘',
+      cancel:'取消', save:'保存',
+      tCp:'已复制到剪贴板', tCpF:'复制失败，请手动选中复制', tScan:(n,ms)=>`扫描完成：共 ${n} 项资产（${ms} ms）`,
+      tSav:'已保存到本地台账 registry.json', tRed:'检测到疑似密钥片段，已自动脱敏为 <REDACTED> 后保存',
+      tMiss:'已保存（提示：该路径当前在磁盘上不存在）', tRm:'已从手动台账移除', tOpen:'已在系统文件管理器中打开目录',
+      tCfg:'配置已保存并完成重扫', authErr:'鉴权失效：请通过 `kitatlas ui` 生成的带 Token 链接访问。'
+    },
+    en: {
+      qPh:'Search tools, paths, usage, uninstall steps, tags...', rescan:'Rescan', scanning:'Scanning...', add:'+ Register',
+      views:'Views', harnesses:'Harnesses', kinds:'Kinds', all:'All',
+      vAtlas:'Asset Atlas', vAudit:'Token Audit', vDoc:'Doctor', vCfg:'Watch Dirs', zSec:'Zero-Secret Local Redaction',
+      mTot:'Assets', mEn:n=>`${n} enabled`, mTok:'Baseline Tokens', mDup:'Duplicates',
+      mDup0:'No conflicts', mDup1:'Inspect conflicts', mHlth:'Health', mIss:n=>n?`${n} issue(s)`:'All healthy',
+      qfAll:'All', qfMan:'Tracked', qfUn:'Has Uninstall', qfAI:'AI-Installed', qfIss:'Issues',
+      sMan:'Tracked First', sNam:'Name A→Z', sTok:'Tokens High→Low', sRec:'Recently Updated',
+      show:(a,b)=>`Showing ${a} / ${b} assets`, bUn:'Uninstall', bMan:'Tracked', bDis:'Disabled',
+      empty:'No assets match current filters.', clr:'Clear filters', back:'← Back',
+      iEmpty:'Select any asset', iDesc:'Inspect physical path, launch command, provenance, and safe read-only uninstall guide.',
+      sPath:'Physical Path', cpPath:'Copy Path', openDir:'Open Folder',
+      sUse:'Launch & Usage', cpCmd:'Copy Command', noUse:'No launch command recorded yet',
+      sUn:'Safe Uninstall Guide (Read-Only)', cpStep:'Copy Steps', cleanRec:'Mark Uninstalled (Clean Record)', okClean:'Confirm clean record?',
+      noUn:'No uninstall steps recorded yet. Annotate this card with exact cleanup & env revert steps.',
+      safe:'KitAtlas never auto-executes destructive commands from JSON. Run cleanup steps yourself.',
+      sMeta:'Asset Passport Metadata', kSrc:'Source', kMet:'Method', kBy:'Installed By', kTok:'Est. Tokens', kUpd:'Updated',
+      sEnv:'Required Env Vars (Keys Only)', sTag:'Tags', sNot:'Notes',
+      bEdit:'Edit Entry', bAnn:'Annotate / Add Uninstall', bDel:'Remove Record', okDel:'Click again to remove',
+      aHero:'Baseline Context Token Breakdown', aRule:'Rules (always-on)', aMCP:'MCP Est.', aSkl:'Skill Meta',
+      aHar:'Per-Harness Breakdown', aDM:'Duplicate MCP Servers', aDS:'Duplicate / Shadowed Skills', aOver:'Oversized Rules (>24KB / >4k tok)',
+      aClean:'Baseline footprint is lean with zero conflicts.',
+      dTitle:'Path Reachability & Secret Hygiene', dOk:'Every indexed path is reachable and passes Zero-Secret checks.',
+      dChk:'Checked', dHlth:'Healthy', dErr:'Errors', dWrn:'Warnings', dGo:'Inspect →',
+      cTitle:'Custom Watch Directories (watch_dirs)', cDesc:'Declare folders holding portable apps or scripts (e.g. D:\\Tools). Saved to config.yaml.',
+      cNone:'No custom watch directories configured yet.', cAdd:'Add Directory', cSave:'Save & Rescan', cScan:'Built-in Scanners (uncheck to disable)',
+      cStore:'Store Directory', cPh:'e.g. D:\\Tools or ~/bin', cDep:'Depth',
+      mAdd:'Register Local Asset', mEdit:'Edit Asset Passport', mAnn:'Annotate Auto-Discovered Asset',
+      mSec:'Zero-Secret guard active: secrets are auto-redacted before saving. Pass ENV key names only.',
+      flName:'Name *', flKind:'Kind *', flPath:'Physical Path or URL *', flSum:'One-line Summary',
+      flUse:'Launch / Usage Command', flUn:'Safe Uninstall & Env Cleanup Steps', flMet:'Install Method', flBy:'Installed By',
+      flHar:'Harness', flEnv:'Env Key Names (comma-separated)', flTag:'Tags (comma-separated)', flNot:'Notes',
+      cancel:'Cancel', save:'Save',
+      tCp:'Copied to clipboard', tCpF:'Copy failed; select manually', tScan:(n,ms)=>`Scan complete: ${n} assets (${ms} ms)`,
+      tSav:'Saved to local registry.json', tRed:'Potential secret detected and redacted to <REDACTED> before saving',
+      tMiss:'Saved (note: path does not exist on disk)', tRm:'Removed from manual registry', tOpen:'Revealed in file manager',
+      tCfg:'Configuration saved and rescanned', authErr:'Unauthorized: open the tokenized URL printed by `kitatlas ui`.'
+    }
+  };
+
+  // Token & Sidecar bridge (supports SafeContentFrame blob: docs + browser ?token=)
+  const inSidecar = Boolean(window.sidecar && window.parent !== window);
+  let tok = '';
+  (() => {
+    const cfg = window.__ANTIGRAVITY_SIDECAR_CONFIG__;
+    if (cfg && typeof cfg.token === 'string' && cfg.token) { tok = cfg.token; return; }
+    const raw = (typeof window.__ANTIGRAVITY_SIDECAR_SEARCH__ === 'string' && window.__ANTIGRAVITY_SIDECAR_SEARCH__) || location.search || '';
+    const qs = new URLSearchParams(raw.startsWith('?') ? raw : '?' + raw);
+    const u = qs.get('token') || '';
+    if (u) {
+      tok = u;
+      try { sessionStorage.setItem('ka_tok', u); } catch {}
+      if (!inSidecar && history.replaceState) {
+        qs.delete('token');
+        try { history.replaceState(null, '', location.pathname + (qs.toString() ? '?' + qs : '') + location.hash); } catch {}
+      }
+      return;
+    }
+    try { tok = sessionStorage.getItem('ka_tok') || ''; } catch {}
+  })();
+
+  let wsUri = '';
+  if (window.sidecar && typeof window.sidecar.onWorkspaceChange === 'function') {
+    window.sidecar.onWorkspaceChange(u => { if (Array.isArray(u) && u[0]) wsUri = u[0]; });
+  }
+
+  async function api(path, opts = {}) {
+    const headers = Object.assign({}, opts.headers || {});
+    if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (tok) headers['X-Sidecar-Token'] = tok;
+    const fn = (inSidecar && window.sidecar && typeof window.sidecar.fetch === 'function') ? window.sidecar.fetch : fetch.bind(window);
+    const res = await fn(path, Object.assign({}, opts, { headers }));
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { const e = new Error(data.error || `HTTP ${res.status}`); e.status = res.status; throw e; }
+    return data;
+  }
+
+  const getLS = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+  const sL = getLS('ka_lang'), sT = getLS('ka_theme');
+  const S = {
+    lang: sL === 'zh' || sL === 'en' ? sL : ((navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en'),
+    theme: sT === 'light' || sT === 'dark' ? sT : 'dark',
+    sidecar: inSidecar, view: 'atlas', harness: '', kind: '', quick: 'all', sort: 'manual',
+    q: '', sel: '', open: false, busy: false, ms: null, cfm: '', data: null, cfg: null
+  };
+  const t = k => I18N[S.lang][k];
+  const $ = id => document.getElementById(id);
+
+  const mqCompact = window.matchMedia('(max-width: 959px)');
+  function syncRoot() {
+    document.documentElement.lang = S.lang === 'zh' ? 'zh-CN' : 'en';
+    document.documentElement.dataset.theme = S.theme;
+    document.body.classList.toggle('is-sidecar', S.sidecar);
+    document.body.classList.toggle('is-compact', S.sidecar || mqCompact.matches);
+  }
+  mqCompact.addEventListener?.('change', syncRoot);
+  syncRoot();
+
+  function el(tag, a, ...ch) {
+    const n = document.createElement(tag);
+    if (a) for (const [k, v] of Object.entries(a)) {
+      if (v == null || v === false) continue;
+      if (k === 'class') n.className = v;
+      else if (k === 'style' && typeof v === 'object') Object.assign(n.style, v);
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else if (v === true) n.setAttribute(k, '');
+      else n.setAttribute(k, String(v));
+    }
+    for (const c of ch.flat()) if (c != null && c !== false) n.appendChild(typeof c === 'object' ? c : document.createTextNode(String(c)));
+    return n;
+  }
+
+  function toast(msg, kind = 'ok') {
+    const n = el('div', { class: 'toast' + (kind !== 'ok' ? ' ' + kind : '') }, msg);
+    $('toasts').appendChild(n);
+    setTimeout(() => n.remove(), 3200);
+  }
+
+  async function cp(txt) {
+    if (!txt) return;
+    try { await navigator.clipboard.writeText(txt); toast(t('tCp')); }
+    catch {
+      try {
+        const ta = el('textarea', { style: { position:'fixed', opacity:'0' } });
+        ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast(t('tCp'));
+      } catch { toast(t('tCpF'), 'warn'); }
+    }
+  }
+
+  function filtered() {
+    if (!S.data) return [];
+    const terms = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const list = S.data.assets.filter(a => {
+      if (S.harness && a.harness !== S.harness) return false;
+      if (S.kind && a.kind !== S.kind) return false;
+      if (S.quick === 'manual' && a.source !== 'manual') return false;
+      if (S.quick === 'uninstall' && !(a.uninstall && a.uninstall.trim())) return false;
+      if (S.quick === 'ai' && !(a.installed_by && a.installed_by !== 'manual')) return false;
+      if (S.quick === 'issues' && a.health === 'ok') return false;
+      if (terms.length) {
+        const h = [a.name,a.id,a.kind,a.harness,a.path,a.summary,a.usage,a.uninstall,a.install_method,a.installed_by,a.notes,(a.tags||[]).join(' '),(a.env_keys||[]).join(' ')].join(' ').toLowerCase();
+        for (const w of terms) if (!h.includes(w)) return false;
+      }
+      return true;
+    });
+    list.sort((a, b) => {
+      if (S.sort === 'manual') return a.source !== b.source ? (a.source === 'manual' ? -1 : 1) : a.name.localeCompare(b.name);
+      if (S.sort === 'tokens') return ((b.estimated_tokens||0) - (a.estimated_tokens||0)) || a.name.localeCompare(b.name);
+      if (S.sort === 'recent') return (b.updated_at||'').localeCompare(a.updated_at||'');
+      return a.name.localeCompare(b.name);
+    });
+    return list;
+  }
+
+  const dotCls = a => !a.enabled ? 'dot d-dim' : (a.health === 'missing_path' || a.health === 'error' ? 'dot d-err' : (a.health === 'warning' ? 'dot d-wrn' : 'dot d-ok'));
+  const isLocal = p => !!p && !/^(https?:\/\/|\\\\|\/\/)/i.test(p.trim());
+  const fmtDt = iso => iso ? iso.replace('T', ' ').replace('Z', ' UTC').slice(0, 19) : '—';
+  const tokBar = (r, m, s) => {
+    const tot = Math.max(1, r + m + s);
+    return el('div', { class:'tbar' },
+      r > 0 && el('div', { class:'ts-r', style:{ width:(r/tot*100).toFixed(1)+'%' }, title:`Rules ~${r}` }),
+      m > 0 && el('div', { class:'ts-m', style:{ width:(m/tot*100).toFixed(1)+'%' }, title:`MCP ~${m}` }),
+      s > 0 && el('div', { class:'ts-s', style:{ width:(s/tot*100).toFixed(1)+'%' }, title:`Skill ~${s}` })
+    );
+  };
+
+  function renderCopy() {
+    $('q').placeholder = t('qPh');
+    $('rescan-btn').textContent = S.busy ? t('scanning') : ('↻ ' + t('rescan'));
+    $('rescan-btn').disabled = S.busy;
+    $('add-btn').textContent = t('add');
+    $('lang-btn').textContent = S.lang === 'zh' ? 'EN' : '中';
+    $('z-bdg').textContent = '● ' + t('zSec');
+    document.querySelectorAll('[data-i18n]').forEach(n => { n.textContent = t(n.dataset.i18n); });
+  }
+
+  function renderNav() {
+    if (!S.data) return;
+    const assets = S.data.assets, au = S.data.audit, docIss = (S.data.doctor.issues||[]).length;
+    const dups = (au.duplicate_mcps||[]).length + (au.duplicate_skills||[]).length;
+    $('ver-pill').textContent = 'v' + S.data.version;
+    $('store-path').textContent = S.data.store_home;
+    if (S.ms !== null) { $('scan-ms').hidden = false; $('scan-ms').textContent = S.ms + 'ms'; }
+
+    const views = [
+      ['atlas', t('vAtlas'), assets.length],
+      ['audit', t('vAudit'), dups ? ('⚠ '+dups) : ('~'+au.total_baseline_tokens)],
+      ['doctor', t('vDoc'), docIss ? ('!'+docIss) : '✔'],
+      ['config', t('vCfg'), (S.data.config.watch_dirs||[]).length]
+    ];
+    $('r-views').replaceChildren(...views.map(([id, lb, c]) => el('button', { type:'button', class:'ritem'+(S.view===id?' on':''), onclick:()=>{ S.view=id; S.open=false; render(); } }, el('span',null,lb), el('span',{class:'rcnt'},c))));
+    $('c-tabs').replaceChildren(...views.map(([id, lb]) => el('button', { type:'button', class:'tbtn'+(S.view===id?' on':''), onclick:()=>{ S.view=id; S.open=false; render(); } }, lb)));
+
+    const hc = {}, kc = {};
+    for (const a of assets) { hc[a.harness]=(hc[a.harness]||0)+1; kc[a.kind]=(kc[a.kind]||0)+1; }
+    const ho = Object.keys(hc).sort((a,b) => hc[b]-hc[a]);
+
+    $('r-h').replaceChildren(
+      el('button', { type:'button', class:'ritem'+(!S.harness && S.view==='atlas'?' on':''), onclick:()=>{ S.harness=''; S.view='atlas'; render(); } }, el('span',null,t('all')), el('span',{class:'rcnt'},assets.length)),
+      ...ho.map(h => el('button', { type:'button', class:'ritem'+(S.harness===h && S.view==='atlas'?' on':''), onclick:()=>{ S.harness=S.harness===h?'':h; S.view='atlas'; render(); } },
+        el('span', { class:'row' }, el('span',{class:'hdot',style:{background:HC[h]||'#94A3B8'}}), h), el('span',{class:'rcnt'},hc[h])))
+    );
+    $('r-k').replaceChildren(
+      el('button', { type:'button', class:'ritem'+(!S.kind && S.view==='atlas'?' on':''), onclick:()=>{ S.kind=''; S.view='atlas'; render(); } }, el('span',null,t('all')), el('span',{class:'rcnt'},assets.length)),
+      ...KINDS.filter(k => kc[k]).map(k => el('button', { type:'button', class:'ritem'+(S.kind===k && S.view==='atlas'?' on':''), onclick:()=>{ S.kind=S.kind===k?'':k; S.view='atlas'; render(); } }, el('span',null,k), el('span',{class:'rcnt'},kc[k])))
+    );
+
+    const showF = S.view === 'atlas';
+    $('c-h').hidden = !showF; $('c-k').hidden = !showF;
+    if (showF) {
+      $('c-h').replaceChildren(
+        el('button', { type:'button', class:'chip'+(!S.harness?' on':''), onclick:()=>{ S.harness=''; render(); } }, t('all')),
+        ...ho.map(h => el('button', { type:'button', class:'chip'+(S.harness===h?' on':''), onclick:()=>{ S.harness=S.harness===h?'':h; render(); } }, el('span',{class:'hdot',style:{background:HC[h]||'#94A3B8'}}), `${h} ${hc[h]}`))
+      );
+      $('c-k').replaceChildren(
+        el('button', { type:'button', class:'chip'+(!S.kind?' on':''), onclick:()=>{ S.kind=''; render(); } }, t('all')),
+        ...KINDS.filter(k => kc[k]).map(k => el('button', { type:'button', class:'chip'+(S.kind===k?' on':''), onclick:()=>{ S.kind=S.kind===k?'':k; render(); } }, `${k} ${kc[k]}`))
+      );
+    }
+  }
+
+  function renderAtlas(m) {
+    const au = S.data.audit, doc = S.data.doctor;
+    const dups = (au.duplicate_mcps||[]).length + (au.duplicate_skills||[]).length;
+    const iss = (doc.issues||[]).length;
+    const pct = doc.checked > 0 ? Math.round(doc.healthy / doc.checked * 100) : 100;
+
+    const xray = el('section', { class:'xgrid' },
+      el('button', { type:'button', class:'mcard', onclick:resetFilters }, el('span',{class:'mlbl'},t('mTot')), el('span',{class:'mval'},au.total_assets), el('span',{class:'msub'},t('mEn')(au.enabled_assets))),
+      el('button', { type:'button', class:'mcard', onclick:()=>{ S.view='audit'; render(); } }, el('span',{class:'mlbl'},t('mTok')), el('span',{class:'mval'},'~'+au.total_baseline_tokens.toLocaleString()), tokBar(au.total_rule_tokens, au.total_mcp_tokens, au.total_skill_meta_tokens)),
+      el('button', { type:'button', class:'mcard', onclick:()=>{ S.view='audit'; render(); } }, el('span',{class:'mlbl'},t('mDup')), el('span',{class:'mval',style:{color:dups?'var(--wrn)':'var(--ok)'}},dups), el('span',{class:'msub'},dups?t('mDup1'):t('mDup0'))),
+      el('button', { type:'button', class:'mcard', onclick:()=>{ S.view='doctor'; render(); } }, el('span',{class:'mlbl'},t('mHlth')), el('span',{class:'mval',style:{color:iss?'var(--err)':'var(--ok)'}},pct+'%'), el('span',{class:'msub'},t('mIss')(iss)))
+    );
+
+    const qfs = [['all',t('qfAll')],['manual',t('qfMan')],['uninstall',t('qfUn')],['ai',t('qfAI')],['issues',t('qfIss')]];
+    const bar = el('div', { class:'tool' },
+      el('div', { class:'row wrap' }, ...qfs.map(([id, lb]) => el('button', { type:'button', class:'chip'+(S.quick===id?' on':''), onclick:()=>{ S.quick=id; render(); } }, lb))),
+      el('select', { class:'ssel', onchange:e=>{ S.sort=e.target.value; render(); } },
+        ...[['manual',t('sMan')],['name',t('sNam')],['tokens',t('sTok')],['recent',t('sRec')]].map(([v,lb]) => el('option',{value:v,selected:S.sort===v},lb))
+      )
+    );
+
+    const list = filtered();
+    if (list.length && !list.some(a => a.id === S.sel) && !S.sidecar && innerWidth >= 960) S.sel = list[0].id;
+
+    const body = list.length === 0
+      ? el('div', { class:'pnl empty' }, el('div',null,t('empty')), el('div',{class:'row wrap'}, el('button',{type:'button',onclick:resetFilters},t('clr')), el('button',{type:'button',class:'pri',onclick:()=>openModal('add')},t('add'))))
+      : el('div', { class:'alist' }, ...list.map(a => el('button', {
+          type:'button', class:'arow'+(a.id===S.sel?' sel':''),
+          onclick:()=>{ S.sel=a.id; S.cfm=''; S.open=true; render(); }
+        },
+          el('div', { class:'atop' },
+            el('div', { class:'atitle' }, el('span',{class:dotCls(a)}), el('span',{class:'aname'},a.name)),
+            el('div', { class:'row' },
+              el('span', { class:'bdg' }, el('span',{class:'hdot',style:{background:HC[a.harness]||'#94A3B8'}}), a.harness),
+              el('span', { class:'bdg' }, a.kind)
+            )
+          ),
+          a.summary && el('div', { class:'asum' }, a.summary),
+          el('div', { class:'afoot' },
+            el('span', { class:'apath' }, a.path),
+            el('span', { class:'row' },
+              a.source==='manual' && el('span',{class:'bdg bdg-acc'},t('bMan')),
+              a.uninstall && el('span',{class:'bdg bdg-wrn'},t('bUn')),
+              !a.enabled && el('span',{class:'bdg'},t('bDis')),
+              a.estimated_tokens>0 && el('span',{class:'bdg'},`~${a.estimated_tokens}t`)
+            )
+          )
+        )));
+
+    m.replaceChildren(xray, bar, body, el('div', { class:'f11 mut' }, t('show')(list.length, S.data.assets.length)));
+  }
+
+  function renderAudit(m) {
+    const au = S.data.audit, mx = Math.max(1, ...(au.harnesses||[]).map(h => h.total_baseline_tokens));
+    const nodes = [
+      el('section', { class:'pnl' },
+        el('div', { class:'ptitle' }, el('span',null,t('aHero')), el('span',{class:'bdg bdg-acc'},`~${au.total_baseline_tokens.toLocaleString()} tokens`)),
+        tokBar(au.total_rule_tokens, au.total_mcp_tokens, au.total_skill_meta_tokens),
+        el('div', { class:'row wrap f11 mut' },
+          el('span',{class:'row'},el('span',{class:'sw ts-r'}),`${t('aRule')}: ~${au.total_rule_tokens}`),
+          el('span',{class:'row'},el('span',{class:'sw ts-m'}),`${t('aMCP')}: ~${au.total_mcp_tokens}`),
+          el('span',{class:'row'},el('span',{class:'sw ts-s'}),`${t('aSkl')}: ~${au.total_skill_meta_tokens}`)
+        ),
+        el('div', { class:'col f12 mut' }, ...(au.recommendations||[]).map(r => el('div',null,'• '+r)))
+      ),
+      el('section', { class:'pnl' },
+        el('div', { class:'ptitle' }, t('aHar')),
+        ...(au.harnesses||[]).length ? (au.harnesses||[]).map(h => el('div', { class:'hbrow' },
+          el('div', { class:'atop' },
+            el('span',{class:'row fw6 f12'},el('span',{class:'hdot',style:{background:HC[h.harness]||'#94A3B8'}}),h.harness),
+            el('span',{class:'bdg'},`~${h.total_baseline_tokens.toLocaleString()} tok`)
+          ),
+          el('div', { style:{ width:Math.max(8, Math.round(h.total_baseline_tokens/mx*100))+'%' } }, tokBar(h.rule_tokens, h.mcp_tokens, h.skill_meta_tokens)),
+          el('div', { class:'hbmeta' }, el('span',null,`Skills: ${h.skills} (~${h.skill_meta_tokens}t)`), el('span',null,`MCP: ${h.mcps} (~${h.mcp_tokens}t)`), el('span',null,`Rules: ${h.rules} (~${h.rule_tokens}t)`), el('span',null,`Plugins: ${h.plugins}`))
+        )) : [el('div',{class:'f12 mut'},t('aClean'))]
+      )
+    ];
+    const addDup = (title, list) => {
+      if (!(list && list.length)) return;
+      nodes.push(el('section', { class:'pnl' },
+        el('div', { class:'ptitle' }, title, el('span',{class:'bdg bdg-wrn'},list.length)),
+        ...list.map(d => el('button', { type:'button', class:'icard', onclick:()=>jumpQ(d.name) },
+          el('div',{class:'atop'},el('strong',null,d.name),el('span',{class:'bdg bdg-wrn'},`${d.count}x · ${d.harnesses.join(', ')}`)),
+          el('div',{class:'col mono f11 mut brk'},...(d.paths||[]).map(p=>el('div',null,p)))
+        ))
+      ));
+    };
+    addDup(t('aDM'), au.duplicate_mcps);
+    addDup(t('aDS'), au.duplicate_skills);
+    if ((au.oversized_rules||[]).length) {
+      nodes.push(el('section', { class:'pnl' },
+        el('div', { class:'ptitle' }, t('aOver'), el('span',{class:'bdg bdg-err'},au.oversized_rules.length)),
+        ...au.oversized_rules.map(r => el('button', { type:'button', class:'icard', onclick:()=>jumpId(r.id) },
+          el('div',{class:'atop'},el('strong',null,r.name),el('span',{class:'bdg bdg-err'},`~${r.estimated_tokens}t · ${Math.round((r.bytes||0)/1024)} KB`)),
+          el('div',{class:'mono f11 mut brk'},r.path)
+        ))
+      ));
+    }
+    m.replaceChildren(...nodes);
+  }
+
+  function renderDoc(m) {
+    const d = S.data.doctor, iss = d.issues || [];
+    const ec = iss.filter(i => i.severity === 'error').length, wc = iss.length - ec;
+    const sum = el('section', { class:'xgrid' },
+      el('div',{class:'mcard stat'},el('span',{class:'mlbl'},t('dChk')),el('span',{class:'mval'},d.checked)),
+      el('div',{class:'mcard stat'},el('span',{class:'mlbl'},t('dHlth')),el('span',{class:'mval',style:{color:'var(--ok)'}},d.healthy)),
+      el('div',{class:'mcard stat'},el('span',{class:'mlbl'},t('dErr')),el('span',{class:'mval',style:{color:ec?'var(--err)':'var(--mut)'}},ec)),
+      el('div',{class:'mcard stat'},el('span',{class:'mlbl'},t('dWrn')),el('span',{class:'mval',style:{color:wc?'var(--wrn)':'var(--mut)'}},wc))
+    );
+    const body = iss.length === 0
+      ? el('section', { class:'pnl', style:{ borderColor:'rgba(34,197,94,.35)' } }, el('div',{class:'fw6',style:{color:'var(--ok)'}},'✔ '+t('dOk')))
+      : el('section', { class:'pnl' },
+          el('div',{class:'ptitle'},t('dTitle'),el('span',{class:'bdg bdg-err'},iss.length)),
+          ...iss.map(i => el('button', { type:'button', class:'icard', onclick:()=>jumpId(i.asset_id) },
+            el('div',{class:'atop'},
+              el('span',{class:'row'},el('span',{class:'bdg '+(i.severity==='error'?'bdg-err':'bdg-wrn')},i.code),el('strong',null,i.name)),
+              el('span',{class:'f11',style:{color:'var(--acc)'}},t('dGo'))
+            ),
+            el('div',{class:'f12 mut'},i.message),
+            el('div',{class:'iid'},i.asset_id)
+          ))
+        );
+    m.replaceChildren(sum, body);
+  }
+
+  function renderCfg(m) {
+    if (!S.cfg) {
+      const c = S.data.config;
+      S.cfg = {
+        watch_dirs: (c.watch_dirs||[]).map(d => ({ path:d.path, kind:d.kind||'app', max_depth:d.max_depth||2 })),
+        disabled_scanners: [...(c.disabled_scanners||[])],
+        ignore_patterns: [...(c.ignore_patterns||[])],
+        extra_redact_patterns: [...(c.extra_redact_patterns||[])]
+      };
+    }
+    const inp = el('input', { type:'text', class:'inp mono', placeholder:t('cPh'), style:{ flex:'1', minWidth:'160px' } });
+    const kSel = el('select', { class:'inp' }, ...['app','script','runtime','service'].map(k => el('option',{value:k},k)));
+    const dSel = el('select', { class:'inp' }, ...[1,2,3,4,5].map(n => el('option',{value:n,selected:n===2},`${t('cDep')} ${n}`)));
+    const dis = new Set(S.cfg.disabled_scanners.map(s => s.toLowerCase()));
+
+    m.replaceChildren(
+      el('section', { class:'pnl' },
+        el('div',{class:'ptitle'},t('cTitle')),
+        el('div',{class:'f12 mut'},t('cDesc')),
+        S.cfg.watch_dirs.length === 0 ? el('div',{class:'f12 mut'},t('cNone')) : el('div', { class:'col' },
+          ...S.cfg.watch_dirs.map((w, i) => el('div', { class:'wdrow' },
+            el('div', { style:{minWidth:0} }, el('div',{class:'mono f12 brk'},w.path), el('div',{class:'f11 mut'},`${w.kind} · ${t('cDep')} ${w.max_depth}`)),
+            el('button', { type:'button', class:'dan sm', onclick:()=>{ S.cfg.watch_dirs.splice(i,1); renderMain(); } }, '×')
+          ))
+        ),
+        el('div', { class:'row wrap' }, inp, kSel, dSel, el('button', {
+          type:'button', onclick:()=>{ const p = inp.value.trim(); if (!p) return; S.cfg.watch_dirs.push({ path:p, kind:kSel.value, max_depth:Number(dSel.value)||2 }); inp.value=''; renderMain(); }
+        }, '+ '+t('cAdd')))
+      ),
+      el('section', { class:'pnl' },
+        el('div',{class:'ptitle'},t('cScan')),
+        el('div', { class:'cgrid' }, ...SCANNERS.map(id => {
+          const cb = el('input', { type:'checkbox', checked:!dis.has(id), onchange:()=>{ if (cb.checked) dis.delete(id); else dis.add(id); S.cfg.disabled_scanners = Array.from(dis); } });
+          return el('label', { class:'cpill' }, cb, el('span',null,id));
+        })),
+        el('div', { class:'tool', style:{ paddingTop:'6px', borderTop:'1px solid var(--bd)' } },
+          el('span',{class:'f11 mut mono'},`${t('cStore')}: ${S.data.store_home}`),
+          el('button',{type:'button',class:'pri',onclick:saveCfg},t('cSave'))
+        )
+      )
+    );
+  }
+
+  function renderMain() {
+    const m = $('main');
+    if (!S.data) { m.replaceChildren(el('div',{class:'empty'},'Loading KitAtlas...')); return; }
+    if (S.view === 'audit') renderAudit(m);
+    else if (S.view === 'doctor') renderDoc(m);
+    else if (S.view === 'config') renderCfg(m);
+    else renderAtlas(m);
+  }
+
+  function renderInsp() {
+    const box = $('insp');
+    box.classList.toggle('open', S.open);
+    const a = S.data && S.data.assets.find(x => x.id === S.sel);
+    if (!a) {
+      box.replaceChildren(el('div', { class:'iempty' }, el('strong',null,t('iEmpty')), el('div',{class:'f12'},t('iDesc'))));
+      return;
+    }
+    const isMan = a.source === 'manual', canDir = isLocal(a.path) && a.health !== 'missing_path';
+    const ck = 'c:'+a.id, dk = 'd:'+a.id;
+
+    box.replaceChildren(
+      el('div', { class:'ihead' },
+        el('div', { class:'atop' },
+          el('button', { type:'button', class:'gho sm iback', onclick:()=>{ S.open=false; renderInsp(); } }, t('back')),
+          el('div', { class:'row' },
+            el('span',{class:'bdg'},el('span',{class:'hdot',style:{background:HC[a.harness]||'#94A3B8'}}),a.harness),
+            el('span',{class:'bdg'},a.kind),
+            isMan && el('span',{class:'bdg bdg-acc'},t('bMan'))
+          )
+        ),
+        el('div', { class:'row' }, el('span',{class:dotCls(a)}), el('div',{class:'iname'},a.name)),
+        el('div', { class:'iid' }, a.id),
+        a.summary && el('div', { class:'f12 mut' }, a.summary)
+      ),
+      el('div', { class:'ibody' },
+        el('div', { class:'col' },
+          el('div', { class:'flbl' }, el('span',null,t('sPath')), a.health==='missing_path' && el('span',{class:'bdg bdg-err'},'MISSING_PATH')),
+          el('div', { class:'cbox' }, a.path),
+          el('div', { class:'row wrap' },
+            el('button',{type:'button',class:'sm',onclick:()=>cp(a.path)},'⧉ '+t('cpPath')),
+            el('button',{type:'button',class:'sm',disabled:!canDir,onclick:()=>openDir(a.id)},'↗ '+t('openDir'))
+          )
+        ),
+        el('div', { class:'col' },
+          el('div', { class:'flbl' }, el('span',null,t('sUse'))),
+          a.usage ? [el('div',{class:'cmdbox'},a.usage), el('div',{class:'row'},el('button',{type:'button',class:'sm',onclick:()=>cp(a.usage)},'⧉ '+t('cpCmd')))] : el('div',{class:'f12 mut'},t('noUse'))
+        ),
+        el('div', { class:'col' },
+          el('div', { class:'flbl' }, el('span',null,t('sUn'))),
+          el('div', { class:'ubox' },
+            el('div', { class:a.uninstall?'utxt':'f11 mut' }, a.uninstall || t('noUn')),
+            el('div', { class:'f11 mut' }, '🛡 ' + t('safe')),
+            el('div', { class:'row wrap' },
+              a.uninstall && el('button',{type:'button',class:'sm',onclick:()=>cp(a.uninstall)},'⧉ '+t('cpStep')),
+              isMan && el('button',{type:'button',class:'dan sm',onclick:()=>{ if (S.cfm===ck) void delAsset(a.id); else { S.cfm=ck; renderInsp(); } }}, S.cfm===ck ? t('okClean') : t('cleanRec'))
+            )
+          )
+        ),
+        a.env_keys && a.env_keys.length > 0 && el('div', { class:'col' },
+          el('div',{class:'flbl'},el('span',null,t('sEnv'))),
+          el('div',{class:'row wrap'},...a.env_keys.map(k=>el('span',{class:'bdg bdg-ok'},k)))
+        ),
+        a.notes && el('div', { class:'col' },
+          el('div',{class:'flbl'},el('span',null,t('sNot'))),
+          el('div',{class:'cbox',style:{fontFamily:'var(--fui)',whiteSpace:'pre-wrap'}},a.notes)
+        ),
+        a.tags && a.tags.length > 0 && el('div', { class:'col' },
+          el('div',{class:'flbl'},el('span',null,t('sTag'))),
+          el('div',{class:'row wrap'},...a.tags.map(g=>el('span',{class:'bdg'},'#'+g)))
+        ),
+        el('div', { class:'col' },
+          el('div',{class:'flbl'},el('span',null,t('sMeta'))),
+          el('div', { class:'mgrid' },
+            el('div',{class:'mcell'},el('div',{class:'mk'},t('kSrc')),el('div',{class:'mv'},`${a.source} (${a.scope||'global'})`)),
+            el('div',{class:'mcell'},el('div',{class:'mk'},t('kMet')),el('div',{class:'mv'},a.install_method||'—')),
+            el('div',{class:'mcell'},el('div',{class:'mk'},t('kBy')),el('div',{class:'mv'},a.installed_by||'—')),
+            el('div',{class:'mcell'},el('div',{class:'mk'},t('kTok')),el('div',{class:'mv'},a.estimated_tokens?`~${a.estimated_tokens}`:'—')),
+            el('div',{class:'mcell full'},el('div',{class:'mk'},t('kUpd')),el('div',{class:'mv mono f11'},fmtDt(a.updated_at)))
+          )
+        )
+      ),
+      el('div', { class:'ifoot' },
+        isMan ? [
+          el('button',{type:'button',class:'pri',onclick:()=>openModal('edit',a)},'✎ '+t('bEdit')),
+          el('button',{type:'button',class:'dan',onclick:()=>{ if (S.cfm===dk) void delAsset(a.id); else { S.cfm=dk; renderInsp(); } }}, S.cfm===dk ? t('okDel') : t('bDel'))
+        ] : [
+          el('button',{type:'button',class:'pri w100',onclick:()=>openModal('ann',a)},'✎ '+t('bAnn'))
+        ]
+      )
+    );
+  }
+
+  function render() { syncRoot(); renderCopy(); renderNav(); renderMain(); renderInsp(); }
+  function resetFilters() { S.harness=''; S.kind=''; S.quick='all'; S.q=''; $('q').value=''; $('q-clr').hidden=true; $('q-kbd').hidden=false; render(); }
+  function jumpId(id) { resetFilters(); S.view='atlas'; S.sel=id; S.open=true; render(); }
+  function jumpQ(q) { resetFilters(); S.view='atlas'; S.q=q; $('q').value=q; $('q-clr').hidden=false; $('q-kbd').hidden=true; render(); }
+
+  async function load() {
+    try {
+      const st = await api('/api/state');
+      S.data = st; if (st.sidecar_mode) S.sidecar = true; S.cfg = null; render();
+    } catch (e) {
+      $('main').replaceChildren(el('div',{class:'pnl empty'},el('strong',{style:{color:'var(--err)'}}, e.status===401 ? t('authErr') : e.message)));
+    }
+  }
+  async function rescan() {
+    if (S.busy) return; S.busy = true; renderCopy();
+    try {
+      let ws = wsUri;
+      if (!ws && window.sidecar && typeof window.sidecar.getWorkspaceUris === 'function') {
+        try { const u = await Promise.race([window.sidecar.getWorkspaceUris(), new Promise(r => setTimeout(() => r([]), 250))]); if (u && u[0]) ws = u[0]; } catch {}
+      }
+      const r = await api('/api/scan', { method:'POST', body:JSON.stringify({ workspace: ws||'' }) });
+      S.data = r.state; S.cfg = null; S.ms = r.duration_ms;
+      toast(t('tScan')(r.state.assets.length, r.duration_ms));
+    } catch (e) { toast(e.message, 'err'); }
+    finally { S.busy = false; render(); }
+  }
+  async function openDir(id) {
+    try { await api('/api/open-dir', { method:'POST', body:JSON.stringify({ id }) }); toast(t('tOpen')); }
+    catch (e) { toast(e.message, 'err'); }
+  }
+  async function delAsset(id) {
+    try {
+      const r = await api('/api/assets?id=' + encodeURIComponent(id), { method:'DELETE' });
+      S.data = r.state; S.cfm = ''; if (S.sel === id) { S.sel = ''; S.open = false; }
+      toast(t('tRm')); render();
+    } catch (e) { toast(e.message, 'err'); }
+  }
+  async function saveCfg() {
+    if (!S.cfg) return;
+    try {
+      const r = await api('/api/config', { method:'POST', body:JSON.stringify(Object.assign({}, S.cfg, { rescan:true, workspace:wsUri||'' })) });
+      S.data = r.state; S.cfg = null; if (typeof r.duration_ms === 'number') S.ms = r.duration_ms;
+      toast(t('tCfg')); render();
+    } catch (e) { toast(e.message, 'err'); }
+  }
+
+  const f = $('aform');
+  function openModal(mode, a) {
+    f.reset();
+    $('m-title').textContent = mode === 'edit' ? t('mEdit') : (mode === 'ann' ? t('mAnn') : t('mAdd'));
+    const e = f.elements;
+    if (a) {
+      e.id.value = a.id||''; e.name.value = a.name||''; e.kind.value = a.kind||'app'; e.path.value = a.path||'';
+      e.summary.value = a.summary||''; e.usage.value = a.usage||''; e.uninstall.value = a.uninstall||'';
+      e.install_method.value = a.install_method||''; e.installed_by.value = a.installed_by||'';
+      e.harness.value = a.harness||'local'; e.env_keys.value = (a.env_keys||[]).join(', ');
+      e.tags.value = (a.tags||[]).join(', '); e.notes.value = a.notes||'';
+    } else { e.id.value = ''; e.kind.value = 'app'; e.harness.value = 'local'; }
+    $('mbd').hidden = false; e.name.focus();
+  }
+  const closeModal = () => { $('mbd').hidden = true; };
+
+  f.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const e = f.elements, csv = s => s.split(',').map(x => x.trim()).filter(Boolean);
+    try {
+      const r = await api('/api/assets', { method:'POST', body:JSON.stringify({
+        id:e.id.value.trim(), name:e.name.value.trim(), kind:e.kind.value, harness:e.harness.value,
+        path:e.path.value.trim(), summary:e.summary.value.trim(), usage:e.usage.value.trim(),
+        uninstall:e.uninstall.value.trim(), install_method:e.install_method.value.trim(),
+        installed_by:e.installed_by.value.trim(), env_keys:csv(e.env_keys.value),
+        tags:csv(e.tags.value), notes:e.notes.value.trim()
+      }) });
+      S.data = r.state; S.sel = r.asset.id; S.view = 'atlas'; S.open = true; closeModal();
+      toast(r.redacted ? t('tRed') : (!r.path_exists ? t('tMiss') : t('tSav')), (r.redacted || !r.path_exists) ? 'warn' : 'ok');
+      render();
+    } catch (err) { toast(err.message, 'err'); }
+  });
+
+  $('q').addEventListener('input', () => {
+    S.q = $('q').value; const h = S.q.length > 0; $('q-clr').hidden = !h; $('q-kbd').hidden = h;
+    if (S.view !== 'atlas') S.view = 'atlas'; renderMain(); renderInsp();
+  });
+  $('q-clr').addEventListener('click', () => { S.q=''; $('q').value=''; $('q-clr').hidden=true; $('q-kbd').hidden=false; $('q').focus(); renderMain(); renderInsp(); });
+  $('rescan-btn').addEventListener('click', () => void rescan());
+  $('add-btn').addEventListener('click', () => openModal('add'));
+  $('m-x').addEventListener('click', closeModal);
+  $('m-cancel').addEventListener('click', closeModal);
+  $('mbd').addEventListener('click', e => { if (e.target === $('mbd')) closeModal(); });
+  $('lang-btn').addEventListener('click', () => { S.lang = S.lang==='zh'?'en':'zh'; try{localStorage.setItem('ka_lang',S.lang);}catch{} render(); });
+  $('theme-btn').addEventListener('click', () => { S.theme = S.theme==='dark'?'light':'dark'; try{localStorage.setItem('ka_theme',S.theme);}catch{} syncRoot(); });
+
+  window.addEventListener('keydown', e => {
+    const tag = (e.target && e.target.tagName) || '', typing = tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT';
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('q').focus(); $('q').select(); return; }
+    if (!typing && e.key === '/') { e.preventDefault(); $('q').focus(); return; }
+    if (e.key === 'Escape') {
+      if (!$('mbd').hidden) { closeModal(); return; }
+      if (S.open) { S.open = false; renderInsp(); return; }
+      if (typing && e.target === $('q')) $('q').blur();
+    }
+    if (!typing && $('mbd').hidden && S.view === 'atlas' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      const list = filtered(); if (!list.length) return; e.preventDefault();
+      const idx = list.findIndex(a => a.id === S.sel);
+      S.sel = list[e.key==='ArrowDown' ? Math.min(list.length-1, idx+1) : Math.max(0, idx-1)].id;
+      S.cfm = ''; renderMain(); renderInsp();
+    }
+  });
+
+  renderCopy();
+  void load();
+})();
+</script>
+</body>
+</html>

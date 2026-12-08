@@ -168,4 +168,16 @@ func TestCLIEndToEndLifecycle(t *testing.T) {
 	if code, _ := captureStdout(t, func() int { return run([]string{"scan", "--home"}) }); code != 2 {
 		t.Fatalf("expected exit code 2 for dangling --home, got %d", code)
 	}
+	// Sidecar UI fails closed when required env vars are absent.
+	t.Setenv("ANTIGRAVITY_SIDECAR_WEB_PORT", "")
+	t.Setenv("ANTIGRAVITY_SIDECAR_UI_TOKEN", "")
+	if code, _ := captureStdout(t, func() int { return run([]string{"ui", "--sidecar", "--home", storeHome}) }); code != 1 {
+		t.Fatalf("expected exit code 1 when sidecar env vars missing, got %d", code)
+	}
+	// Plug --no-sidecar --dry-run succeeds without planning sidecar.json.
+	if code, out := captureStdout(t, func() int {
+		return run([]string{"plug", "antigravity", "--no-sidecar", "--dry-run", "--home", storeHome})
+	}); code != 0 || strings.Contains(out, "sidecar.json") {
+		t.Fatalf("plug --no-sidecar --dry-run unexpected output: code=%d out=%q", code, out)
+	}
 }

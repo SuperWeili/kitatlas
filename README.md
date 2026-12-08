@@ -3,7 +3,7 @@
 # 🗺️ KitAtlas
 
 **Local-First AI & Dev Asset Atlas**  
-*One ~3.9 MB Go binary giving humans a unified asset map and AI agents a token-saving local index + automatic post-install tracker.*
+*One single native Go binary (`~7.3–8.0 MB`) giving humans a unified visual asset map and AI agents a token-saving local index + automatic post-install tracker.*
 
 [![CI](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
@@ -24,31 +24,33 @@ If you use AI coding agents (**Antigravity**, **Codex CLI**, **Claude Code**, **
 - **Local runtimes, portable apps, and AI-written utility scripts** accumulate on disk until neither you nor your AI remembers where they live or how to launch them.
 - **Hidden Token Tax**: Always-on rules and duplicate MCP servers quietly burn thousands of context tokens every session, while agents waste **1,500–5,000+ tokens** blindly searching directories or reinstalling tools you already have.
 
-**KitAtlas solves both sides with a single ~3.7 MB native binary — zero external runtimes, zero databases, zero telemetry:**
+**KitAtlas solves both sides with a single `~7.3–8.0 MB` native Go binary — zero external runtimes, zero `node_modules`, zero databases, zero telemetry:**
 
-1. **10-Second Machine X-Ray (`kitatlas scan`)** — Concurrently discovers AI extensions across 4 harnesses + curated developer runtimes + your custom directories in `< 100 ms`.
+1. **10-Second Machine X-Ray (`kitatlas scan`)** — Concurrently discovers AI extensions across 4 harnesses + curated developer runtimes + your custom directories in `~20 ms`.
 2. **Ultra-Low-Token Lookup for AI (`kitatlas find <query> --ai`)** — Returns a laser-focused JSON card (`~60–200 tokens`, `~17 ms`) with exact paths, launch commands, and required env keys.
-3. **Token Bloat & Drift Auditor (`audit` & `doctor`)** — Surfaces duplicate MCPs, oversized always-on rules (`> 24 KB`), broken paths, and secret hygiene issues.
+3. **Anti-Forgetting Multi-Harness Plugins (`kitatlas plug`)** — Installs native Skills, 4-line rules, and a `~18 ms` two-stage Hook (`PostToolUse` + `Stop`) across Antigravity, Codex CLI, Claude Code, and Cursor so every newly installed tool is recorded with launch & safe uninstall steps.
+4. **Embedded Dual-Mode Visual Dashboard (`kitatlas ui`)** — One `< 60 KB` zero-framework HTML dashboard embedded via `//go:embed` powering both a full local browser workbench AND a native Antigravity Auxiliary Sidecar Panel (**0 LLM tokens**, ~6 MB idle RAM).
+5. **Token Bloat & Drift Auditor (`audit` & `doctor`)** — Surfaces duplicate MCPs, shadowed skills, oversized always-on rules (`> 24 KB`), broken paths, and secret hygiene issues.
 
 ---
 
 ## Real-Machine X-Ray Output
 
 ```text
-  KitAtlas v0.1.0  • Local-First AI & Dev Asset Atlas
+  KitAtlas v0.3.0  • Local-First AI & Dev Asset Atlas
   ──────────────────────────────────────────────────────────────────────
   ✔ Harnesses: antigravity, codex
-  ✔ Indexed 47 assets in 57ms (100% Read-Only • Zero Secrets Stored)
+  ✔ Indexed 52 assets in 19ms (100% Read-Only • Zero Secrets Stored)
   • Store: ~/.kitatlas
 
   ASSET SUMMARY                       TOKEN & HEALTH AUDIT
-  ├─ Skills ............. 29          • Rules (always-on):  ~385 tokens/turn
-  ├─ MCP Servers ........ 2           • MCP baseline est.:  ~1800 tokens/session
-  ├─ Plugins & Rules .... 6           • Skill metadata:     ~3098 tokens/turn
-  ├─ Local Runtimes ..... 7           ✔ Duplicate MCPs:     0
-  └─ Apps/Scripts/Svcs .. 3           ✔ Broken/Error paths: 0
+  ├─ Skills ............. 31          • Rules (always-on):  ~410 tokens/turn
+  ├─ MCP Servers ........ 3           • MCP baseline est.:  ~2700 tokens/session
+  ├─ Plugins & Rules .... 6           • Skill metadata:     ~3240 tokens/turn
+  ├─ Local Runtimes ..... 7           ✖ Duplicate MCP/Skill: 0 / 2
+  └─ Apps/Scripts/Svcs .. 5           ✔ Broken/Error paths: 0
 
-  Next:  kitatlas find <query> [--ai]   |   kitatlas audit   |   kitatlas doctor
+  Next:  kitatlas ui  |  kitatlas find <query> [--ai]  |  kitatlas plug antigravity --dry-run
 ```
 
 ### AI-Optimized Compact Lookup (`~17 ms`, `~65 tokens`)
@@ -83,15 +85,26 @@ $ kitatlas find "jdk java" --ai
 
 ## Installation
 
-### Build from Source (Go 1.24+)
+### Option 1: Zero-Install via `npx` (SHA-256 Verified Thin Launcher)
+
+```bash
+npx kitatlas scan
+npx kitatlas ui
+```
+
+*(Downloads the exact pre-built native Go binary for Windows / macOS / Linux from GitHub Releases on first run, verifies its SHA-256 checksum, and caches it locally in `$KITATLAS_HOME/bin`.)*
+
+### Option 2: Pre-Built Single Binary (GitHub Releases)
+
+Download the archive for your OS/CPU (`windows`/`darwin`/`linux`, `amd64`/`arm64`) from [GitHub Releases](https://github.com/SuperWeili/kitatlas/releases), verify `checksums.txt`, and place `kitatlas` on your `PATH`.
+
+### Option 3: Build from Source (Go 1.24+)
 
 ```bash
 git clone https://github.com/SuperWeili/kitatlas.git
 cd kitatlas
-go build -ldflags="-s -w" -o bin/kitatlas ./cmd/kitatlas
+go build -trimpath -ldflags="-s -w" -o bin/kitatlas ./cmd/kitatlas
 ```
-
-*(Pre-built Windows / macOS / Linux single binaries via GitHub Releases, Homebrew, Scoop, Winget, and thin `npx kitatlas` wrapper are planned in upcoming releases.)*
 
 ---
 
@@ -117,8 +130,11 @@ kitatlas add --name "My Tool" --kind script --path "/path/to/tool.py" \
   --tags "video,ffmpeg" \
   --env "FFMPEG_PATH"
 
-# Install/remove native plugins (Skill + 4-line rule + 10ms anti-forgetting Hook + optional 2-tool MCP)
-kitatlas plug <antigravity|codex|claude|cursor|all> [--dry-run] [--with-mcp] [--workspace]
+# Launch embedded local dashboard (opens 127.0.0.1 with ephemeral session token; zero daemon)
+kitatlas ui [--port N] [--no-open]
+
+# Install/remove native plugins (Skill + 4-line rule + 18ms Hook + Antigravity Sidecar UI + optional MCP)
+kitatlas plug <antigravity|codex|claude|cursor|all> [--dry-run] [--with-mcp] [--no-sidecar] [--workspace]
 kitatlas unplug <antigravity|codex|claude|cursor|all> [--dry-run] [--workspace]
 
 # Remove a manually registered asset
@@ -189,7 +205,7 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) to add a new scanner in 20 minutes.
 
 - [x] **Stage 1 (`v0.1.0`) — Ultra-Lean Go Core**: `scan`, `find [--ai]`, `add`/`rm`, `audit`, `doctor`; Antigravity / Codex / Claude Code / Cursor / Runtimes / WatchDirs scanners; 100%-covered Zero-Secret redaction (~3.7 MB binary, `< 20 ms` lookup)
 - [x] **Stage 2 (`v0.2.0`) — Native Multi-Harness AI Plugins**: Asset ID Card (`uninstall`/`install_method`/`installed_by`/`notes` + safe `show`/`uninstall`), `kitatlas plug`/`unplug` for Antigravity / Codex / Claude Code / Cursor (`--dry-run`, `.kitatlas.bak` backups), ~18 ms two-stage anti-forgetting Hook (`PostToolUse` silent capture + `Stop` 1-shot anti-loop nudge), and optional minimal 2-tool stdio MCP server (~3.88 MB single binary, zero new deps)
-- [ ] **Stage 3 (`v0.3.0`) — Embedded Dual-Mode Visualization & Launch**: Single zero-framework HTML UI (`< 60 KB`, `//go:embed`) powering both `kitatlas ui` browser dashboard and native Antigravity sidecar panel (`0` LLM tokens) + GitHub Releases & thin `npx kitatlas` wrapper
+- [x] **Stage 3 (`v0.3.0`) — Embedded Dual-Mode Visualization & Launch Kit**: Single zero-framework HTML UI (`< 60 KB`, `//go:embed`, bilingual zh/en, Dark/Light & Antigravity host theme sync) powering both `kitatlas ui` local browser workbench and native Antigravity Auxiliary Sidecar Panel (`0` LLM tokens) + 6-target GitHub Releases workflow & SHA-256-verified thin `npx kitatlas` launcher
 
 ---
 

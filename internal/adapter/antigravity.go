@@ -25,7 +25,7 @@ func (antigravityAdapter) Plug(opts PlugOptions) ([]Action, error) {
 		"name":        "kitatlas",
 		"displayName": "KitAtlas",
 		"version":     opts.versionOrDefault(),
-		"description": "Local-First AI & Dev Asset Atlas — low-token tool lookup & automatic post-install tracking.",
+		"description": "Local-First AI and Dev Asset Atlas - low-token tool lookup and automatic post-install tracking.",
 		"repository":  "https://github.com/SuperWeili/kitatlas",
 	}
 	mBytes, _ := json.MarshalIndent(manifest, "", "  ")
@@ -94,6 +94,46 @@ func (antigravityAdapter) Plug(opts PlugOptions) ([]Action, error) {
 		return nil, err
 	} else if rem != nil {
 		actions = append(actions, *rem)
+	}
+
+	// 6. Native Antigravity Auxiliary Sidecar Panel (global install only; 0 LLM tokens, ~6 MB idle RAM).
+	// Skipped for --workspace plugins so shared Git repos never auto-spawn local background servers.
+	sidecarDir := filepath.Join(dir, "sidecars", "kitatlas")
+	if opts.WorkspaceDir == "" && !opts.NoSidecar {
+		sidecar := map[string]any{
+			"command":        opts.effectiveBin(),
+			"args":           formatSidecarArgs(opts),
+			"restart_policy": "always",
+			"display_name":   "KitAtlas",
+			"description":    "Local-First AI and Dev Asset Atlas - visual dashboard for Skills, MCPs, Runtimes, token bloat audit, and safe uninstall guides.",
+			"has_web_ui":     true,
+			"agent_permissions": map[string]any{
+				"allows_user_interactions": false,
+			},
+			"ui_config": map[string]any{
+				"display_name": "KitAtlas",
+				"views": []map[string]any{
+					{
+						"path":       "/",
+						"entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+						"title":      "KitAtlas",
+					},
+				},
+			},
+		}
+		sBytes, _ := json.MarshalIndent(sidecar, "", "  ")
+		sBytes = append(sBytes, '\n')
+		a, err := writeOwnedFile(filepath.Join(sidecarDir, "sidecar.json"), sBytes, opts.DryRun, "Write Antigravity native Web UI sidecar manifest (0 LLM tokens)")
+		if err != nil {
+			return nil, err
+		}
+		actions = append(actions, a)
+	} else if opts.WorkspaceDir == "" && opts.NoSidecar {
+		if rem, err := removePathSafe(sidecarDir, opts.DryRun, "Remove disabled Antigravity sidecar directory"); err != nil {
+			return nil, err
+		} else if rem != nil {
+			actions = append(actions, *rem)
+		}
 	}
 
 	return actions, nil

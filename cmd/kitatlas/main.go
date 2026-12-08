@@ -6,8 +6,10 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/SuperWeili/kitatlas/internal/adapter"
 	"github.com/SuperWeili/kitatlas/internal/engine"
@@ -17,9 +19,10 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/redact"
 	"github.com/SuperWeili/kitatlas/internal/scanner"
 	"github.com/SuperWeili/kitatlas/internal/store"
+	"github.com/SuperWeili/kitatlas/internal/ui"
 )
 
-var version = "0.2.1-dev"
+var version = "0.3.0-dev"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -63,6 +66,8 @@ func run(rawArgs []string) int {
 		return cmdHook(homeOverride, rest)
 	case "mcp":
 		return cmdMCP(homeOverride)
+	case "ui", "dashboard":
+		return cmdUI(homeOverride, rest)
 	case "version", "-v", "--version":
 		fmt.Printf("kitatlas %s\n", version)
 		return 0
@@ -442,13 +447,14 @@ func cmdDoctor(homeOverride string, args []string) int {
 func cmdPlug(homeOverride string, args []string) int {
 	fs := flag.NewFlagSet("plug", flag.ContinueOnError)
 	withMCP := fs.Bool("with-mcp", false, "Also register optional 2-tool stdio MCP server")
+	noSidecar := fs.Bool("no-sidecar", false, "Skip Antigravity native Web UI sidecar panel")
 	workspace := fs.Bool("workspace", false, "Install portable workspace-level plugin into current project")
 	dryRun := fs.Bool("dry-run", false, "Preview all planned file changes without writing to disk")
-	if err := fs.Parse(reorderFlags(args, map[string]bool{"with-mcp": true, "workspace": true, "dry-run": true})); err != nil {
+	if err := fs.Parse(reorderFlags(args, map[string]bool{"with-mcp": true, "no-sidecar": true, "workspace": true, "dry-run": true})); err != nil {
 		return 2
 	}
 	if len(fs.Args()) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: kitatlas plug <antigravity|codex|claude|cursor|all> [--with-mcp] [--workspace] [--dry-run]")
+		fmt.Fprintln(os.Stderr, "usage: kitatlas plug <antigravity|codex|claude|cursor|all> [--with-mcp] [--no-sidecar] [--workspace] [--dry-run]")
 		return 2
 	}
 
@@ -458,7 +464,7 @@ func cmdPlug(homeOverride string, args []string) int {
 		return 2
 	}
 
-	opts, err := buildPlugOptions(homeOverride, *workspace, *withMCP, *dryRun)
+	opts, err := buildPlugOptions(homeOverride, *workspace, *withMCP, *noSidecar, *dryRun)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
@@ -493,7 +499,7 @@ func cmdUnplug(homeOverride string, args []string) int {
 		return 2
 	}
 
-	opts, err := buildPlugOptions(homeOverride, *workspace, false, *dryRun)
+	opts, err := buildPlugOptions(homeOverride, *workspace, false, false, *dryRun)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
@@ -573,16 +579,76 @@ func cmdMCP(homeOverride string) int {
 	return 0
 }
 
-func buildPlugOptions(homeOverride string, workspace, withMCP, dryRun bool) (adapter.PlugOptions, error) {
+func cmdUI(homeOverride string, args []string) int {
+	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
+	sidecar := fs.Bool("sidecar", false, "Run in Antigravity native sidecar mode (reads ANTIGRAVITY_SIDECAR_WEB_PORT & UI_TOKEN)")
+	port := fs.Int("port", 0, "Local loopback port on 127.0.0.1 (default: 0 = ephemeral free port)")
+	noOpen := fs.Bool("no-open", false, "Do not auto-open the system browser")
+	ws := fs.String("workspace", "", "Default workspace directory for scans")
+	if err := fs.Parse(reorderFlags(args, map[string]bool{"sidecar": true, "no-open": true})); err != nil {
+		return 2
+	}
+
+	listenPort := *port
+	token := ""
+	if *sidecar {
+		if listenPort == 0 {
+			p, err := ui.ParseSidecarPort(os.Getenv("ANTIGRAVITY_SIDECAR_WEB_PORT"))
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "sidecar error: %v (ANTIGRAVITY_SIDECAR_WEB_PORT required)\n", err)
+				return 1
+			}
+			listenPort = p
+		}
+		token = strings.TrimSpace(os.Getenv("ANTIGRAVITY_SIDECAR_UI_TOKEN"))
+		if token == "" {
+			fmt.Fprintln(os.Stderr, "sidecar error: ANTIGRAVITY_SIDECAR_UI_TOKEN is required")
+			return 1
+		}
+	}
+
+	wsDir := strings.TrimSpace(*ws)
+	if wsDir == "" {
+		wsDir, _ = os.Getwd()
+	}
+
+	srv, err := ui.NewServer(ui.Options{
+		StoreHome:    homeOverride,
+		Version:      version,
+		Port:         listenPort,
+		Token:        token,
+		SidecarMode:  *sidecar,
+		WorkspaceDir: wsDir,
+		NoOpen:       *noOpen || *sidecar,
+		Stdout:       os.Stdout,
+		Stderr:       os.Stderr,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "ui error: %v\n", err)
+		return 1
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := srv.ListenAndServe(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "ui server error: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func buildPlugOptions(homeOverride string, workspace, withMCP, noSidecar, dryRun bool) (adapter.PlugOptions, error) {
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
 		return adapter.PlugOptions{}, err
 	}
 	opts := adapter.PlugOptions{
-		HomeDir: homeDir,
-		Version: version,
-		WithMCP: withMCP,
-		DryRun:  dryRun,
+		HomeDir:   homeDir,
+		Version:   version,
+		WithMCP:   withMCP,
+		NoSidecar: noSidecar,
+		DryRun:    dryRun,
 	}
 	if workspace {
 		wsDir, err := os.Getwd()

@@ -65,6 +65,30 @@ func TestAllAdaptersDryRunIdempotencyAndLosslessUnplug(t *testing.T) {
 		t.Fatalf("expected RuleMarkdown line 2 to pin --home on add, got:\n%s", agyRules)
 	}
 
+	// Verify Antigravity native Web UI sidecar manifest is generated with pinned --home and AUX_PANE entrypoint.
+	agySidecarPath := filepath.Join(home, ".gemini", "config", "plugins", "kitatlas", "sidecars", "kitatlas", "sidecar.json")
+	agySidecar := mustRead(t, agySidecarPath)
+	if !strings.Contains(agySidecar, `"has_web_ui": true`) ||
+		!strings.Contains(agySidecar, "SIDECAR_UI_ENTRYPOINT_AUX_PANE") ||
+		!strings.Contains(agySidecar, `"--sidecar"`) ||
+		!strings.Contains(agySidecar, `D:\\DevHub\\kitatlas`) {
+		t.Fatalf("unexpected AGY sidecar.json:\n%s", agySidecar)
+	}
+
+	// Verify --no-sidecar removes sidecar cleanly while preserving plugin.
+	noScOpts := opts
+	noScOpts.NoSidecar = true
+	if _, err := (antigravityAdapter{}).Plug(noScOpts); err != nil {
+		t.Fatalf("plug --no-sidecar: %v", err)
+	}
+	if _, err := os.Stat(agySidecarPath); !os.IsNotExist(err) {
+		t.Fatal("expected sidecar.json removed when NoSidecar=true")
+	}
+	// Re-enable sidecar so unplug step verifies full directory cleanup.
+	if _, err := (antigravityAdapter{}).Plug(opts); err != nil {
+		t.Fatalf("re-plug sidecar: %v", err)
+	}
+
 	// Verify Claude single SKILL.md (no duplicate in plugins/) and settings.json non-destructive merge.
 	if _, err := os.Stat(filepath.Join(home, ".claude", "plugins", "kitatlas", "skills", "kitatlas", "SKILL.md")); !os.IsNotExist(err) {
 		t.Fatal("Claude adapter must NOT write a duplicate SKILL.md inside plugins/kitatlas/skills/")
@@ -120,8 +144,17 @@ func TestAllAdaptersDryRunIdempotencyAndLosslessUnplug(t *testing.T) {
 		t.Fatalf("Cursor mcp.json not cleanly restored:\n%s", got)
 	}
 
-	// 4. Workspace Cursor .mdc plug + unplug.
+	// 4. Workspace Cursor .mdc plug + unplug, and Workspace Antigravity skips sidecar.
 	wsOpts := PlugOptions{HomeDir: home, WorkspaceDir: ws, BinaryPath: "kitatlas"}
+	if _, err := (antigravityAdapter{}).Plug(wsOpts); err != nil {
+		t.Fatalf("workspace antigravity plug: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(ws, ".agents", "plugins", "kitatlas", "sidecars", "kitatlas", "sidecar.json")); !os.IsNotExist(err) {
+		t.Fatal("workspace antigravity plug must NOT generate sidecar.json")
+	}
+	if _, err := (antigravityAdapter{}).Unplug(wsOpts); err != nil {
+		t.Fatalf("workspace antigravity unplug: %v", err)
+	}
 	if _, err := (cursorAdapter{}).Plug(wsOpts); err != nil {
 		t.Fatalf("workspace cursor plug: %v", err)
 	}

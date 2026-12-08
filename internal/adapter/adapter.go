@@ -24,6 +24,7 @@ type PlugOptions struct {
 	StoreHome    string // Pinned KITATLAS_HOME for global install; empty for portable workspace install.
 	Version      string
 	WithMCP      bool
+	NoSidecar    bool // When true, skips generating Antigravity native Web UI sidecar.json.
 	DryRun       bool
 }
 
@@ -80,7 +81,7 @@ func (o PlugOptions) versionOrDefault() string {
 	if strings.TrimSpace(o.Version) != "" {
 		return o.Version
 	}
-	return "0.2.0"
+	return "0.3.0"
 }
 
 func quoteArg(s string) string {
@@ -100,6 +101,14 @@ func formatHookCmd(opts PlugOptions, harness, event string) string {
 
 func formatMCPArgs(opts PlugOptions) []string {
 	args := []string{"mcp"}
+	if opts.WorkspaceDir == "" && strings.TrimSpace(opts.StoreHome) != "" {
+		args = append(args, "--home", opts.StoreHome)
+	}
+	return args
+}
+
+func formatSidecarArgs(opts PlugOptions) []string {
+	args := []string{"ui", "--sidecar"}
 	if opts.WorkspaceDir == "" && strings.TrimSpace(opts.StoreHome) != "" {
 		args = append(args, "--home", opts.StoreHome)
 	}

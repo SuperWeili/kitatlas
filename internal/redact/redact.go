@@ -30,8 +30,8 @@ var builtinRules = []rule{
 	// Authorization headers / bearer tokens / x-api-key headers
 	{regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9\-\._~\+\/]{8,}=*`), "${1} " + Placeholder},
 	{regexp.MustCompile(`(?i)\b(x-api-key)\s*[:=]\s*("[^"]+"|'[^']+'|[^\s"';,]+)`), "${1}: " + Placeholder},
-	// CLI flag secrets: --api-key=xxx, --token xxx, -p=xxx
-	{regexp.MustCompile(`(?i)(--?(?:api[-_]?key|access[-_]?token|auth[-_]?token|token|secret|password|passwd|client[-_]?secret)(?:=|\s+))("[^"]+"|'[^']+'|[^\s"']+)`), "${1}" + Placeholder},
+	// CLI flag secrets: --api-key=xxx, --token xxx (anchored to start/whitespace so hyphenated prose like "low-token tool" is never mangled)
+	{regexp.MustCompile(`(?i)((?:^|[\s(["'])--?(?:api[-_]?key|access[-_]?token|auth[-_]?token|token|secret|password|passwd|client[-_]?secret)(?:=|\s+))("[^"]+"|'[^']+'|[^\s"']+)`), "${1}" + Placeholder},
 	// Inline env assignment: OPENAI_API_KEY=xxx
 	{regexp.MustCompile(`(?i)\b([A-Z0-9_]*(?:API_KEY|ACCESS_KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|CREDENTIAL)[A-Z0-9_]*)=("[^"]+"|'[^']+'|[^\s"';,]+)`), "${1}=" + Placeholder},
 }
