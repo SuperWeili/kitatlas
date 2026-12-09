@@ -229,6 +229,62 @@ func TestPackageManagerWhitelistAndInjectionRejection(t *testing.T) {
 	}
 }
 
+func TestBuildDeepPlanAndSelectedExecution(t *testing.T) {
+	home := t.TempDir()
+	storeHome := filepath.Join(home, "kitatlas-store")
+	appRoot := filepath.Join(home, "PhoneBox")
+	appExe := filepath.Join(appRoot, "app", "PhoneBoxAgent.exe")
+	mustMkWrite(t, appExe, strings.Repeat("A", 4096))
+
+	var trashed []string
+	opts := Options{
+		HomeDir:          home,
+		StoreHome:        storeHome,
+		SkipOSInspect:    true,
+		SkipProcessProbe: true,
+		TrashFn: func(p string) error {
+			trashed = append(trashed, p)
+			return os.RemoveAll(p)
+		},
+	}
+
+	asset := model.Asset{
+		ID:            "local:app:phonebox",
+		Name:          "PhoneBox",
+		Kind:          model.KindApp,
+		Source:        "manual",
+		Path:          appExe,
+		InstallMethod: "zip-extract",
+	}
+	deep := BuildDeepPlan(context.Background(), asset, opts)
+	if !deep.CanUninstall || deep.TargetPath != appRoot || deep.TotalBytes != 4096 {
+		t.Fatalf("unexpected deep plan: %+v", deep)
+	}
+	if len(deep.Items) == 0 || deep.Items[0].ID != "root" || deep.Items[0].Bytes != 4096 || !deep.Items[0].Checked {
+		t.Fatalf("unexpected deep items: %+v", deep.Items)
+	}
+
+	// Executing with unknown/non-existent IDs must fail safely without deleting anything.
+	if _, err := ExecuteSelected(context.Background(), asset, []string{"bogus-id"}, opts); err == nil {
+		t.Fatal("expected error when no valid items selected")
+	}
+	if len(trashed) != 0 {
+		t.Fatalf("nothing should be trashed on bogus selection: %v", trashed)
+	}
+
+	// Executing with verified "root" ID trashes the entire appRoot (not just .exe).
+	res, err := ExecuteSelected(context.Background(), asset, []string{"root"}, opts)
+	if err != nil {
+		t.Fatalf("ExecuteSelected failed: %v", err)
+	}
+	if len(trashed) != 1 || trashed[0] != appRoot {
+		t.Fatalf("expected entire root %q trashed, got %v", appRoot, trashed)
+	}
+	if len(res.Steps) != 1 || !res.Steps[0].OK {
+		t.Fatalf("unexpected steps: %+v", res.Steps)
+	}
+}
+
 func mustMkWrite(t *testing.T, p, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {

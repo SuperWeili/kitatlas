@@ -160,6 +160,12 @@ func renderAssetDetail(a model.Asset) {
 	fmt.Printf("\n%s %s  %s\n%s\n", cBold(cCyan(a.Name)), cDim("["+a.Harness+"/"+string(a.Kind)+"]"), cDim(a.ID), cDim(strings.Repeat("─", 70)))
 	fmt.Printf("  %-14s %s\n", cDim("Source:"), a.Source+" ("+a.Scope+")")
 	fmt.Printf("  %-14s %s\n", cDim("Path:"), a.Path)
+	if a.InstallRoot != "" && a.InstallRoot != a.Path {
+		fmt.Printf("  %-14s %s\n", cDim("Install Root:"), a.InstallRoot)
+	}
+	if a.InstallCmd != "" {
+		fmt.Printf("  %-14s %s\n", cDim("Install Cmd:"), a.InstallCmd)
+	}
 	if a.Summary != "" {
 		fmt.Printf("  %-14s %s\n", cDim("Summary:"), a.Summary)
 	}
@@ -203,7 +209,15 @@ func renderUninstallGuide(a model.Asset, plan uninstaller.Plan) {
 	fmt.Printf("\n  %s\n", cBold("One-Click Uninstall Plan:"))
 	if plan.CanUninstall {
 		fmt.Printf("    %s\n", plan.SummaryEN)
-		if len(plan.Command) > 0 {
+		if len(plan.Items) > 0 {
+			for _, it := range plan.Items {
+				box := "[x]"
+				if !it.Checked {
+					box = "[ ]"
+				}
+				fmt.Printf("    %s %s\n", cDim(box), it.LabelEN)
+			}
+		} else if len(plan.Command) > 0 {
 			fmt.Printf("    %s %s\n", cDim("Command:"), strings.Join(plan.Command, " "))
 		} else if plan.TargetPath != "" {
 			fmt.Printf("    %s %s\n", cDim("Target:"), plan.TargetPath)

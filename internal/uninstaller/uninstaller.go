@@ -9,11 +9,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 
 	"github.com/SuperWeili/kitatlas/internal/model"
+	"github.com/SuperWeili/kitatlas/internal/sysprobe"
 )
 
 // ActionKind identifies the deterministic, non-shell-injected uninstall operation.
@@ -27,46 +27,94 @@ const (
 	ActionUnsupported ActionKind = "unsupported"
 )
 
-// Options controls path resolution and dependency injection for testing.
-type Options struct {
-	HomeDir   string
-	StoreHome string
-	TrashFn   func(string) error
-	ExecFn    func(ctx context.Context, name string, args ...string) ([]byte, error)
+// CleanupCategory groups individual uninstall checklist steps.
+type CleanupCategory string
+
+const (
+	CatProcess     CleanupCategory = "process"
+	CatPkgManager  CleanupCategory = "pkg_manager"
+	CatUninstaller CleanupCategory = "uninstaller"
+	CatFiles       CleanupCategory = "files"
+	CatMCPConfig   CleanupCategory = "mcp_config"
+	CatShortcut    CleanupCategory = "shortcut"
+	CatAutostart   CleanupCategory = "autostart"
+	CatEnv         CleanupCategory = "env"
+	CatAppData     CleanupCategory = "appdata"
+)
+
+// CleanupItem represents one transparent, user-selectable cleanup step in a deep uninstall plan.
+type CleanupItem struct {
+	ID         string          `json:"id"`
+	Category   CleanupCategory `json:"category"`
+	Label      string          `json:"label"`
+	LabelEN    string          `json:"label_en"`
+	Detail     string          `json:"detail,omitempty"`
+	TargetPath string          `json:"target_path,omitempty"`
+	Command    []string        `json:"command,omitempty"`
+	EnvName    string          `json:"env_name,omitempty"`
+	EnvValue   string          `json:"env_value,omitempty"`
+	PID        int             `json:"pid,omitempty"`
+	Bytes      int64           `json:"bytes,omitempty"`
+	Checked    bool            `json:"checked"`
+	Reversible bool            `json:"reversible"`
 }
 
-// Plan describes the exact, transparent action that will happen when the user confirms uninstall.
+// StepResult records the outcome of one executed CleanupItem.
+type StepResult struct {
+	ID       string          `json:"id"`
+	Category CleanupCategory `json:"category"`
+	Label    string          `json:"label"`
+	OK       bool            `json:"ok"`
+	Error    string          `json:"error,omitempty"`
+}
+
+// Options controls path resolution and dependency injection for testing.
+type Options struct {
+	HomeDir          string
+	StoreHome        string
+	TrashFn          func(string) error
+	ExecFn           func(ctx context.Context, name string, args ...string) ([]byte, error)
+	StopProcFn       func(ctx context.Context, root string, pids []int) ([]int, error)
+	SkipOSInspect    bool
+	SkipProcessProbe bool
+}
+
+// Plan describes the exact, transparent action(s) that will happen when the user confirms uninstall.
 type Plan struct {
-	AssetID       string     `json:"asset_id"`
-	AssetName     string     `json:"asset_name"`
-	CanUninstall  bool       `json:"can_uninstall"`
-	Action        ActionKind `json:"action"`
-	Summary       string     `json:"summary"`
-	SummaryEN     string     `json:"summary_en"`
-	TargetPath    string     `json:"target_path,omitempty"`
-	Command       []string   `json:"command,omitempty"`
-	Reversible    bool       `json:"reversible"`
-	EnvHint       []string   `json:"env_hint,omitempty"`
-	BlockReason   string     `json:"block_reason,omitempty"`
-	BlockReasonEN string     `json:"block_reason_en,omitempty"`
+	AssetID       string        `json:"asset_id"`
+	AssetName     string        `json:"asset_name"`
+	CanUninstall  bool          `json:"can_uninstall"`
+	Action        ActionKind    `json:"action"`
+	Summary       string        `json:"summary"`
+	SummaryEN     string        `json:"summary_en"`
+	TargetPath    string        `json:"target_path,omitempty"`
+	TotalBytes    int64         `json:"total_bytes,omitempty"`
+	Command       []string      `json:"command,omitempty"`
+	Reversible    bool          `json:"reversible"`
+	Items         []CleanupItem `json:"items,omitempty"`
+	EnvHint       []string      `json:"env_hint,omitempty"`
+	BlockReason   string        `json:"block_reason,omitempty"`
+	BlockReasonEN string        `json:"block_reason_en,omitempty"`
 }
 
 // Result reports the completed uninstall outcome.
 type Result struct {
-	AssetID    string     `json:"asset_id"`
-	AssetName  string     `json:"asset_name"`
-	Action     ActionKind `json:"action"`
-	TargetPath string     `json:"target_path,omitempty"`
-	BackupPath string     `json:"backup_path,omitempty"`
-	Message    string     `json:"message"`
-	MessageEN  string     `json:"message_en"`
-	Output     string     `json:"output,omitempty"`
-	EnvHint    []string   `json:"env_hint,omitempty"`
+	AssetID       string       `json:"asset_id"`
+	AssetName     string       `json:"asset_name"`
+	Action        ActionKind   `json:"action"`
+	TargetPath    string       `json:"target_path,omitempty"`
+	BackupPath    string       `json:"backup_path,omitempty"`
+	EnvBackupPath string       `json:"env_backup_path,omitempty"`
+	Message       string       `json:"message"`
+	MessageEN     string       `json:"message_en"`
+	Output        string       `json:"output,omitempty"`
+	EnvHint       []string     `json:"env_hint,omitempty"`
+	Steps         []StepResult `json:"steps,omitempty"`
 }
 
 var validPkgNameRe = regexp.MustCompile(`^[A-Za-z0-9@._/\-]{1,120}$`)
 
-// BuildPlan computes a safe, deterministic uninstall plan for any KitAtlas asset without requiring manual user input.
+// BuildPlan computes a fast, deterministic structural uninstall plan (zero OS-wide scans; safe for bulk state rendering).
 func BuildPlan(a model.Asset, opts Options) Plan {
 	home := strings.TrimSpace(opts.HomeDir)
 	if home == "" {
@@ -96,9 +144,107 @@ func BuildPlan(a model.Asset, opts Options) Plan {
 	}
 }
 
-// Execute runs a verified uninstall plan safely and returns a structured result.
-func Execute(ctx context.Context, a model.Asset, opts Options) (Result, error) {
+// BuildDeepPlan enriches BuildPlan with real disk footprint, running processes, shortcuts, autostart,
+// User PATH/Env entries, and optional AppData residuals for the interactive uninstall modal & CLI preview.
+func BuildDeepPlan(ctx context.Context, a model.Asset, opts Options) Plan {
 	plan := BuildPlan(a, opts)
+	if !plan.CanUninstall {
+		return plan
+	}
+
+	var items []CleanupItem
+	switch plan.Action {
+	case ActionTrashDir, ActionTrashFile:
+		sz := sysprobe.DirSizeBytes(plan.TargetPath, 400*time.Millisecond)
+		plan.TotalBytes = sz
+
+		// Inspect OS footprint only for software/runtime/service directories (not single scripts or tiny skills).
+		var osItems []CleanupItem
+		if plan.Action == ActionTrashDir && (a.Kind == model.KindApp || a.Kind == model.KindRuntime || a.Kind == model.KindService) {
+			osItems = inspectOSFootprint(ctx, a, plan.TargetPath, opts)
+		}
+
+		// Order: 1. Running processes -> 2. Official uninstaller -> 3. Root dir/file -> 4. Shortcuts/Autostart/Env/AppData.
+		for _, it := range osItems {
+			if it.Category == CatProcess || it.Category == CatUninstaller {
+				items = append(items, it)
+			}
+		}
+
+		label := "整目录移入系统回收站"
+		labelEN := "Move entire folder to Recycle Bin / Trash"
+		if plan.Action == ActionTrashFile {
+			label = "文件移入系统回收站"
+			labelEN = "Move file to Recycle Bin / Trash"
+		}
+		items = append(items, CleanupItem{
+			ID:         "root",
+			Category:   CatFiles,
+			Label:      fmt.Sprintf("%s：%s", label, plan.TargetPath),
+			LabelEN:    fmt.Sprintf("%s: %s", labelEN, plan.TargetPath),
+			Detail:     plan.TargetPath,
+			TargetPath: plan.TargetPath,
+			Bytes:      sz,
+			Checked:    true,
+			Reversible: true,
+		})
+
+		for _, it := range osItems {
+			if it.Category != CatProcess && it.Category != CatUninstaller {
+				items = append(items, it)
+			}
+		}
+
+	case ActionPkgManager:
+		home := strings.TrimSpace(opts.HomeDir)
+		if home == "" {
+			home, _ = os.UserHomeDir()
+		}
+		rootRes := sysprobe.ResolveInstallRoot(a, home, opts.StoreHome)
+		if rootRes.Exists && !rootRes.IsProtected && rootRes.IsDir {
+			plan.TotalBytes = sysprobe.DirSizeBytes(rootRes.Root, 300*time.Millisecond)
+			for _, it := range inspectOSFootprint(ctx, a, rootRes.Root, opts) {
+				if it.Category == CatProcess {
+					items = append(items, it)
+				}
+			}
+		}
+		items = append(items, CleanupItem{
+			ID:         "pkg_manager",
+			Category:   CatPkgManager,
+			Label:      plan.Summary,
+			LabelEN:    plan.SummaryEN,
+			Detail:     strings.Join(plan.Command, " "),
+			Command:    plan.Command,
+			Checked:    true,
+			Reversible: false,
+		})
+
+	case ActionRemoveMCP:
+		items = append(items, CleanupItem{
+			ID:         "mcp_config",
+			Category:   CatMCPConfig,
+			Label:      plan.Summary,
+			LabelEN:    plan.SummaryEN,
+			Detail:     plan.TargetPath,
+			TargetPath: plan.TargetPath,
+			Checked:    true,
+			Reversible: true,
+		})
+	}
+
+	plan.Items = items
+	return plan
+}
+
+// Execute runs all default-checked items of the uninstall plan safely.
+func Execute(ctx context.Context, a model.Asset, opts Options) (Result, error) {
+	return ExecuteSelected(ctx, a, nil, opts)
+}
+
+// ExecuteSelected runs ONLY the server-verified CleanupItems matching selectedIDs (or all default-checked items if selectedIDs is empty).
+func ExecuteSelected(ctx context.Context, a model.Asset, selectedIDs []string, opts Options) (Result, error) {
+	plan := BuildDeepPlan(ctx, a, opts)
 	if !plan.CanUninstall {
 		reason := plan.BlockReasonEN
 		if reason == "" {
@@ -117,6 +263,31 @@ func Execute(ctx context.Context, a model.Asset, opts Options) (Result, error) {
 			return exec.CommandContext(c, name, args...).CombinedOutput()
 		}
 	}
+	stopProcFn := opts.StopProcFn
+	if stopProcFn == nil {
+		stopProcFn = sysprobe.StopProcessesInRoot
+	}
+
+	selectedSet := make(map[string]bool, len(selectedIDs))
+	for _, id := range selectedIDs {
+		selectedSet[strings.TrimSpace(id)] = true
+	}
+	isSelected := func(it CleanupItem) bool {
+		if len(selectedIDs) == 0 {
+			return it.Checked
+		}
+		return selectedSet[it.ID]
+	}
+
+	var chosen []CleanupItem
+	for _, it := range plan.Items {
+		if isSelected(it) {
+			chosen = append(chosen, it)
+		}
+	}
+	if len(chosen) == 0 {
+		return Result{}, fmt.Errorf("no cleanup items selected")
+	}
 
 	res := Result{
 		AssetID:    a.ID,
@@ -126,46 +297,159 @@ func Execute(ctx context.Context, a model.Asset, opts Options) (Result, error) {
 		EnvHint:    plan.EnvHint,
 	}
 
-	switch plan.Action {
-	case ActionTrashDir, ActionTrashFile:
-		if err := trashFn(plan.TargetPath); err != nil {
-			return Result{}, err
+	// Execute in strict safe order:
+	// Phase 1: Stop processes inside installRoot
+	var procPIDs []int
+	var procItems []CleanupItem
+	for _, it := range chosen {
+		if it.Category == CatProcess && it.PID > 0 {
+			procPIDs = append(procPIDs, it.PID)
+			procItems = append(procItems, it)
 		}
-		res.Message = fmt.Sprintf("已卸载 %s（已移入系统回收站）", a.Name)
-		res.MessageEN = fmt.Sprintf("Uninstalled %s (moved to Trash / Recycle Bin)", a.Name)
-		return res, nil
+	}
+	if len(procPIDs) > 0 {
+		_, err := stopProcFn(ctx, plan.TargetPath, procPIDs)
+		for _, it := range procItems {
+			sr := StepResult{ID: it.ID, Category: it.Category, Label: it.Label, OK: err == nil}
+			if err != nil {
+				sr.Error = err.Error()
+			}
+			res.Steps = append(res.Steps, sr)
+		}
+	}
 
-	case ActionRemoveMCP:
-		bakPath, err := removeMCPServerEntry(plan.TargetPath, a.Name)
-		if err != nil {
-			return Result{}, err
+	// Phase 2: Package manager or official uninstaller
+	for _, it := range chosen {
+		if it.Category == CatPkgManager && len(it.Command) > 0 {
+			tctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+			out, err := execFn(tctx, it.Command[0], it.Command[1:]...)
+			cancel()
+			res.Output = strings.TrimSpace(string(out))
+			sr := StepResult{ID: it.ID, Category: it.Category, Label: it.Label, OK: err == nil}
+			if err != nil {
+				if res.Output != "" {
+					sr.Error = fmt.Sprintf("%s failed: %s", it.Command[0], firstLine(res.Output))
+				} else {
+					sr.Error = fmt.Sprintf("%s failed: %v", it.Command[0], err)
+				}
+				res.Steps = append(res.Steps, sr)
+				return res, errors.New(sr.Error)
+			}
+			res.Steps = append(res.Steps, sr)
+		} else if it.Category == CatUninstaller && it.TargetPath != "" {
+			tctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+			out, err := execFn(tctx, it.TargetPath, "/SILENT")
+			cancel()
+			res.Output = strings.TrimSpace(string(out))
+			sr := StepResult{ID: it.ID, Category: it.Category, Label: it.Label, OK: err == nil}
+			if err != nil {
+				sr.Error = err.Error()
+			}
+			res.Steps = append(res.Steps, sr)
 		}
-		res.BackupPath = bakPath
+	}
+
+	// Phase 3: Remove autostart & shortcuts
+	for _, it := range chosen {
+		if it.Category == CatAutostart {
+			err := removeAutostartEntry(ctx, it.EnvName)
+			sr := StepResult{ID: it.ID, Category: it.Category, Label: it.Label, OK: err == nil}
+			if err != nil {
+				sr.Error = err.Error()
+			}
+			res.Steps = append(res.Steps, sr)
+		} else if it.Category == CatShortcut && it.TargetPath != "" {
+			err := trashFn(it.TargetPath)
+			sr := StepResult{ID: it.ID, Category: it.Category, Label: it.Label, OK: err == nil}
+			if err != nil {
+				sr.Error = err.Error()
+			}
+			res.Steps = append(res.Steps, sr)
+		}
+	}
+
+	// Phase 4: Clean User PATH / Env vars in one backed-up batch
+	var envItems []CleanupItem
+	for _, it := range chosen {
+		if it.Category == CatEnv {
+			envItems = append(envItems, it)
+		}
+	}
+	if len(envItems) > 0 {
+		bakPath, err := removeUserEnvItems(ctx, opts.StoreHome, envItems)
+		res.EnvBackupPath = bakPath
+		for _, it := range envItems {
+			sr := StepResult{ID: it.ID, Category: it.Category, Label: it.Label, OK: err == nil}
+			if err != nil {
+				sr.Error = err.Error()
+			}
+			res.Steps = append(res.Steps, sr)
+		}
+	}
+
+	// Phase 5: MCP config removal OR Recycle Bin deletion of install root + selected AppData
+	for _, it := range chosen {
+		switch it.Category {
+		case CatMCPConfig:
+			bakPath, err := removeMCPServerEntry(it.TargetPath, a.Name)
+			if err != nil {
+				return res, err
+			}
+			res.BackupPath = bakPath
+			res.Steps = append(res.Steps, StepResult{ID: it.ID, Category: it.Category, Label: it.Label, OK: true})
+
+		case CatFiles:
+			// If an official uninstaller already deleted the root folder, treat as clean success.
+			if _, serr := os.Stat(it.TargetPath); os.IsNotExist(serr) {
+				res.Steps = append(res.Steps, StepResult{ID: it.ID, Category: it.Category, Label: it.Label, OK: true})
+				continue
+			}
+			if err := trashFn(it.TargetPath); err != nil {
+				return res, err
+			}
+			sysprobe.InvalidateSizeCache(it.TargetPath)
+			res.Steps = append(res.Steps, StepResult{ID: it.ID, Category: it.Category, Label: it.Label, OK: true})
+
+		case CatAppData:
+			if _, serr := os.Stat(it.TargetPath); os.IsNotExist(serr) {
+				res.Steps = append(res.Steps, StepResult{ID: it.ID, Category: it.Category, Label: it.Label, OK: true})
+				continue
+			}
+			err := trashFn(it.TargetPath)
+			sr := StepResult{ID: it.ID, Category: it.Category, Label: it.Label, OK: err == nil}
+			if err != nil {
+				sr.Error = err.Error()
+			} else {
+				sysprobe.InvalidateSizeCache(it.TargetPath)
+			}
+			res.Steps = append(res.Steps, sr)
+		}
+	}
+
+	// Compose concise human-friendly summary message.
+	okSteps := 0
+	for _, s := range res.Steps {
+		if s.OK {
+			okSteps++
+		}
+	}
+	switch plan.Action {
+	case ActionRemoveMCP:
 		res.Message = fmt.Sprintf("已从配置中移除 MCP「%s」（已自动备份原配置）", a.Name)
 		res.MessageEN = fmt.Sprintf("Removed MCP %q from config (backup saved)", a.Name)
-		return res, nil
-
 	case ActionPkgManager:
-		if len(plan.Command) == 0 {
-			return Result{}, fmt.Errorf("empty package manager command")
-		}
-		tctx, cancel := context.WithTimeout(ctx, 90*time.Second)
-		defer cancel()
-		out, err := execFn(tctx, plan.Command[0], plan.Command[1:]...)
-		res.Output = strings.TrimSpace(string(out))
-		if err != nil {
-			if res.Output != "" {
-				return res, fmt.Errorf("%s failed: %s", plan.Command[0], firstLine(res.Output))
-			}
-			return res, fmt.Errorf("%s failed: %w", plan.Command[0], err)
-		}
 		res.Message = fmt.Sprintf("已通过 %s 卸载 %s", plan.Command[0], a.Name)
 		res.MessageEN = fmt.Sprintf("Uninstalled %s via %s", a.Name, plan.Command[0])
-		return res, nil
-
 	default:
-		return Result{}, fmt.Errorf("unsupported uninstall action: %s", plan.Action)
+		if okSteps > 1 {
+			res.Message = fmt.Sprintf("已彻底卸载 %s（完成 %d 项清理，文件已移入回收站）", a.Name, okSteps)
+			res.MessageEN = fmt.Sprintf("Cleanly uninstalled %s (%d cleanup steps completed)", a.Name, okSteps)
+		} else {
+			res.Message = fmt.Sprintf("已卸载 %s（已移入系统回收站）", a.Name)
+			res.MessageEN = fmt.Sprintf("Uninstalled %s (moved to Trash / Recycle Bin)", a.Name)
+		}
 	}
+	return res, nil
 }
 
 func planSkill(a model.Asset, p Plan, home, storeHome string) Plan {
@@ -181,19 +465,14 @@ func planSkill(a model.Asset, p Plan, home, storeHome string) Plan {
 		p.BlockReasonEN = "Built-in skill cannot be uninstalled."
 		return p
 	}
-	// Skill path is typically .../<skills>/<name>/SKILL.md; target the skill directory itself.
-	target := clean
-	if fi, err := os.Stat(clean); err == nil && !fi.IsDir() {
-		target = filepath.Dir(clean)
-	} else if strings.EqualFold(filepath.Base(clean), "SKILL.md") {
-		target = filepath.Dir(clean)
-	}
-	if !isUnderSegment(target, "skills") || isProtectedPath(target, home, storeHome) {
+	res := sysprobe.ResolveInstallRoot(a, home, storeHome)
+	target := res.Root
+	if !isUnderSegment(target, "skills") || res.IsProtected {
 		p.BlockReason = "路径不在受管技能目录下，为安全起见已拦截"
 		p.BlockReasonEN = "Path is outside a managed skills directory."
 		return p
 	}
-	if _, err := os.Stat(target); err != nil {
+	if !res.Exists {
 		p.BlockReason = "技能目录已不存在于磁盘"
 		p.BlockReasonEN = "Skill folder no longer exists on disk."
 		return p
@@ -225,7 +504,7 @@ func planPlugin(a model.Asset, p Plan, home, storeHome string) Plan {
 		p.BlockReasonEN = "This is KitAtlas itself. Run `kitatlas unplug antigravity` in your terminal to remove it."
 		return p
 	}
-	if !isUnderSegment(clean, "plugins") || isProtectedPath(clean, home, storeHome) {
+	if !isUnderSegment(clean, "plugins") || sysprobe.IsProtectedPath(clean, home, storeHome) {
 		p.BlockReason = "路径不在受管插件目录下，为安全起见已拦截"
 		p.BlockReasonEN = "Path is outside a managed plugins directory."
 		return p
@@ -299,44 +578,25 @@ func planSoftwareOrScript(a model.Asset, p Plan, home, storeHome string) Plan {
 		return p
 	}
 
-	clean := filepath.Clean(raw)
-	fi, err := os.Stat(clean)
-	if err != nil {
+	res := sysprobe.ResolveInstallRoot(a, home, storeHome)
+	if !res.Exists {
 		p.BlockReason = "本地路径已不存在于磁盘"
 		p.BlockReasonEN = "Path no longer exists on disk."
 		return p
 	}
-
-	// Smart portable root detection: e.g. D:\Tools\gh\bin\gh.exe -> D:\Tools\gh, D:\PhoneBox\app\PhoneBoxAgent.exe -> D:\PhoneBox.
-	target := clean
-	isDir := fi.IsDir()
-	if !isDir && a.Kind != model.KindScript {
-		parent := filepath.Dir(clean)
-		parentBase := strings.ToLower(filepath.Base(parent))
-		if parentBase == "bin" || parentBase == "app" {
-			grand := filepath.Dir(parent)
-			if !isProtectedPath(grand, home, storeHome) && !isSharedToolBinRoot(grand) {
-				if gfi, gerr := os.Stat(grand); gerr == nil && gfi.IsDir() {
-					target = grand
-					isDir = true
-				}
-			}
-		}
-	}
-
-	if isProtectedPath(target, home, storeHome) || isSharedToolBinRoot(target) {
+	if res.IsProtected {
 		p.BlockReason = "系统受保护或共享工具目录，为防误删已拦截"
 		p.BlockReasonEN = "Protected system or shared toolchain directory cannot be deleted."
 		return p
 	}
 
 	p.CanUninstall = true
-	p.TargetPath = target
+	p.TargetPath = res.Root
 	p.Reversible = true
-	if isDir {
+	if res.IsDir {
 		p.Action = ActionTrashDir
-		p.Summary = "将把该软件目录移入系统回收站（可随时在回收站还原）"
-		p.SummaryEN = "Moves this folder to the OS Trash / Recycle Bin (reversible)."
+		p.Summary = "将把该软件完整目录及关联项一并清理（文件移入系统回收站可还原）"
+		p.SummaryEN = "Cleanly uninstalls this folder and detected leftovers (moved to Recycle Bin / Trash)."
 	} else {
 		p.Action = ActionTrashFile
 		p.Summary = "将把该文件移入系统回收站（可随时在回收站还原）"
@@ -348,7 +608,6 @@ func planSoftwareOrScript(a model.Asset, p Plan, home, storeHome string) Plan {
 func resolvePkgManagerUninstall(a model.Asset) ([]string, string) {
 	method := strings.ToLower(strings.TrimSpace(a.InstallMethod))
 
-	// Auto-detect Scoop or Homebrew paths even when install_method wasn't manually recorded.
 	if method == "" {
 		sl := filepath.ToSlash(strings.ToLower(a.Path))
 		if idx := strings.Index(sl, "/scoop/apps/"); idx >= 0 {
@@ -389,7 +648,6 @@ func resolvePkgManagerUninstall(a model.Asset) ([]string, string) {
 }
 
 func extractPackageTarget(a model.Asset) string {
-	// 1. Check structured uninstall hint recorded by Hook or AI (e.g. "winget uninstall Gyan.FFmpeg").
 	if u := strings.TrimSpace(a.Uninstall); u != "" {
 		fields := strings.Fields(u)
 		for i := 0; i < len(fields); i++ {
@@ -408,7 +666,6 @@ func extractPackageTarget(a model.Asset) string {
 			}
 		}
 	}
-	// 2. Fallback to asset name if it is already a clean single package token.
 	name := strings.TrimSpace(a.Name)
 	if validPkgNameRe.MatchString(name) {
 		return name
@@ -504,7 +761,6 @@ func removeMCPFromTOML(data []byte, serverName string) ([]byte, error) {
 		return nil, fmt.Errorf("MCP server %q not found in TOML", serverName)
 	}
 
-	// Trim excess consecutive blank lines left by removed section.
 	cleaned := make([]string, 0, len(out))
 	prevBlank := false
 	for _, l := range out {
@@ -610,82 +866,8 @@ func isUnderSegment(target, seg string) bool {
 	return false
 }
 
-func isSharedToolBinRoot(p string) bool {
-	sl := strings.TrimRight(filepath.ToSlash(strings.ToLower(filepath.Clean(p))), "/")
-	for _, suffix := range []string{
-		"/nvm", "/nvm/nodejs", "/gopath", "/gopath/bin", "/.cargo", "/.cargo/bin",
-		"/appdata/roaming/npm", "/.local/bin", "/usr/local", "/usr/local/bin", "/opt/homebrew", "/opt/homebrew/bin",
-	} {
-		if sl == suffix || strings.HasSuffix(sl, suffix) {
-			return true
-		}
-	}
-	return false
-}
-
 func isProtectedPath(target, homeDir, storeHome string) bool {
-	clean := filepath.Clean(strings.TrimSpace(target))
-	if clean == "" || clean == "." {
-		return true
-	}
-	if strings.HasPrefix(clean, `\\`) || strings.HasPrefix(clean, "//") {
-		return true
-	}
-	// Drive root or filesystem root (e.g. C:\, D:\, /).
-	if filepath.Dir(clean) == clean {
-		return true
-	}
-
-	norm := func(s string) string {
-		if s == "" {
-			return ""
-		}
-		c := filepath.ToSlash(filepath.Clean(s))
-		if runtime.GOOS == "windows" {
-			c = strings.ToLower(c)
-		}
-		return strings.TrimRight(c, "/")
-	}
-	nt := norm(clean)
-	slLower := strings.ToLower(filepath.ToSlash(clean))
-
-	// Block OS protected trees.
-	for _, prefix := range []string{
-		"c:/windows", "c:/program files", "c:/program files (x86)", "c:/programdata",
-		"/system", "/library", "/bin", "/sbin", "/usr", "/etc", "/var",
-	} {
-		if slLower == prefix || strings.HasPrefix(slLower, prefix+"/") {
-			return true
-		}
-	}
-	if slLower == "c:/users" || slLower == "/users" || slLower == "/home" {
-		return true
-	}
-
-	// Block home directory itself and top-level user/harness roots.
-	if nh := norm(homeDir); nh != "" {
-		if nt == nh {
-			return true
-		}
-		for _, rel := range []string{
-			"desktop", "documents", "downloads", "appdata", "appdata/roaming", "appdata/local",
-			".gemini", ".gemini/config", ".gemini/config/skills", ".gemini/config/plugins", ".gemini/antigravity",
-			".agents", ".agents/skills", ".agents/plugins",
-			".codex", ".codex/skills", ".codex/plugins",
-			".claude", ".claude/skills", ".claude/plugins",
-			".cursor", ".cursor/skills",
-			"scoop", "scoop/apps",
-		} {
-			if nt == nh+"/"+rel {
-				return true
-			}
-		}
-	}
-
-	if ns := norm(storeHome); ns != "" && nt == ns {
-		return true
-	}
-	return false
+	return sysprobe.IsProtectedPath(target, homeDir, storeHome)
 }
 
 func filterNotableEnvKeys(keys []string) []string {

@@ -1,764 +1,681 @@
-<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>KitAtlas</title>
-<script src="/preload.js"></script>
-<style>
-:root{
-  color-scheme:light dark;
-  --ka-bg:#FAFAFA;--ka-card:#FFFFFF;--ka-sec:#F4F4F5;--ka-sec-h:#E4E4E7;
-  --ka-bd:#E4E4E7;--ka-bd-s:#D4D4D8;--ka-fg:#18181B;--ka-mut:#71717A;
-  --ka-pri:#2563EB;--ka-err:#DC2626;--ka-wrn:#D97706;
-  --ka-font:-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif;
-  --ka-mono:ui-monospace,"Cascadia Code","JetBrains Mono","SFMono-Regular",Consolas,monospace;
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KitAtlas</title><style>:root{--bg:#fafafa;--surface:#ffffff;--surface-2:#f4f4f5;--hover:#f4f4f5;--border:#e4e4e7;--border-strong:#d4d4d8;--fg:#18181b;--fg-2:#52525b;--muted:#71717a;--accent:#18181b;--accent-fg:#ffffff;--ok:#16a34a;--ok-bg:rgba(22,163,74,0.10);--warn:#b45309;--warn-bg:rgba(217,119,6,0.10);--danger:#dc2626;--danger-bg:rgba(220,38,38,0.09);--bar-bg:#e4e4e7;--bar-fill:#3f3f46;--shadow:0 1px 2px rgba(0,0,0,0.04);--modal-shadow:0 16px 40px rgba(0,0,0,0.14);--radius:10px;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif}html[data-theme="dark"]{--bg:#111113;--surface:#18181b;--surface-2:#222226;--hover:#242429;--border:#27272a;--border-strong:#3f3f46;--fg:#f4f4f5;--fg-2:#d4d4d8;--muted:#a1a1aa;--accent:#f4f4f5;--accent-fg:#111113;--ok:#22c55e;--ok-bg:rgba(34,197,94,0.14);--warn:#f59e0b;--warn-bg:rgba(245,158,11,0.14);--danger:#ef4444;--danger-bg:rgba(239,68,68,0.14);--bar-bg:#27272a;--bar-fill:#a1a1aa;--shadow:none;--modal-shadow:0 20px 50px rgba(0,0,0,0.55)}*{box-sizing:border-box}html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font:13px/1.5 var(--sans);-webkit-font-smoothing:antialiased}button,input,select{font:inherit;color:inherit}button{cursor:pointer}.app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}.topbar{border-bottom:1px solid var(--border);background:var(--surface);z-index:10}.topbar-in{max-width:960px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.brand-group{display:flex;align-items:center;gap:12px;min-width:0;flex-wrap:wrap}.brand{display:inline-flex;align-items:center;gap:7px;font-weight:600;font-size:14px;letter-spacing:-0.01em;color:var(--fg);white-space:nowrap}.brand-dot{width:8px;height:8px;border-radius:3px;background:var(--fg)}.tabs{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:9px;background:var(--surface-2);border:1px solid var(--border);max-width:100%;overflow-x:auto}.tab{border:0;background:transparent;color:var(--muted);padding:4px 10px;border-radius:6px;font-size:12.5px;font-weight:500;white-space:nowrap;display:inline-flex;align-items:center;gap:5px;transition:background .12s,color .12s}.tab:hover{color:var(--fg)}.tab.active{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,0.08)}.tab-cnt{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}.top-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;padding:0 10px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--fg-2);font-size:12px;font-weight:500;white-space:nowrap}.btn:hover:not(:disabled){background:var(--hover);border-color:var(--border-strong);color:var(--fg)}.btn:disabled{opacity:.45;cursor:not-allowed}.btn-primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}.btn-primary:hover:not(:disabled){opacity:.9}.btn-danger{color:var(--danger);border-color:var(--border);background:var(--surface)}.btn-danger:hover:not(:disabled){background:var(--danger-bg);border-color:var(--danger)}.btn-danger-solid{background:var(--danger);border-color:var(--danger);color:#fff}.btn-danger-solid:hover:not(:disabled){opacity:.92}.btn-sm{height:25px;padding:0 8px;font-size:11.5px;border-radius:6px}.kbd{font-family:var(--mono);font-size:10.5px;padding:0 4px;border-radius:4px;border:1px solid var(--border);color:var(--muted)}.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex-shrink:0}.dot-ok{background:var(--ok)}.dot-warn{background:var(--warn)}.dot-off{background:var(--border-strong)}.dot-err{background:var(--danger)}.content{min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable}.content::-webkit-scrollbar{width:8px}.content::-webkit-scrollbar-track{background:transparent}.content::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:99px;border:2px solid transparent;background-clip:content-box}.inner{max-width:960px;margin:0 auto;padding:18px 20px 44px;display:flex;flex-direction:column;gap:14px;flex:1 0 auto}.disconnect-bar{display:none;padding:9px 14px;border-radius:var(--radius);background:var(--danger-bg);border:1px solid var(--danger);color:var(--danger);font-size:12.5px;align-items:center;justify-content:space-between;gap:10px}.disconnect-bar.show{display:flex}.kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.kpi-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:13px 14px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:4px;min-width:0;transition:border-color .12s}.kpi-card.clickable{cursor:pointer}.kpi-card.clickable:hover{border-color:var(--border-strong)}.kpi-label{font-size:11.5px;color:var(--muted);display:flex;align-items:center;justify-content:space-between;gap:6px}.kpi-val{font-size:20px;font-weight:650;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kpi-sub{font-size:11.5px;color:var(--muted)}.kpi-val,.kpi-sub,.recent-path,.bar-name,.loc-bucket,.row-path,.row-sum{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.alert-strip{background:var(--warn-bg);border:1px solid color-mix(in srgb,var(--warn) 35%,transparent);border-radius:var(--radius);padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.alert-text{font-size:12.5px;color:var(--fg);display:flex;align-items:center;gap:8px}.bento{display:grid;grid-template-columns:minmax(0,1.32fr) minmax(0,1fr);gap:12px;align-items:start}.bento-col{display:flex;flex-direction:column;gap:12px;min-width:0}.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;min-width:0}.panel-hd{padding:11px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px}.panel-title{font-size:13px;font-weight:600;color:var(--fg)}.panel-sub{font-size:11.5px;color:var(--muted)}.recent-item{padding:11px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;transition:background .1s}.recent-item:last-child{border-bottom:0}.recent-item:hover{background:var(--hover)}.recent-main{min-width:0;flex:1}.recent-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.recent-name{font-weight:600;font-size:13px;color:var(--fg)}.recent-path{font-family:var(--mono);font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}.recent-acts{display:flex;align-items:center;gap:5px;flex-shrink:0}.bar-list{padding:10px 14px;display:flex;flex-direction:column;gap:10px}.bar-row{cursor:pointer;display:flex;flex-direction:column;gap:4px}.bar-row:hover .bar-name{text-decoration:underline}.bar-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}.bar-name{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.bar-size{font-family:var(--mono);font-size:11.5px;color:var(--muted);flex-shrink:0}.bar-track{height:6px;border-radius:99px;background:var(--bar-bg);overflow:hidden}.bar-fill{height:100%;border-radius:99px;background:var(--bar-fill)}.loc-list{padding:6px 8px;display:flex;flex-direction:column;gap:2px}.loc-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:7px;border:0;background:transparent;width:100%;text-align:left;transition:background .1s}.loc-row:hover{background:var(--hover)}.loc-bucket{font-family:var(--mono);font-size:12px;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.loc-meta{font-size:11.5px;color:var(--muted);white-space:nowrap;flex-shrink:0;font-variant-numeric:tabular-nums}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.search-wrap{position:relative;flex:1 1 220px;min-width:180px}.search-in{width:100%;height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--fg);outline:none;font-size:12.5px}.search-in:focus{border-color:var(--border-strong)}.chips{display:flex;align-items:center;gap:4px;flex-wrap:wrap}.chip{height:27px;padding:0 9px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:12px;font-weight:500}.chip:hover{color:var(--fg);border-color:var(--border-strong)}.chip.active{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}.chip-filter{background:var(--surface-2);color:var(--fg);border-color:var(--border-strong)}.sel{height:27px;padding:0 8px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--fg-2);font-size:12px;outline:none}.list-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}.row{border-bottom:1px solid var(--border)}.row:last-child{border-bottom:0}.row-head{padding:12px 14px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;cursor:pointer;transition:background .1s}.row-head:hover{background:var(--hover)}.row-info{min-width:0;flex:1}.row-line1{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.row-name{font-size:13.5px;font-weight:600;color:var(--fg)}.tag{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:5px;font-size:11px;font-weight:500;background:var(--surface-2);color:var(--muted);border:1px solid var(--border);white-space:nowrap}.tag-ok{background:var(--ok-bg);color:var(--ok);border-color:transparent}.tag-warn{background:var(--warn-bg);color:var(--warn);border-color:transparent}.tag-err{background:var(--danger-bg);color:var(--danger);border-color:transparent}.row-line2{margin-top:3px;display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}.row-path{font-family:var(--mono);font-size:11.5px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row-sum{font-size:12px;color:var(--fg-2);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row-acts{display:flex;align-items:center;gap:5px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}.receipt{padding:12px 14px 14px;background:var(--bg);border-top:1px solid var(--border);display:flex;flex-direction:column;gap:10px}.receipt-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.r-block{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:9px 11px;min-width:0}.r-block.full{grid-column:1 / -1}.r-hd{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px}.r-lbl{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.03em}.r-code{font-family:var(--mono);font-size:12px;color:var(--fg);word-break:break-all;white-space:pre-wrap;line-height:1.5}.r-text{font-size:12.5px;color:var(--fg-2);word-break:break-word;line-height:1.55}.r-meta-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--fg-2)}.backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.45);display:none;align-items:center;justify-content:center;padding:16px;z-index:50}.backdrop.open{display:flex}.modal{width:100%;max-width:540px;max-height:85vh;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--modal-shadow);display:flex;flex-direction:column;overflow:hidden}.modal-hd{padding:14px 16px 10px;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.modal-title{font-size:15px;font-weight:650;color:var(--fg)}.modal-sub{font-size:12px;color:var(--muted);margin-top:2px}.modal-body{padding:12px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}.modal-ft{padding:11px 16px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--bg)}.chk-item{display:flex;align-items:flex-start;gap:10px;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:var(--bg);cursor:pointer}.chk-item:hover{border-color:var(--border-strong)}.chk-item input[type="checkbox"]{margin-top:2px;width:15px;height:15px;accent-color:var(--fg);flex-shrink:0}.chk-body{min-width:0;flex:1}.chk-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.chk-lbl{font-size:12.5px;font-weight:500;color:var(--fg);word-break:break-word}.chk-detail{font-family:var(--mono);font-size:11px;color:var(--muted);word-break:break-all;margin-top:2px}.note-box{font-size:11.5px;color:var(--muted);padding:8px 10px;border-radius:7px;background:var(--surface-2)}.harness-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:8px}.qs-item{padding:8px 10px;border-radius:7px;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer}.qs-item:hover,.qs-item.active{background:var(--hover)}.empty{padding:36px 20px;text-align:center;color:var(--muted);font-size:12.5px}.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%) translateY(10px);background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:12.5px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:80;max-width:90vw;box-shadow:var(--modal-shadow)}.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}@media (max-width:780px){.kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.bento{grid-template-columns:1fr}.receipt-grid{grid-template-columns:1fr}}@media (max-width:520px){.topbar-in{padding:9px 12px}.inner{padding:12px 12px 36px}.row-head{flex-direction:column;align-items:stretch;gap:8px}.row-acts{justify-content:flex-start}.recent-item{flex-direction:column;align-items:flex-start}.recent-acts{width:100%;justify-content:flex-start}.hide-xs{display:none}}</style></head><body><div class="app"><header class="topbar"><div class="topbar-in"><div class="brand-group"><div class="brand"><span class="brand-dot"></span>KitAtlas</div><nav class="tabs" id="tabs"><button class="tab active" data-tab="overview">概览</button><button class="tab" data-tab="software">软件与工具 <span class="tab-cnt" id="cnt-software">0</span></button><button class="tab" data-tab="mcp">MCP <span class="tab-cnt" id="cnt-mcp">0</span></button><button class="tab" data-tab="extensions">Skills &amp; 插件 <span class="tab-cnt" id="cnt-ext">0</span></button></nav></div><div class="top-actions"><button class="btn" id="btn-qs" title="快速搜索 (Ctrl+K)">搜索 <span class="kbd hide-xs">Ctrl K</span></button><button class="btn" id="btn-plug" title="自动记录接入状态"><span class="dot dot-ok" id="plug-dot"></span><span id="plug-lbl">自动记录</span></button><button class="btn" id="btn-scan">刷新</button><button class="btn" id="btn-theme" title="切换浅色/深色">深色</button></div></div></header><main class="content" id="scroller"><div class="inner"><div class="disconnect-bar" id="disconnect-bar"><span>本地 KitAtlas 服务已断开，请在终端重新运行 <code>kitatlas ui</code> 后重试。</span><button class="btn btn-sm" id="btn-retry">重新连接</button></div><div id="view-root"></div></div></main></div><div class="backdrop" id="un-backdrop"><div class="modal" role="dialog" aria-modal="true"><div class="modal-hd"><div><div class="modal-title" id="un-title">彻底卸载</div><div class="modal-sub" id="un-sub">正在扫描本机关联项...</div></div><button class="btn btn-sm" id="un-close">关闭</button></div><div class="modal-body" id="un-body"></div><div class="modal-ft"><span class="panel-sub" id="un-reclaim"></span><div style="display:flex;gap:8px"><button class="btn" id="un-cancel">取消</button><button class="btn btn-danger-solid" id="un-confirm" disabled>彻底卸载</button></div></div></div></div><div class="backdrop" id="plug-backdrop"><div class="modal" role="dialog" aria-modal="true" style="max-width:480px"><div class="modal-hd"><div><div class="modal-title">AI 命令安装自动记录</div><div class="modal-sub">开启后，AI 通过命令安装软件、CLI、MCP 或 Skill 时自动记入档案</div></div><button class="btn btn-sm" id="plug-close">关闭</button></div><div class="modal-body" id="plug-body"></div></div></div><div class="backdrop" id="qs-backdrop"><div class="modal" role="dialog" aria-modal="true" style="max-width:520px"><div class="modal-hd" style="padding:10px 12px"><input class="search-in" id="qs-input" placeholder="输入软件名、命令、目录或标签..." style="border:0;padding:0 4px;height:28px"><button class="btn btn-sm" id="qs-close">Esc</button></div><div class="modal-body" id="qs-list" style="max-height:55vh;padding:6px 8px;gap:2px"></div></div></div><div class="toast" id="toast"></div><script>
+(function () {
+const S = {
+state: null,
+tab: 'overview',
+query: '',
+filter: 'all',
+sort: 'recent',
+locationFilter: '',
+expandedId: '',
+token: '',
+theme: 'light',
+unPlan: null,
+unAssetId: '',
+unSelected: new Set(),
+busy: false,
+};
+const $ = (id) => document.getElementById(id);
+const qa = (s, r) => (r || document).querySelectorAll(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function initTheme() {
+const saved = localStorage.getItem('kitatlas.theme');
+if (saved === 'dark' || saved === 'light') {
+applyTheme(saved, false);
+} else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+applyTheme('dark', false);
+} else {
+applyTheme('light', false);
 }
-html[data-theme="dark"]{
-  --ka-bg:#111113;--ka-card:#18181B;--ka-sec:#222226;--ka-sec-h:#2C2C31;
-  --ka-bd:rgba(255,255,255,.09);--ka-bd-s:rgba(255,255,255,.16);
-  --ka-fg:#F4F4F5;--ka-mut:#A1A1AA;--ka-pri:#3B82F6;--ka-err:#EF4444;--ka-wrn:#F59E0B;
+if (window.sidecar && typeof window.sidecar.onThemeChange === 'function') {
+try {
+window.sidecar.onThemeChange((t) => {
+if (t && t.mode) applyTheme(String(t.mode).toLowerCase().includes('dark') ? 'dark' : 'light', false);
+if (t && t.cssVars) {
+const root = document.documentElement.style;
+const map ={'--background': '--bg', '--foreground': '--fg', '--card': '--surface', '--secondary': '--surface-2', '--border': '--border', '--muted-foreground': '--muted' };
+Object.keys(map).forEach((k) =>{if (t.cssVars[k]) root.setProperty(map[k], t.cssVars[k]); });
 }
-body.is-sidecar{
-  --ka-bg:var(--background,#111113);
-  --ka-card:var(--card,rgba(127,127,127,.06));
-  --ka-sec:var(--secondary,rgba(127,127,127,.11));
-  --ka-sec-h:var(--secondary,rgba(127,127,127,.18));
-  --ka-bd:var(--border,rgba(127,127,127,.20));
-  --ka-bd-s:var(--border,rgba(127,127,127,.32));
-  --ka-fg:var(--foreground,#F4F4F5);
-  --ka-mut:var(--muted-foreground,#A1A1AA);
-  --ka-pri:var(--primary,#3B82F6);
+});
+} catch (_) {}
 }
-*{box-sizing:border-box}
-html,body{height:100%;margin:0;padding:0}
-body{
-  background:var(--ka-bg)!important;
-  color:var(--ka-fg)!important;
-  font:13px/1.5 var(--ka-font)!important;
-  -webkit-font-smoothing:antialiased;
-  overflow:hidden;
 }
-[hidden]{display:none!important}
-button,input{font:inherit;color:inherit}
-
-/* Powertools-grade single-column scroll architecture: never shrinks, never clips */
-.page{
-  height:100vh;width:100%;
-  display:grid;grid-template-rows:auto minmax(0,1fr);
-  overflow:clip;
+function applyTheme(mode, persist) {
+S.theme = mode === 'dark' ? 'dark' : 'light';
+document.documentElement.setAttribute('data-theme', S.theme);
+$('btn-theme').textContent = S.theme === 'dark' ? '浅色' : '深色';
+if (persist) localStorage.setItem('kitatlas.theme', S.theme);
 }
-.header-wrap{
-  position:relative;z-index:10;width:100%;
-  padding:14px 20px 12px;
-  background:var(--ka-bg);
-  border-bottom:1px solid transparent;
-  transition:border-color 140ms ease;
+function resolveToken() {
+if (window.__ANTIGRAVITY_SIDECAR_CONFIG__ && window.__ANTIGRAVITY_SIDECAR_CONFIG__.token) {
+return window.__ANTIGRAVITY_SIDECAR_CONFIG__.token;
 }
-.header-wrap[data-scrolled]{border-bottom-color:var(--ka-bd)}
-.header,.body-inner{width:100%;max-width:860px;margin-inline:auto;min-width:0}
-.header{display:flex;flex-direction:column;gap:10px}
-.head-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.title-group{display:flex;align-items:center;gap:8px;min-width:0}
-.title{margin:0;font-size:17px;font-weight:600;letter-spacing:-.02em;line-height:1.25}
-.ver{font-size:11px;color:var(--ka-mut);font-variant-numeric:tabular-nums}
-.head-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;max-width:100%}
-
-/* Segmented tabs (identical restraint to Powertools .pt-tabs) */
-.tabs{
-  display:inline-flex;align-items:center;min-height:32px;
-  border:1px solid var(--ka-bd);border-radius:9999px;padding:2px;gap:2px;
-  background:color-mix(in srgb,var(--ka-sec) 55%,transparent);
-  max-width:100%;overflow-x:auto;scrollbar-width:none;
+try {
+const u = new URL(location.href);
+const t = u.searchParams.get('token');
+if (t) {
+sessionStorage.setItem('kitatlas.token', t);
+return t;
 }
-.tabs::-webkit-scrollbar{display:none}
-.tab{
-  flex:none;display:inline-flex;align-items:center;gap:5px;
-  min-height:26px;padding:0 11px;border:0;border-radius:9999px;
-  background:transparent;color:var(--ka-mut);cursor:pointer;
-  font-size:12.5px;font-weight:400;white-space:nowrap;
-  transition:background-color 120ms ease,color 120ms ease;
+} catch (_) {}
+return sessionStorage.getItem('kitatlas.token') || '';
 }
-.tab:hover:not([aria-current="page"]){color:var(--ka-fg);background:color-mix(in srgb,var(--ka-fg) 5%,transparent)}
-.tab[aria-current="page"]{background:var(--ka-card);color:var(--ka-fg);font-weight:500;box-shadow:0 1px 2px rgba(0,0,0,.08)}
-html[data-theme="dark"] .tab[aria-current="page"],body.is-sidecar .tab[aria-current="page"]{background:var(--ka-sec-h);box-shadow:none}
-.tab-cnt{font-size:11px;color:var(--ka-mut);font-variant-numeric:tabular-nums}
-
-.icon-btn{
-  display:inline-flex;align-items:center;justify-content:center;
-  height:30px;min-width:30px;padding:0 8px;border-radius:8px;
-  border:1px solid var(--ka-bd);background:transparent;color:var(--ka-mut);
-  cursor:pointer;font-size:12px;transition:background-color 120ms ease,color 120ms ease;
+async function api(path, opts = {}) {
+const headers = Object.assign({ 'X-Sidecar-Token': S.token }, opts.headers || {});
+if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+const fetcher = (window.sidecar && typeof window.sidecar.fetch === 'function')
+? (p, o) => window.sidecar.fetch(p, o)
+: (p, o) => fetch(p, o);
+let resp;
+try {
+resp = await fetcher(path, Object.assign({}, opts,{headers }));
+} catch (err) {
+$('disconnect-bar').classList.add('show');
+throw new Error('无法连接本地 KitAtlas 服务');
 }
-.icon-btn:hover:not(:disabled){background:var(--ka-sec);color:var(--ka-fg)}
-.icon-btn:disabled{opacity:.45;cursor:not-allowed}
-body.is-sidecar #theme-btn{display:none}
-
-/* Search bar (Powertools .pt-search style) */
-.search-row{display:flex;align-items:center;gap:8px;min-width:0}
-.search{
-  display:flex;align-items:center;gap:7px;height:34px;flex:1;min-width:0;
-  padding:0 12px;border-radius:9999px;
-  border:1px solid var(--ka-bd);
-  background:color-mix(in srgb,var(--ka-sec) 65%,var(--ka-card));
-  transition:border-color 120ms ease,background-color 120ms ease;
+$('disconnect-bar').classList.remove('show');
+const data = await resp.json().catch(() => ({}));
+if (!resp.ok) throw new Error(data.error || ('请求失败 (' + resp.status + ')'));
+return data;
 }
-.search:focus-within{border-color:var(--ka-bd-s);background:var(--ka-card)}
-.search-ico{color:var(--ka-mut);flex:none;display:grid;place-items:center}
-.search input{
-  width:100%;min-width:0;height:100%;border:0;outline:none;background:transparent;
-  font-size:13px;color:var(--ka-fg);
+let toastTimer = null;
+function toast(msg) {
+const el = $('toast');
+el.textContent = msg;
+el.classList.add('show');
+clearTimeout(toastTimer);
+toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
 }
-.search input::placeholder{color:var(--ka-mut)}
-.search-clr{
-  border:0;background:transparent;color:var(--ka-mut);cursor:pointer;
-  padding:2px 4px;border-radius:9999px;font-size:14px;line-height:1;
+function fmtBytes(n) {
+if (!n || n <= 0) return '—';
+const units = ['B', 'KB', 'MB', 'GB'];
+let v = n, i = 0;
+while (v >= 1024 && i < units.length - 1){v /= 1024; i++; }
+return (v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)) + ' ' + units[i];
 }
-.search-clr:hover{color:var(--ka-fg);background:var(--ka-sec)}
-
-.dup-pill{
-  flex:none;height:30px;padding:0 10px;border-radius:9999px;
-  border:1px solid color-mix(in srgb,var(--ka-wrn) 35%,var(--ka-bd));
-  background:color-mix(in srgb,var(--ka-wrn) 10%,transparent);
-  color:var(--ka-wrn);font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;
+function fmtTime(iso) {
+if (!iso) return '';
+const d = new Date(iso);
+if (isNaN(d.getTime())) return iso.slice(0, 10);
+const diff = Date.now() - d.getTime();
+const min = Math.floor(diff / 60000);
+if (min < 1) return '刚刚';
+if (min < 60) return min + ' 分钟前';
+const hr = Math.floor(min / 60);
+if (hr < 24) return hr + ' 小时前';
+const day = Math.floor(hr / 24);
+if (day < 14) return day + ' 天前';
+return iso.slice(0, 10);
 }
-.dup-pill[aria-pressed="true"]{background:color-mix(in srgb,var(--ka-wrn) 20%,transparent)}
-
-/* Main scrollable area with visible scrollbar */
-.content{
-  min-height:0;
-  overflow-y:auto;overflow-x:hidden;
-  scrollbar-gutter:stable;
-  padding:14px 20px 28px;
+function isSoftwareKind(k){return k === 'app' || k === 'runtime' || k === 'script' || k === 'service'; }
+function isExtKind(k){return k === 'skill' || k === 'plugin' || k === 'rule'; }
+function kindLabel(k) {
+return{app: '软件', runtime: '运行时', script: '脚本', service: '服务', mcp: 'MCP', skill: 'Skill', plugin: '插件', rule: '规则' }[k] || k;
 }
-.content::-webkit-scrollbar{width:8px;height:8px}
-.content::-webkit-scrollbar-track{background:transparent}
-.content::-webkit-scrollbar-thumb{background:var(--ka-bd-s);border-radius:9999px}
-.content::-webkit-scrollbar-thumb:hover{background:var(--ka-mut)}
-
-.body-inner{display:flex;flex-direction:column;gap:12px;flex:1 0 auto}
-
-.banner{
-  padding:10px 14px;border-radius:10px;font-size:12.5px;
-  border:1px solid color-mix(in srgb,var(--ka-err) 35%,var(--ka-bd));
-  background:color-mix(in srgb,var(--ka-err) 8%,var(--ka-card));
-  color:var(--ka-err);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+function catLabel(c) {
+return{process: '进程', pkg_manager: '包管理器', uninstaller: '官方卸载器', files: '整目录', mcp_config: 'MCP 配置', shortcut: '快捷方式', autostart: '开机自启', env: '环境变量', appdata: '应用数据' }[c] || c;
 }
-
-.list-card{
-  border:1px solid var(--ka-bd);border-radius:12px;background:var(--ka-card);
-  overflow:hidden;
+function copyText(txt, okMsg) {
+if (!txt) return;
+if (navigator.clipboard && navigator.clipboard.writeText) {
+navigator.clipboard.writeText(txt).then(() => toast(okMsg || '已复制')).catch(() => fallbackCopy(txt, okMsg));
+} else {
+fallbackCopy(txt, okMsg);
 }
-.item{
-  padding:13px 16px;border-bottom:1px solid var(--ka-bd);
-  display:flex;align-items:flex-start;justify-content:space-between;gap:14px;
-  transition:background-color 110ms ease;
 }
-.item:last-child{border-bottom:0}
-.item:hover{background:color-mix(in srgb,var(--ka-sec) 45%,transparent)}
-.item-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
-.item-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0}
-.item-name{font-size:13.5px;font-weight:600;color:var(--ka-fg);word-break:break-word}
-.item-meta{font-size:11.5px;color:var(--ka-mut)}
-.item-dup{font-size:11px;font-weight:500;color:var(--ka-wrn)}
-.item-miss{font-size:11px;font-weight:500;color:var(--ka-err)}
-.item-desc{font-size:12.5px;color:var(--ka-mut);line-height:1.45;overflow-wrap:anywhere}
-.item-path{
-  font-family:var(--ka-mono);font-size:11.5px;color:var(--ka-mut);
-  overflow-wrap:anywhere;user-select:all;
+function fallbackCopy(txt, okMsg) {
+const ta = document.createElement('textarea');
+ta.value = txt;
+ta.style.position = 'fixed';
+ta.style.opacity = '0';
+document.body.appendChild(ta);
+ta.select();
+try{document.execCommand('copy'); toast(okMsg || '已复制'); } catch (_) {}
+document.body.removeChild(ta);
 }
-.item-cmd{
-  margin-top:3px;display:flex;align-items:baseline;gap:6px;flex-wrap:nowrap;
-  font-size:11.5px;color:var(--ka-mut);min-width:0;max-width:100%;
+function getDuplicateNames() {
+const set = new Set();
+const au = S.state && S.state.audit;
+if (!au) return set;
+(au.duplicate_mcps || []).forEach((d) => set.add(String(d.name || '').toLowerCase()));
+(au.duplicate_skills || []).forEach((d) => set.add(String(d.name || '').toLowerCase()));
+return set;
 }
-.item-cmd>span,.item-cmd>button{flex:none}
-.item-cmd code{
-  font-family:var(--ka-mono);font-size:11.5px;color:var(--ka-fg);
-  background:var(--ka-sec);padding:2px 7px;border-radius:6px;
-  overflow-wrap:anywhere;user-select:all;min-width:0;flex:0 1 auto;
+function updateHeaderCounts() {
+if (!S.state) return;
+const ov = S.state.overview || {};
+$('cnt-software').textContent = ov.software_count || 0;
+$('cnt-mcp').textContent = ov.mcp_count || 0;
+$('cnt-ext').textContent = (ov.skill_count || 0) + (ov.plugin_count || 0) + (ov.rule_count || 0);
+const ps = S.state.plug_status || [];
+const plugged = ps.filter((x) => x.plugged).length;
+const detected = ps.filter((x) => x.detected).length;
+$('plug-dot').className = 'dot ' + (plugged > 0 ? 'dot-ok' : 'dot-warn');
+$('plug-lbl').textContent = detected > 0 ? ('自动记录 ' + plugged + '/' + detected) : '自动记录';
+qa('#tabs .tab').forEach((btn) => {
+btn.classList.toggle('active', btn.dataset.tab === S.tab);
+});
 }
-
-.item-actions{display:flex;align-items:center;gap:6px;flex-shrink:0;padding-top:1px}
-.btn{
-  appearance:none;height:28px;padding:0 10px;border-radius:7px;
-  border:1px solid var(--ka-bd);background:var(--ka-card);color:var(--ka-fg);
-  font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;
-  display:inline-flex;align-items:center;justify-content:center;gap:5px;
-  transition:background-color 110ms ease,border-color 110ms ease,color 110ms ease;
+function render() {
+updateHeaderCounts();
+const root = $('view-root');
+if (!S.state) {
+root.innerHTML = '<div class="empty">正在读取本机安装档案...</div>';
+return;
 }
-.btn:hover:not(:disabled){background:var(--ka-sec);border-color:var(--ka-bd-s)}
-.btn:disabled{opacity:.45;cursor:not-allowed}
-.btn.subtle{background:transparent;border-color:transparent;color:var(--ka-mut);padding:0 7px;height:24px;font-size:11.5px}
-.btn.subtle:hover:not(:disabled){background:var(--ka-sec);color:var(--ka-fg)}
-.btn.danger-ghost{color:var(--ka-mut);background:transparent}
-.btn.danger-ghost:hover:not(:disabled){
-  color:var(--ka-err);
-  border-color:color-mix(in srgb,var(--ka-err) 35%,var(--ka-bd));
-  background:color-mix(in srgb,var(--ka-err) 8%,transparent);
+if (S.tab === 'overview') {
+root.innerHTML = renderOverview();
+} else {
+root.innerHTML = renderListTab();
 }
-.btn.danger-solid{background:var(--ka-err);color:#FFF;border-color:transparent}
-.btn.danger-solid:hover:not(:disabled){opacity:.9;background:var(--ka-err)}
-.sys-note{font-size:11.5px;color:var(--ka-mut);padding:0 6px;white-space:nowrap}
-
-.footer{
-  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
-  padding:2px 4px;font-size:11.5px;color:var(--ka-mut);
+bindViewEvents();
 }
-.footer-path{font-family:var(--ka-mono);font-size:11px;overflow-wrap:anywhere}
-
-.empty{
-  padding:40px 20px;text-align:center;color:var(--ka-mut);
-  display:flex;flex-direction:column;align-items:center;gap:10px;
+function renderOverview() {
+const st = S.state;
+const ov = st.overview || {};
+const assetsById = new Map((st.assets || []).map((a) => [a.id, a]));
+const drives = ov.drive_breakdown || [];
+const driveMain = drives.length ? (drives[0].drive + ' ' + fmtBytes(drives[0].bytes)) : '—';
+const driveSub = drives.length ? drives.map((d) => d.drive + ' ' + d.count + '项' + (d.bytes ? ' (' + fmtBytes(d.bytes) + ')' : '')).join(' · ') : '暂无本地记录';
+const ps = st.plug_status || [];
+const pluggedNames = ps.filter((x) => x.plugged).map((x) => x.label);
+const plugVal = pluggedNames.length ? pluggedNames[0] : '未接入';
+const plugSub = pluggedNames.length > 1 ? ('已接入 ' + pluggedNames.length + ' 个 AI 工具') : (pluggedNames.length === 1 ? '已开启命令安装自动记录' : '点此为 AI 开启自动记录');
+const runText = ov.running_count > 0 ? ('<span class="dot dot-ok"></span> ' + ov.running_count + ' 运行中') : ('AI 安装 ' + (ov.ai_installed_count || 0) + ' 项');
+let alertHtml = '';
+if ((ov.stale_count || 0) > 0 || (ov.duplicate_count || 0) > 0) {
+const parts = [];
+if (ov.stale_count > 0) parts.push(ov.stale_count + ' 条失效记录（磁盘路径已不存在）');
+if (ov.duplicate_count > 0) parts.push(ov.duplicate_count + ' 组重复 MCP / Skill 副本');
+alertHtml = `<div class="alert-strip"><div class="alert-text"><span class="dot dot-warn"></span><span>发现 ${esc(parts.join('，'))}</span></div><div style="display:flex;gap:6px">
+${ov.stale_count > 0 ? '<button class="btn btn-sm" data-act="cleanup-stale">一键清理失效记录</button>' : ''}
+${ov.duplicate_count > 0 ? '<button class="btn btn-sm" data-act="view-dups">查看重复副本</button>' : ''}
+</div></div>`;
 }
-
-/* Minimal native confirmation dialog (zero form fields) */
-.backdrop{
-  position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.45);
-  display:flex;align-items:center;justify-content:center;padding:16px;
+const recents = (ov.recent_install_ids || []).map((id) => assetsById.get(id)).filter(Boolean);
+const recentHtml = recents.length ? recents.map((a) => `
+<div class="recent-item" data-jump="${esc(a.id)}"><div class="recent-main"><div class="recent-top"><span class="dot ${a.running ? 'dot-ok' : (a.health === 'missing_path' ? 'dot-err' : 'dot-off')}"></span><span class="recent-name">${esc(a.name)}</span>
+${a.disk_bytes > 0 ? `<span class="tag">${esc(fmtBytes(a.disk_bytes))}</span>` : ''}
+${a.running ? `<span class="tag tag-ok">运行中</span>` : ''}
+${a.installed_by ? `<span class="tag">${esc(a.installed_by)}</span>` : ''}
+${a.effective_time ? `<span class="panel-sub">${esc(fmtTime(a.effective_time))}</span>` : ''}
+</div><div class="recent-path">${esc(a.resolved_root || a.path)}</div></div><div class="recent-acts">
+${a.web_url && a.web_alive ? `<button class="btn btn-sm btn-primary" data-open-url="${esc(a.web_url)}">打开界面</button>` : (a.can_launch && !a.running ? `<button class="btn btn-sm" data-act="launch" data-id="${esc(a.id)}">启动</button>` : '')}
+<button class="btn btn-sm" data-act="open-dir" data-id="${esc(a.id)}">目录</button>
+${a.can_uninstall ? `<button class="btn btn-sm btn-danger" data-act="uninstall" data-id="${esc(a.id)}">卸载</button>` : ''}
+</div></div>
+`).join('') : '<div class="empty">还没有通过 AI 安装的软件记录。安装任何软件后会自动出现在这里。</div>';
+const top = ov.top_consumers || [];
+const maxBytes = top.length ? Math.max(top[0].bytes, 1) : 1;
+const topHtml = top.length ? `<div class="bar-list">${top.map((c) => {
+const pct = Math.max(6, Math.round((c.bytes / maxBytes) * 100));
+return `<div class="bar-row" data-jump="${esc(c.id)}"><div class="bar-meta"><span class="bar-name">${esc(c.name)} ${c.drive ? `<span class="panel-sub">(${esc(c.drive)})</span>` : ''}</span><span class="bar-size">${esc(fmtBytes(c.bytes))}</span></div><div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div></div>`;
+}).join('')}</div>` : '<div class="empty">暂无本地体积统计</div>';
+const locs = ov.location_breakdown || [];
+const locHtml = locs.length ? `<div class="loc-list">${locs.map((l) => `
+<button class="loc-row" data-loc="${esc(l.bucket)}"><span class="loc-bucket">${esc(l.bucket)}</span><span class="loc-meta">${l.count} 项${l.bytes > 0 ? ' · ' + esc(fmtBytes(l.bytes)) : ''}</span></button>
+`).join('')}</div>` : '<div class="empty">暂无目录分布</div>';
+return `
+<div class="kpi-grid"><div class="kpi-card clickable" data-go-tab="software"><div class="kpi-label"><span>软件与工具</span><span>${runText}</span></div><div class="kpi-val">${ov.software_count || 0} <span style="font-size:13px;font-weight:500;color:var(--muted)">项 · ${esc(fmtBytes(ov.software_disk_bytes || 0))}</span></div><div class="kpi-sub">全部已索引体积 ${esc(fmtBytes(ov.total_disk_bytes || 0))}</div></div><div class="kpi-card clickable" data-go-tab="software"><div class="kpi-label"><span>盘符空间分布</span></div><div class="kpi-val">${esc(driveMain)}</div><div class="kpi-sub" title="${esc(driveSub)}">${esc(driveSub)}</div></div><div class="kpi-card clickable" data-go-tab="extensions"><div class="kpi-label"><span>AI 扩展资产</span></div><div class="kpi-val">${(ov.mcp_count || 0) + (ov.skill_count || 0) + (ov.plugin_count || 0)} <span style="font-size:13px;font-weight:500;color:var(--muted)">项</span></div><div class="kpi-sub">MCP ${ov.mcp_count || 0} · Skills ${ov.skill_count || 0} · 插件 ${ov.plugin_count || 0}</div></div><div class="kpi-card clickable" data-act="open-plug"><div class="kpi-label"><span>自动记录状态</span><span class="dot ${pluggedNames.length ? 'dot-ok' : 'dot-warn'}"></span></div><div class="kpi-val">${esc(plugVal)}</div><div class="kpi-sub">${esc(plugSub)}</div></div></div>
+${alertHtml}
+<div class="bento"><div class="panel"><div class="panel-hd"><span class="panel-title">最近安装记录</span><button class="btn btn-sm" data-go-tab="software">查看全部</button></div>
+${recentHtml}
+</div><div class="bento-col"><div class="panel"><div class="panel-hd"><span class="panel-title">硬盘占用排行</span><span class="panel-sub">Top 5</span></div>
+${topHtml}
+</div><div class="panel"><div class="panel-hd"><span class="panel-title">存放位置分布</span><span class="panel-sub">点击筛选</span></div>
+${locHtml}
+</div></div></div>
+`;
 }
-.dialog{
-  width:100%;max-width:440px;border-radius:12px;
-  background:var(--ka-card);border:1px solid var(--ka-bd-s);
-  box-shadow:0 16px 40px rgba(0,0,0,.28);
-  padding:18px 20px;display:flex;flex-direction:column;gap:12px;
+function filteredAssets() {
+const all = (S.state && S.state.assets) || [];
+const dupSet = getDuplicateNames();
+const q = S.query.trim().toLowerCase();
+let list = all.filter((a) => {
+if (S.tab === 'software' && !isSoftwareKind(a.kind)) return false;
+if (S.tab === 'mcp' && a.kind !== 'mcp') return false;
+if (S.tab === 'extensions' && !isExtKind(a.kind)) return false;
+if (S.locationFilter && a.location_bucket !== S.locationFilter) return false;
+if (S.tab === 'software') {
+if (S.filter === 'ai' && !(a.installed_by && a.installed_by !== 'manual')) return false;
+if (S.filter === 'running' && !a.running) return false;
+} else if (S.tab === 'extensions') {
+if (S.filter === 'skill' && a.kind !== 'skill') return false;
+if (S.filter === 'plugin' && a.kind !== 'plugin') return false;
+if (S.filter === 'rule' && a.kind !== 'rule') return false;
+if (S.filter === 'dups' && !dupSet.has(String(a.name || '').toLowerCase())) return false;
 }
-.dialog h2{margin:0;font-size:15px;font-weight:600;line-height:1.35}
-.dialog p{margin:0;font-size:13px;color:var(--ka-mut);line-height:1.5}
-.dialog-box{
-  font-family:var(--ka-mono);font-size:11.5px;padding:9px 11px;border-radius:8px;
-  background:var(--ka-sec);color:var(--ka-fg);overflow-wrap:anywhere;user-select:all;
+if (q) {
+const hay = [a.name, a.resolved_root, a.path, a.summary, a.usage, a.harness, a.install_method, (a.tags || []).join(' ')].join(' ').toLowerCase();
+if (!hay.includes(q)) return false;
 }
-.dialog-hint{font-size:12px;color:var(--ka-wrn);line-height:1.45}
-.dialog-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
-
-.toasts{position:fixed;right:16px;bottom:16px;z-index:60;display:flex;flex-direction:column;gap:6px;pointer-events:none}
-.toast{
-  background:var(--ka-card);color:var(--ka-fg);border:1px solid var(--ka-bd-s);
-  border-radius:9px;padding:9px 13px;font-size:12.5px;max-width:340px;
-  box-shadow:0 8px 24px rgba(0,0,0,.18);
+return true;
+});
+list.sort((a, b) => {
+if (S.sort === 'size') {
+if ((b.disk_bytes || 0) !== (a.disk_bytes || 0)) return (b.disk_bytes || 0) - (a.disk_bytes || 0);
+} else if (S.sort === 'recent') {
+const ai = (a.source === 'manual' ? 1 : 0) + (a.running ? 2 : 0);
+const bi = (b.source === 'manual' ? 1 : 0) + (b.running ? 2 : 0);
+if (bi !== ai) return bi - ai;
+if ((b.effective_time || '') !== (a.effective_time || '')) return (b.effective_time || '').localeCompare(a.effective_time || '');
 }
-.toast.err{border-color:color-mix(in srgb,var(--ka-err) 45%,var(--ka-bd));color:var(--ka-err)}
-
-@media (max-width:600px){
-  .header-wrap{padding:10px 12px 10px}
-  .content{padding:12px 12px 24px}
-  .item{flex-direction:column;gap:10px;padding:12px 14px}
-  .item-actions{width:100%;justify-content:flex-end}
+return String(a.name || '').localeCompare(String(b.name || ''));
+});
+return list;
 }
-</style>
-</head>
-<body>
-<div class="page">
-  <header class="header-wrap" id="hdr">
-    <div class="header">
-      <div class="head-top">
-        <div class="title-group">
-          <h1 class="title">KitAtlas</h1>
-          <span class="ver" id="ver"></span>
-        </div>
-        <div class="head-right">
-          <div class="tabs" id="tabs" role="tablist"></div>
-          <button type="button" class="icon-btn" id="rescan-btn" title="Refresh">↻</button>
-          <button type="button" class="icon-btn" id="lang-btn">EN</button>
-          <button type="button" class="icon-btn" id="theme-btn" title="Theme">◐</button>
-        </div>
-      </div>
-      <div class="search-row">
-        <div class="search">
-          <span class="search-ico" aria-hidden="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          </span>
-          <input id="q" type="search" autocomplete="off" spellcheck="false"/>
-          <button type="button" class="search-clr" id="q-clr" hidden aria-label="Clear">×</button>
-        </div>
-        <button type="button" class="dup-pill" id="dup-pill" hidden aria-pressed="false"></button>
-      </div>
-    </div>
-  </header>
-
-  <main class="content" id="content">
-    <div class="body-inner" id="body"></div>
-  </main>
+function renderListTab() {
+const list = filteredAssets();
+let chipsHtml = '';
+if (S.tab === 'software') {
+chipsHtml = [
+['all', '全部'],
+['ai', 'AI 安装'],
+['running', '运行中'],
+].map(([k, lbl]) => `<button class="chip ${S.filter === k ? 'active' : ''}" data-filter="${k}">${lbl}</button>`).join('');
+} else if (S.tab === 'extensions') {
+chipsHtml = [
+['all', '全部'],
+['skill', 'Skills'],
+['plugin', '插件'],
+['rule', '规则'],
+['dups', '重复项'],
+].map(([k, lbl]) => `<button class="chip ${S.filter === k ? 'active' : ''}" data-filter="${k}">${lbl}</button>`).join('');
+}
+const locPill = S.locationFilter
+? `<button class="chip chip-filter" data-act="clear-loc">位置: ${esc(S.locationFilter)} ×</button>`
+: '';
+const rowsHtml = list.length ? list.map((a) => renderAssetRow(a)).join('') : '<div class="empty">没有匹配的条目。</div>';
+return `
+<div class="toolbar"><div class="search-wrap"><input class="search-in" id="list-search" value="${esc(S.query)}" placeholder="搜索名称、安装目录、命令或标签..."></div><div class="chips">${chipsHtml}${locPill}</div><select class="sel" id="list-sort"><option value="recent" ${S.sort === 'recent' ? 'selected' : ''}>最近安装优先</option><option value="size" ${S.sort === 'size' ? 'selected' : ''}>按硬盘占用</option><option value="name" ${S.sort === 'name' ? 'selected' : ''}>按名称 A-Z</option></select></div><div class="list-card">${rowsHtml}</div>
+`;
+}
+function renderAssetRow(a) {
+const open = S.expandedId === a.id;
+const isSoft = isSoftwareKind(a.kind);
+const dotCls = a.running ? 'dot-ok' : (a.health === 'missing_path' ? 'dot-err' : 'dot-off');
+const acts = [];
+if (a.web_url && a.web_alive) {
+acts.push(`<button class="btn btn-sm btn-primary" data-open-url="${esc(a.web_url)}">打开界面</button>`);
+}
+if (a.running) {
+acts.push(`<button class="btn btn-sm" data-act="stop" data-id="${esc(a.id)}">停止</button>`);
+} else if (a.can_launch) {
+acts.push(`<button class="btn btn-sm" data-act="launch" data-id="${esc(a.id)}">启动</button>`);
+}
+if (isSoft && a.path && !/^https?:/i.test(a.path)) {
+acts.push(`<button class="btn btn-sm" data-act="terminal" data-id="${esc(a.id)}">终端</button>`);
+}
+if (a.path && !/^https?:/i.test(a.path)) {
+acts.push(`<button class="btn btn-sm" data-act="open-dir" data-id="${esc(a.id)}">打开目录</button>`);
+}
+if (a.can_uninstall) {
+acts.push(`<button class="btn btn-sm btn-danger" data-act="uninstall" data-id="${esc(a.id)}">卸载</button>`);
+}
+const badges = [];
+badges.push(`<span class="tag">${esc(kindLabel(a.kind))}</span>`);
+if (a.installed_by) badges.push(`<span class="tag">${esc(a.installed_by)}</span>`);
+else if (a.harness && a.harness !== 'local') badges.push(`<span class="tag">${esc(a.harness)}</span>`);
+if (a.disk_bytes > 0) badges.push(`<span class="tag">${esc(fmtBytes(a.disk_bytes))}</span>`);
+if (a.running) badges.push(`<span class="tag tag-ok">运行中${a.memory_bytes > 0 ? ' · ' + esc(fmtBytes(a.memory_bytes)) : ''}</span>`);
+if (a.health === 'missing_path') badges.push(`<span class="tag tag-err">路径不存在</span>`);
+const receiptHtml = open ? renderReceipt(a) : '';
+return `
+<div class="row" data-row-id="${esc(a.id)}"><div class="row-head" data-toggle="${esc(a.id)}"><div class="row-info"><div class="row-line1"><span class="dot ${dotCls}"></span><span class="row-name">${esc(a.name)}</span>
+${badges.join('')}
+</div><div class="row-line2"><span class="row-path" title="${esc(a.resolved_root || a.path)}">${esc(a.resolved_root || a.path)}</span>
+${a.effective_time ? `<span class="panel-sub">· ${esc(fmtTime(a.effective_time))}</span>` : ''}
 </div>
-
-<div class="backdrop" id="dlg-bd" hidden>
-  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
-    <h2 id="dlg-title"></h2>
-    <p id="dlg-desc"></p>
-    <div class="dialog-box" id="dlg-target" hidden></div>
-    <div class="dialog-hint" id="dlg-env" hidden></div>
-    <div class="dialog-foot">
-      <button type="button" class="btn" id="dlg-cancel"></button>
-      <button type="button" class="btn danger-solid" id="dlg-ok"></button>
-    </div>
-  </div>
+${a.summary ? `<div class="row-sum">${esc(a.summary)}</div>` : ''}
+</div><div class="row-acts">${acts.join('')}</div></div>
+${receiptHtml}
 </div>
-
-<div class="toasts" id="toasts" aria-live="polite"></div>
-
-<script>
-(() => {
-  'use strict';
-
-  const TXT = {
-    zh: {
-      tabTools:'软件与工具', tabMCP:'MCP', tabExt:'Skills & 插件',
-      searchPh:'搜索名称、安装目录或启动命令...',
-      rescanTip:'重新扫描', dupOnly:n=>`重复项 (${n})`,
-      openDir:'打开目录', copy:'复制', uninstall:'卸载', askAI:'让 AI 卸载',
-      systemTag:'系统自带', builtinTag:'内置', dupTag:'重复副本', missTag:'路径不存在',
-      cmdLbl:'启动：', installedBy:w=>`由 ${w} 安装`, manualTag:'已记录',
-      empty:'当前分类下没有匹配项', clearQ:'清空搜索',
-      foot:(n,dir)=>`共 ${n} 项 · 数据目录 ${dir}`,
-      dlgTitle:n=>`卸载 ${n}？`, dlgCancel:'取消', dlgConfirm:'确认卸载', dlgRunning:'正在卸载...',
-      dlgEnv:k=>`提示：如不再需要，卸载后可按需清理环境变量 ${k}`,
-      tCopied:'已复制', tOpened:'已打开所在目录', tRescan:n=>`已刷新（共 ${n} 项）`,
-      tSentAI:'已将卸载指令发送给当前 AI 对话',
-      errConn:'本地服务已断开，请在终端重新运行 kitatlas ui 后刷新页面。',
-      errAuth:'鉴权失效：请使用 kitatlas ui 输出的链接重新打开。'
-    },
-    en: {
-      tabTools:'Apps & Tools', tabMCP:'MCP', tabExt:'Skills & Plugins',
-      searchPh:'Search by name, folder, or command...',
-      rescanTip:'Rescan', dupOnly:n=>`Duplicates (${n})`,
-      openDir:'Open Folder', copy:'Copy', uninstall:'Uninstall', askAI:'Ask AI to Uninstall',
-      systemTag:'System', builtinTag:'Built-in', dupTag:'Duplicate', missTag:'Missing path',
-      cmdLbl:'Run: ', installedBy:w=>`Installed by ${w}`, manualTag:'Tracked',
-      empty:'No matching items found.', clearQ:'Clear search',
-      foot:(n,dir)=>`${n} item(s) · Store ${dir}`,
-      dlgTitle:n=>`Uninstall ${n}?`, dlgCancel:'Cancel', dlgConfirm:'Uninstall', dlgRunning:'Uninstalling...',
-      dlgEnv:k=>`Note: You may also want to remove env var(s): ${k}`,
-      tCopied:'Copied', tOpened:'Opened folder', tRescan:n=>`Refreshed (${n} items)`,
-      tSentAI:'Sent uninstall request to current AI chat',
-      errConn:'Local server disconnected. Run `kitatlas ui` again and reload.',
-      errAuth:'Unauthorized: open the tokenized URL printed by `kitatlas ui`.'
-    }
-  };
-
-  // Token & Antigravity Sidecar bridge
-  const inSidecar = Boolean(window.sidecar && window.parent !== window);
-  let tok = '';
-  (() => {
-    const cfg = window.__ANTIGRAVITY_SIDECAR_CONFIG__;
-    if (cfg && typeof cfg.token === 'string' && cfg.token) { tok = cfg.token; return; }
-    const raw = (typeof window.__ANTIGRAVITY_SIDECAR_SEARCH__ === 'string' && window.__ANTIGRAVITY_SIDECAR_SEARCH__) || location.search || '';
-    const qs = new URLSearchParams(raw.startsWith('?') ? raw : '?' + raw);
-    const u = qs.get('token') || '';
-    if (u) {
-      tok = u;
-      try { sessionStorage.setItem('ka_tok', u); } catch {}
-      if (!inSidecar && history.replaceState) {
-        qs.delete('token');
-        try { history.replaceState(null, '', location.pathname + (qs.toString() ? '?' + qs : '') + location.hash); } catch {}
-      }
-      return;
-    }
-    try { tok = sessionStorage.getItem('ka_tok') || ''; } catch {}
-  })();
-
-  let wsUri = '';
-  if (window.sidecar && typeof window.sidecar.onWorkspaceChange === 'function') {
-    window.sidecar.onWorkspaceChange(u => { if (Array.isArray(u) && u[0]) wsUri = u[0]; });
-  }
-
-  const getLS = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
-  const sL = getLS('ka_lang'), sT = getLS('ka_theme');
-  const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const S = {
-    lang: sL === 'zh' || sL === 'en' ? sL : ((navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en'),
-    theme: sT === 'light' || sT === 'dark' ? sT : (prefersDark ? 'dark' : 'light'),
-    sidecar: inSidecar,
-    tab: 'tools', // tools | mcp | ext
-    q: '',
-    onlyDup: false,
-    busy: false,
-    disconnected: false,
-    data: null,
-    pendingPlan: null,
-    uninstalling: false
-  };
-  const t = k => TXT[S.lang][k];
-  const $ = id => document.getElementById(id);
-
-  function syncRoot() {
-    document.documentElement.lang = S.lang === 'zh' ? 'zh-CN' : 'en';
-    document.documentElement.dataset.theme = S.theme;
-    document.body.classList.toggle('is-sidecar', S.sidecar);
-  }
-  syncRoot();
-
-  function el(tag, attrs, ...kids) {
-    const n = document.createElement(tag);
-    if (attrs) for (const [k, v] of Object.entries(attrs)) {
-      if (v == null || v === false) continue;
-      if (k === 'class') n.className = v;
-      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
-      else if (v === true) n.setAttribute(k, '');
-      else n.setAttribute(k, String(v));
-    }
-    for (const c of kids.flat()) if (c != null && c !== false) n.appendChild(typeof c === 'object' ? c : document.createTextNode(String(c)));
-    return n;
-  }
-
-  function toast(msg, isErr = false) {
-    const n = el('div', { class: 'toast' + (isErr ? ' err' : '') }, msg);
-    $('toasts').appendChild(n);
-    setTimeout(() => n.remove(), 3400);
-  }
-
-  async function api(path, opts = {}) {
-    const headers = Object.assign({}, opts.headers || {});
-    if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
-    if (tok) headers['X-Sidecar-Token'] = tok;
-    const fn = (inSidecar && window.sidecar && typeof window.sidecar.fetch === 'function') ? window.sidecar.fetch : fetch.bind(window);
-    let res;
-    try {
-      res = await fn(path, Object.assign({}, opts, { headers }));
-    } catch {
-      S.disconnected = true;
-      renderBody();
-      throw new Error(t('errConn'));
-    }
-    S.disconnected = false;
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const e = new Error(res.status === 401 ? t('errAuth') : (data.error || `HTTP ${res.status}`));
-      e.status = res.status;
-      throw e;
-    }
-    return data;
-  }
-
-  async function copyText(txt) {
-    if (!txt) return;
-    try { await navigator.clipboard.writeText(txt); toast(t('tCopied')); }
-    catch {
-      try {
-        const ta = el('textarea');
-        ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
-        document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
-        toast(t('tCopied'));
-      } catch {}
-    }
-  }
-
-  function isToolKind(k) { return k === 'app' || k === 'runtime' || k === 'script' || k === 'service'; }
-  function isExtKind(k) { return k === 'skill' || k === 'plugin' || k === 'rule'; }
-  function isLocalPath(p) { return !!p && !/^(https?:\/\/|\\\\|\/\/)/i.test(p.trim()); }
-
-  function dupPathSet() {
-    const set = new Set();
-    if (!S.data || !S.data.audit) return set;
-    for (const g of (S.data.audit.duplicate_skills || [])) for (const p of (g.paths || [])) set.add(p.toLowerCase());
-    for (const g of (S.data.audit.duplicate_mcps || [])) for (const p of (g.paths || [])) set.add(p.toLowerCase());
-    return set;
-  }
-
-  function tabAssets(tabName) {
-    if (!S.data) return [];
-    const list = S.data.assets.filter(a => {
-      if (tabName === 'tools') return isToolKind(a.kind);
-      if (tabName === 'mcp') return a.kind === 'mcp';
-      return isExtKind(a.kind);
-    });
-    list.sort((a, b) => {
-      // Put user/AI-tracked & uninstallable tools first so real installations are never buried.
-      const rank = x => (x.source === 'manual' ? 0 : (x.can_uninstall ? 1 : 2));
-      const d = rank(a) - rank(b);
-      if (d !== 0) return d;
-      if (a.source === 'manual' && b.source === 'manual') {
-        const dt = (b.updated_at || '').localeCompare(a.updated_at || '');
-        if (dt !== 0) return dt;
-      }
-      return a.name.localeCompare(b.name);
-    });
-    return list;
-  }
-
-  function visibleAssets() {
-    const base = tabAssets(S.tab);
-    const dups = dupPathSet();
-    const terms = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return base.filter(a => {
-      if (S.onlyDup && !dups.has((a.path || '').toLowerCase())) return false;
-      if (terms.length) {
-        const hay = [a.name, a.path, a.summary, a.usage, a.harness, a.kind, a.installed_by, (a.tags || []).join(' ')].join(' ').toLowerCase();
-        for (const w of terms) if (!hay.includes(w)) return false;
-      }
-      return true;
-    });
-  }
-
-  function formatMeta(a) {
-    const parts = [];
-    if (a.harness && a.harness !== 'local') parts.push(a.harness);
-    if (a.kind === 'plugin') parts.push(S.lang === 'zh' ? '插件' : 'Plugin');
-    else if (a.kind === 'skill') parts.push('Skill');
-    else if (a.kind === 'rule') parts.push(S.lang === 'zh' ? '规则' : 'Rule');
-    if (a.installed_by && a.installed_by !== 'manual') parts.push(t('installedBy')(a.installed_by));
-    else if (a.source === 'manual') parts.push(t('manualTag'));
-    if (a.install_method) parts.push(a.install_method);
-    return parts.join(' · ');
-  }
-
-  function renderHeader() {
-    $('q').placeholder = t('searchPh');
-    $('rescan-btn').title = t('rescanTip');
-    $('rescan-btn').disabled = S.busy;
-    $('lang-btn').textContent = S.lang === 'zh' ? 'EN' : '中';
-    if (S.data) $('ver').textContent = 'v' + S.data.version;
-
-    const defs = [
-      ['tools', t('tabTools'), S.data ? tabAssets('tools').length : 0],
-      ['mcp', t('tabMCP'), S.data ? tabAssets('mcp').length : 0],
-      ['ext', t('tabExt'), S.data ? tabAssets('ext').length : 0]
-    ];
-    $('tabs').replaceChildren(...defs.map(([id, label, cnt]) => el('button', {
-      type: 'button',
-      class: 'tab',
-      role: 'tab',
-      'aria-current': S.tab === id ? 'page' : null,
-      onclick: () => { S.tab = id; if (id === 'tools') S.onlyDup = false; $('content').scrollTop = 0; render(); }
-    }, label, el('span', { class: 'tab-cnt' }, cnt))));
-
-    const dups = dupPathSet();
-    const tabDupCount = S.data ? tabAssets(S.tab).filter(a => dups.has((a.path || '').toLowerCase())).length : 0;
-    const pill = $('dup-pill');
-    pill.hidden = tabDupCount === 0;
-    if (tabDupCount > 0) {
-      pill.textContent = t('dupOnly')(tabDupCount);
-      pill.setAttribute('aria-pressed', String(S.onlyDup));
-    }
-  }
-
-  function renderBody() {
-    const body = $('body');
-    const nodes = [];
-
-    if (S.disconnected) {
-      nodes.push(el('div', { class: 'banner' }, el('span', null, t('errConn'))));
-    }
-    if (!S.data) {
-      if (!S.disconnected) nodes.push(el('div', { class: 'empty' }, 'Loading...'));
-      body.replaceChildren(...nodes);
-      return;
-    }
-
-    const list = visibleAssets();
-    const dups = dupPathSet();
-    const canAskAI = Boolean(inSidecar && window.sidecar && window.sidecar.agent && typeof window.sidecar.agent.sendMessage === 'function');
-
-    if (list.length === 0) {
-      nodes.push(el('div', { class: 'list-card empty' },
-        el('div', null, t('empty')),
-        (S.q || S.onlyDup) && el('button', { type: 'button', class: 'btn', onclick: () => { S.q = ''; S.onlyDup = false; $('q').value = ''; $('q-clr').hidden = true; render(); } }, t('clearQ'))
-      ));
-    } else {
-      nodes.push(el('div', { class: 'list-card' }, ...list.map(a => {
-        const isDup = dups.has((a.path || '').toLowerCase());
-        const showCmd = a.usage && !a.usage.startsWith('Read SKILL.md') && !a.usage.startsWith('Plugin folder:');
-        const canOpen = isLocalPath(a.path) && a.health !== 'missing_path';
-        const meta = formatMeta(a);
-
-        let rightUninstall = null;
-        if (a.can_uninstall) {
-          rightUninstall = el('button', {
-            type: 'button', class: 'btn danger-ghost',
-            onclick: () => void openUninstallDialog(a)
-          }, t('uninstall'));
-        } else if (canAskAI && a.kind !== 'rule') {
-          rightUninstall = el('button', {
-            type: 'button', class: 'btn danger-ghost',
-            onclick: () => void askAIToUninstall(a)
-          }, t('askAI'));
-        } else {
-          const noteText = (a.block_reason || '').includes('内置') ? t('builtinTag') : t('systemTag');
-          rightUninstall = el('span', { class: 'sys-note', title: S.lang === 'zh' ? a.block_reason : a.block_reason_en }, noteText);
-        }
-
-        return el('div', { class: 'item' },
-          el('div', { class: 'item-main' },
-            el('div', { class: 'item-head' },
-              el('span', { class: 'item-name' }, a.name),
-              meta && el('span', { class: 'item-meta' }, meta),
-              isDup && el('span', { class: 'item-dup' }, t('dupTag')),
-              a.health === 'missing_path' && el('span', { class: 'item-miss' }, t('missTag'))
-            ),
-            a.summary && el('div', { class: 'item-desc' }, a.summary),
-            el('div', { class: 'item-path' }, a.path),
-            showCmd && el('div', { class: 'item-cmd' },
-              el('span', null, t('cmdLbl')),
-              el('code', null, a.usage),
-              el('button', { type: 'button', class: 'btn subtle', onclick: () => void copyText(a.usage) }, t('copy'))
-            )
-          ),
-          el('div', { class: 'item-actions' },
-            canOpen && el('button', { type: 'button', class: 'btn', onclick: () => void openDir(a.id) }, t('openDir')),
-            rightUninstall
-          )
-        );
-      })));
-    }
-
-    nodes.push(el('div', { class: 'footer' },
-      el('span', { class: 'footer-path' }, t('foot')(list.length, S.data.store_home))
-    ));
-    body.replaceChildren(...nodes);
-  }
-
-  function render() { syncRoot(); renderHeader(); renderBody(); }
-
-  // --- Actions ---
-  async function loadState() {
-    try {
-      const st = await api('/api/state');
-      S.data = st;
-      if (st.sidecar_mode) S.sidecar = true;
-      render();
-    } catch (err) {
-      toast(err.message, true);
-    }
-  }
-
-  async function triggerRescan() {
-    if (S.busy) return;
-    S.busy = true;
-    renderHeader();
-    try {
-      let ws = wsUri;
-      if (!ws && window.sidecar && typeof window.sidecar.getWorkspaceUris === 'function') {
-        try { const u = await Promise.race([window.sidecar.getWorkspaceUris(), new Promise(r => setTimeout(() => r([]), 250))]); if (u && u[0]) ws = u[0]; } catch {}
-      }
-      const r = await api('/api/scan', { method: 'POST', body: JSON.stringify({ workspace: ws || '' }) });
-      S.data = r.state;
-      toast(t('tRescan')(r.state.assets.length));
-    } catch (err) {
-      toast(err.message, true);
-    } finally {
-      S.busy = false;
-      render();
-    }
-  }
-
-  async function openDir(id) {
-    try {
-      await api('/api/open-dir', { method: 'POST', body: JSON.stringify({ id }) });
-      toast(t('tOpened'));
-    } catch (err) {
-      toast(err.message, true);
-    }
-  }
-
-  async function askAIToUninstall(a) {
-    try {
-      const prompt = S.lang === 'zh'
-        ? `请帮我安全卸载「${a.name}」（路径：${a.path}），卸载完成后清理 KitAtlas 记录。`
-        : `Please safely uninstall "${a.name}" (path: ${a.path}) and clean up its KitAtlas record when done.`;
-      await window.sidecar.agent.sendMessage(prompt);
-      toast(t('tSentAI'));
-    } catch (err) {
-      toast(err.message, true);
-    }
-  }
-
-  async function openUninstallDialog(a) {
-    try {
-      const plan = await api('/api/uninstall/plan?id=' + encodeURIComponent(a.id));
-      if (!plan.can_uninstall) {
-        toast((S.lang === 'zh' ? plan.block_reason : plan.block_reason_en) || 'Cannot uninstall', true);
-        return;
-      }
-      S.pendingPlan = plan;
-      S.uninstalling = false;
-      $('dlg-title').textContent = t('dlgTitle')(plan.asset_name);
-      $('dlg-desc').textContent = S.lang === 'zh' ? plan.summary : plan.summary_en;
-      const targetText = (plan.command && plan.command.length) ? plan.command.join(' ') : (plan.target_path || '');
-      $('dlg-target').hidden = !targetText;
-      $('dlg-target').textContent = targetText;
-      const envList = (plan.env_hint || []).join(', ');
-      $('dlg-env').hidden = !envList;
-      if (envList) $('dlg-env').textContent = t('dlgEnv')(envList);
-      $('dlg-cancel').textContent = t('dlgCancel');
-      $('dlg-ok').textContent = t('dlgConfirm');
-      $('dlg-ok').disabled = false;
-      $('dlg-cancel').disabled = false;
-      $('dlg-bd').hidden = false;
-      $('dlg-ok').focus();
-    } catch (err) {
-      toast(err.message, true);
-    }
-  }
-
-  function closeDialog() {
-    if (S.uninstalling) return;
-    S.pendingPlan = null;
-    $('dlg-bd').hidden = true;
-  }
-
-  async function confirmUninstall() {
-    if (!S.pendingPlan || S.uninstalling) return;
-    S.uninstalling = true;
-    $('dlg-ok').disabled = true;
-    $('dlg-cancel').disabled = true;
-    $('dlg-ok').textContent = t('dlgRunning');
-    try {
-      const r = await api('/api/uninstall', {
-        method: 'POST',
-        body: JSON.stringify({ id: S.pendingPlan.asset_id, workspace: wsUri || '' })
-      });
-      S.data = r.state;
-      S.uninstalling = false;
-      S.pendingPlan = null;
-      $('dlg-bd').hidden = true;
-      const msg = r.result ? (S.lang === 'zh' ? r.result.message : r.result.message_en) : 'Done';
-      toast(msg);
-      render();
-    } catch (err) {
-      S.uninstalling = false;
-      $('dlg-ok').disabled = false;
-      $('dlg-cancel').disabled = false;
-      $('dlg-ok').textContent = t('dlgConfirm');
-      toast(err.message, true);
-    }
-  }
-
-  // --- Events ---
-  $('content').addEventListener('scroll', () => {
-    $('hdr').toggleAttribute('data-scrolled', $('content').scrollTop > 4);
-  }, { passive: true });
-
-  $('q').addEventListener('input', () => {
-    S.q = $('q').value;
-    $('q-clr').hidden = !S.q;
-    renderBody();
-  });
-  $('q-clr').addEventListener('click', () => {
-    S.q = ''; $('q').value = ''; $('q-clr').hidden = true; $('q').focus(); renderBody();
-  });
-  $('dup-pill').addEventListener('click', () => { S.onlyDup = !S.onlyDup; render(); });
-  $('rescan-btn').addEventListener('click', () => void triggerRescan());
-  $('lang-btn').addEventListener('click', () => {
-    S.lang = S.lang === 'zh' ? 'en' : 'zh';
-    try { localStorage.setItem('ka_lang', S.lang); } catch {}
-    render();
-  });
-  $('theme-btn').addEventListener('click', () => {
-    S.theme = S.theme === 'dark' ? 'light' : 'dark';
-    try { localStorage.setItem('ka_theme', S.theme); } catch {}
-    syncRoot();
-  });
-  $('dlg-cancel').addEventListener('click', closeDialog);
-  $('dlg-ok').addEventListener('click', () => void confirmUninstall());
-  $('dlg-bd').addEventListener('click', e => { if (e.target === $('dlg-bd')) closeDialog(); });
-
-  window.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('q').focus(); $('q').select(); }
-    if (e.key === 'Escape' && !$('dlg-bd').hidden) closeDialog();
-  });
-
-  renderHeader();
-  void loadState();
+`;
+}
+function renderReceipt(a) {
+const rootDiff = a.resolved_root && a.path && a.resolved_root !== a.path;
+const metaParts = [];
+if (a.install_method) metaParts.push('方式：' + a.install_method);
+if (a.installed_by) metaParts.push('安装来源：' + a.installed_by);
+if (a.effective_time) metaParts.push('记录时间：' + a.effective_time.replace('T', ' ').replace('Z', ''));
+if (a.web_url) metaParts.push('本地地址：' + a.web_url + (a.web_alive ? '（运行中）' : '（未启动）'));
+if (a.block_reason && !a.can_uninstall) metaParts.push('卸载说明：' + a.block_reason);
+return `
+<div class="receipt"><div class="receipt-grid"><div class="r-block"><div class="r-hd"><span class="r-lbl">安装根目录</span><button class="btn btn-sm" data-copy="${esc(a.resolved_root || a.path)}">复制路径</button></div><div class="r-code">${esc(a.resolved_root || a.path)}</div>
+${rootDiff ? `<div class="chk-detail" style="margin-top:5px">入口文件：${esc(a.path)}</div>` : ''}
+</div><div class="r-block"><div class="r-hd"><span class="r-lbl">怎么启动与使用</span>
+${a.usage ? `<button class="btn btn-sm" data-copy="${esc(a.usage)}">复制命令</button>` : ''}
+</div><div class="r-code">${esc(a.usage || '暂未记录启动命令')}</div></div>
+${a.install_cmd ? `
+<div class="r-block full"><div class="r-hd"><span class="r-lbl">原始安装命令（已自动脱敏）</span><button class="btn btn-sm" data-copy="${esc(a.install_cmd)}">复制</button></div><div class="r-code">${esc(a.install_cmd)}</div></div>` : ''}
+${(a.env_keys && a.env_keys.length) || a.notes || a.uninstall ? `
+<div class="r-block full"><div class="r-hd"><span class="r-lbl">环境、备注与清理线索</span></div>
+${a.env_keys && a.env_keys.length ? `<div class="r-meta-row" style="margin-bottom:6px">${a.env_keys.map((k) => `<span class="tag">${esc(k)}</span>`).join('')}</div>` : ''}
+${a.notes ? `<div class="r-text">${esc(a.notes)}</div>` : ''}
+${a.uninstall ? `<div class="chk-detail" style="margin-top:5px">清理线索：${esc(a.uninstall)}</div>` : ''}
+</div>` : ''}
+</div>
+${metaParts.length ? `<div class="r-meta-row">${metaParts.map((m) => `<span>${esc(m)}</span>`).join('<span>·</span>')}</div>` : ''}
+</div>
+`;
+}
+function bindViewEvents() {
+const srch = $('list-search');
+if (srch) {
+srch.oninput = (e) => {
+S.query = e.target.value;
+const pos = srch.selectionStart;
+render();
+const next = $('list-search');
+if (next){next.focus(); next.setSelectionRange(pos, pos); }
+};
+}
+const sel = $('list-sort');
+if (sel) sel.onchange = (e) =>{S.sort = e.target.value; render(); };
+qa('[data-go-tab]').forEach((el) => {
+el.onclick = () =>{S.tab = el.dataset.goTab; S.filter = 'all'; S.locationFilter = ''; render(); $('scroller').scrollTop = 0; };
+});
+qa('[data-filter]').forEach((el) => {
+el.onclick = () =>{S.filter = el.dataset.filter; render(); };
+});
+qa('[data-loc]').forEach((el) => {
+el.onclick = () => {
+const b = el.dataset.loc;
+S.locationFilter = b;
+S.filter = 'all';
+S.query = '';
+const match = (S.state.assets || []).find((a) => a.location_bucket === b);
+if (match && isExtKind(match.kind)) S.tab = 'extensions';
+else if (match && match.kind === 'mcp') S.tab = 'mcp';
+else S.tab = 'software';
+render();
+$('scroller').scrollTop = 0;
+};
+});
+qa('[data-jump]').forEach((el) => {
+el.onclick = (e) => {
+if (e.target.closest('button')) return;
+jumpToAsset(el.dataset.jump);
+};
+});
+qa('[data-toggle]').forEach((el) => {
+el.onclick = (e) => {
+if (e.target.closest('button')) return;
+const id = el.dataset.toggle;
+S.expandedId = (S.expandedId === id) ? '' : id;
+render();
+};
+});
+qa('[data-copy]').forEach((el) => {
+el.onclick = (e) =>{e.stopPropagation(); copyText(el.dataset.copy, '已复制到剪贴板'); };
+});
+qa('[data-open-url]').forEach((el) => {
+el.onclick = (e) =>{e.stopPropagation(); window.open(el.dataset.openUrl, '_blank', 'noopener'); };
+});
+qa('[data-act]').forEach((el) => {
+el.onclick = async (e) => {
+e.stopPropagation();
+const act = el.dataset.act;
+const id = el.dataset.id;
+if (act === 'clear-loc'){S.locationFilter = ''; render(); return; }
+if (act === 'open-plug'){openPlugModal(); return; }
+if (act === 'view-dups'){S.tab = 'extensions'; S.filter = 'dups'; S.locationFilter = ''; render(); return; }
+if (act === 'cleanup-stale'){await runCleanupStale(); return; }
+if (act === 'open-dir'){await postSimple('/api/open-dir',{id }, '已打开所在目录'); return; }
+if (act === 'terminal'){await postSimple('/api/action/terminal',{id }, '已在目录中打开终端'); return; }
+if (act === 'launch'){await postSimple('/api/action/launch',{id }, null, true); return; }
+if (act === 'stop'){await postStop(id); return; }
+if (act === 'uninstall'){await openUninstallModal(id); return; }
+};
+});
+}
+function jumpToAsset(id) {
+const a = (S.state && S.state.assets || []).find((x) => x.id === id);
+if (!a) return;
+S.tab = isSoftwareKind(a.kind) ? 'software' : (a.kind === 'mcp' ? 'mcp' : 'extensions');
+S.filter = 'all';
+S.locationFilter = '';
+S.query = '';
+S.expandedId = a.id;
+render();
+requestAnimationFrame(() => {
+const row = document.querySelector(`[data-row-id="${CSS.escape(a.id)}"]`);
+if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+});
+}
+async function postSimple(path, body, fallbackMsg, refreshAfter) {
+try {
+const res = await api(path,{method: 'POST', body: JSON.stringify(body) });
+toast(res.message || fallbackMsg || '操作成功');
+if (refreshAfter) setTimeout(loadState, 900);
+} catch (err) {
+toast(err.message);
+}
+}
+async function postStop(id) {
+try {
+const res = await api('/api/action/stop',{method: 'POST', body: JSON.stringify({ id }) });
+if (res.state) S.state = res.state;
+toast(res.message || '已停止');
+render();
+} catch (err) {
+toast(err.message);
+}
+}
+async function runCleanupStale() {
+try {
+const res = await api('/api/cleanup/stale',{method: 'POST', body: JSON.stringify({}) });
+if (res.state) S.state = res.state;
+toast(res.message || '已清理失效记录');
+render();
+} catch (err) {
+toast(err.message);
+}
+}
+async function openUninstallModal(id) {
+S.unAssetId = id;
+S.unPlan = null;
+S.unSelected = new Set();
+const a = (S.state && S.state.assets || []).find((x) => x.id === id);
+$('un-title').textContent = '彻底卸载 ' + (a ? a.name : '');
+$('un-sub').textContent = '正在扫描进程、目录、快捷方式、自启与环境变量...';
+$('un-body').innerHTML = '<div class="empty">正在扫描本机关联项...</div>';
+$('un-reclaim').textContent = '';
+$('un-confirm').disabled = true;
+$('un-confirm').textContent = '彻底卸载';
+$('un-backdrop').classList.add('open');
+try {
+const plan = await api('/api/uninstall/plan?id=' + encodeURIComponent(id));
+S.unPlan = plan;
+if (!plan.can_uninstall) {
+$('un-sub').textContent = '当前条目受安全保护，无法自动卸载';
+$('un-body').innerHTML = `<div class="note-box">${esc(plan.block_reason || plan.block_reason_en || '无法自动卸载')}</div>`;
+return;
+}
+const items = plan.items || [];
+items.forEach((it) =>{if (it.checked) S.unSelected.add(it.id); });
+$('un-sub').textContent = '已自动检测到以下本机关联项（取消勾选可跳过对应步骤，文件一律进回收站可还原）：';
+renderUninstallChecklist();
+} catch (err) {
+$('un-sub').textContent = '扫描失败';
+$('un-body').innerHTML = `<div class="note-box">${esc(err.message)}</div>`;
+}
+}
+function renderUninstallChecklist() {
+const items = (S.unPlan && S.unPlan.items) || [];
+const hasEnv = items.some((it) => it.category === 'env');
+let html = items.map((it) => {
+const checked = S.unSelected.has(it.id);
+return `<label class="chk-item"><input type="checkbox" data-chk-id="${esc(it.id)}" ${checked ? 'checked' : ''}><div class="chk-body"><div class="chk-top"><span class="tag">${esc(catLabel(it.category))}</span><span class="chk-lbl">${esc(it.label)}</span>
+${it.bytes > 0 ? `<span class="tag">${esc(fmtBytes(it.bytes))}</span>` : ''}
+${it.category === 'appdata' ? `<span class="tag tag-warn">默认保留</span>` : ''}
+</div>
+${it.detail && !it.label.includes(it.detail) ? `<div class="chk-detail">${esc(it.detail)}</div>` : ''}
+</div></label>`;
+}).join('');
+if (hasEnv) {
+html += `<div class="note-box">修改用户 PATH / 环境变量前，将自动在 KitAtlas backups 目录保存 JSON 快照备份。</div>`;
+}
+$('un-body').innerHTML = html;
+$('un-body').querySelectorAll('input[data-chk-id]').forEach((cb) => {
+cb.onchange = () => {
+if (cb.checked) S.unSelected.add(cb.dataset.chkId);
+else S.unSelected.delete(cb.dataset.chkId);
+updateUninstallFooter();
+};
+});
+updateUninstallFooter();
+}
+function updateUninstallFooter() {
+const items = (S.unPlan && S.unPlan.items) || [];
+let bytes = 0;
+let cnt = 0;
+items.forEach((it) => {
+if (S.unSelected.has(it.id)) {
+cnt++;
+if (it.category === 'files' || it.category === 'appdata') bytes += (it.bytes || 0);
+}
+});
+$('un-reclaim').textContent = cnt > 0
+? ('已选 ' + cnt + ' 项' + (bytes > 0 ? (' · 预计释放 ' + fmtBytes(bytes)) : ''))
+: '请至少勾选 1 项';
+$('un-confirm').disabled = cnt === 0 || S.busy;
+}
+async function confirmUninstall() {
+if (S.busy || !S.unAssetId || S.unSelected.size === 0) return;
+S.busy = true;
+$('un-confirm').disabled = true;
+$('un-confirm').textContent = '正在卸载...';
+try {
+const res = await api('/api/uninstall', {
+method: 'POST',
+body: JSON.stringify({ id: S.unAssetId, selected_ids: Array.from(S.unSelected) }),
+});
+if (res.state) S.state = res.state;
+closeModals();
+toast((res.result && res.result.message) || '卸载完成');
+render();
+} catch (err) {
+toast(err.message);
+$('un-confirm').textContent = '彻底卸载';
+$('un-confirm').disabled = false;
+} finally {
+S.busy = false;
+}
+}
+function openPlugModal() {
+const list = (S.state && S.state.plug_status) || [];
+$('plug-body').innerHTML = list.map((h) => `
+<div class="harness-row"><div><div style="font-weight:600;font-size:13px;display:flex;align-items:center;gap:6px"><span class="dot ${h.plugged ? 'dot-ok' : (h.detected ? 'dot-warn' : 'dot-off')}"></span><span>${esc(h.label)}</span></div><div class="chk-detail">${h.plugged ? '已开启自动记录' : (h.detected ? '已检测到本机安装，尚未接入' : '未检测到此工具')}</div></div><div>
+${h.plugged
+? '<span class="tag tag-ok">已开启</span>'
+: `<button class="btn btn-sm ${h.detected ? 'btn-primary' : ''}" data-plug-harness="${esc(h.harness)}">开启自动记录</button>`}
+</div></div>
+`).join('');
+$('plug-body').querySelectorAll('[data-plug-harness]').forEach((btn) => {
+btn.onclick = async () => {
+btn.disabled = true;
+btn.textContent = '配置中...';
+try {
+const res = await api('/api/harness/plug',{method: 'POST', body: JSON.stringify({ harness: btn.dataset.plugHarness }) });
+if (res.state) S.state = res.state;
+toast(res.message || '已开启自动记录');
+openPlugModal();
+render();
+} catch (err) {
+toast(err.message);
+btn.disabled = false;
+btn.textContent = '开启自动记录';
+}
+};
+});
+$('plug-backdrop').classList.add('open');
+}
+function openQuickSearch() {
+$('qs-backdrop').classList.add('open');
+$('qs-input').value = '';
+renderQuickSearch('');
+setTimeout(() => $('qs-input').focus(), 20);
+}
+function renderQuickSearch(q) {
+const term = q.trim().toLowerCase();
+const all = (S.state && S.state.assets) || [];
+const hits = all.filter((a) => {
+if (!term) return isSoftwareKind(a.kind);
+const hay = [a.name, a.resolved_root, a.path, a.summary, a.usage, (a.tags || []).join(' ')].join(' ').toLowerCase();
+return hay.includes(term);
+}).slice(0, 12);
+$('qs-list').innerHTML = hits.length ? hits.map((a) => `
+<div class="qs-item" data-qs-id="${esc(a.id)}"><div style="min-width:0"><div style="font-weight:600;font-size:13px;display:flex;align-items:center;gap:6px"><span>${esc(a.name)}</span><span class="tag">${esc(kindLabel(a.kind))}</span></div><div class="chk-detail" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.resolved_root || a.path)}</div></div>
+${a.disk_bytes > 0 ? `<span class="panel-sub">${esc(fmtBytes(a.disk_bytes))}</span>` : ''}
+</div>
+`).join('') : '<div class="empty" style="padding:18px">无匹配结果</div>';
+$('qs-list').querySelectorAll('[data-qs-id]').forEach((el) => {
+el.onclick = () =>{closeModals(); jumpToAsset(el.dataset.qsId); };
+});
+}
+function closeModals() {
+$('un-backdrop').classList.remove('open');
+$('plug-backdrop').classList.remove('open');
+$('qs-backdrop').classList.remove('open');
+}
+async function loadState() {
+try {
+S.state = await api('/api/state');
+render();
+} catch (err) {
+toast(err.message);
+}
+}
+async function triggerScan() {
+const btn = $('btn-scan');
+btn.disabled = true;
+btn.textContent = '扫描中...';
+try {
+const res = await api('/api/scan',{method: 'POST', body: JSON.stringify({}) });
+if (res.state) S.state = res.state;
+render();
+toast('已刷新全部本机安装档案 (' + (res.duration_ms || 0) + 'ms)');
+} catch (err) {
+toast(err.message);
+} finally {
+btn.disabled = false;
+btn.textContent = '刷新';
+}
+}
+qa('#tabs .tab').forEach((btn) => {
+btn.onclick = () => {
+S.tab = btn.dataset.tab;
+S.filter = 'all';
+S.locationFilter = '';
+render();
+$('scroller').scrollTop = 0;
+};
+});
+$('btn-scan').onclick = triggerScan;
+$('btn-retry').onclick = loadState;
+$('btn-theme').onclick = () => applyTheme(S.theme === 'dark' ? 'light' : 'dark', true);
+$('btn-plug').onclick = openPlugModal;
+$('btn-qs').onclick = openQuickSearch;
+$('un-close').onclick = closeModals;
+$('un-cancel').onclick = closeModals;
+$('un-confirm').onclick = confirmUninstall;
+$('plug-close').onclick = closeModals;
+$('qs-close').onclick = closeModals;
+$('qs-input').oninput = (e) => renderQuickSearch(e.target.value);
+['un-backdrop', 'plug-backdrop', 'qs-backdrop'].forEach((id) => {
+$(id).onclick = (e) =>{if (e.target.id === id) closeModals(); };
+});
+document.addEventListener('keydown', (e) => {
+if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+e.preventDefault();
+openQuickSearch();
+} else if (e.key === 'Escape') {
+closeModals();
+}
+});
+S.token = resolveToken();
+initTheme();
+loadState();
 })();
-</script>
-</body>
-</html>
+</script></body></html>

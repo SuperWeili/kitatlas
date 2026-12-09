@@ -81,7 +81,86 @@ func (o PlugOptions) versionOrDefault() string {
 	if strings.TrimSpace(o.Version) != "" {
 		return o.Version
 	}
-	return "0.3.1"
+	return "0.4.0"
+}
+
+// HarnessPlugStatus reports whether a supported AI tool is detected on this machine and has KitAtlas auto-recording enabled.
+type HarnessPlugStatus struct {
+	Harness  string `json:"harness"`
+	Label    string `json:"label"`
+	Detected bool   `json:"detected"`
+	Plugged  bool   `json:"plugged"`
+	ConfigAt string `json:"config_at,omitempty"`
+}
+
+// InspectStatus checks global installation and KitAtlas auto-recording status for all 4 supported harnesses.
+func InspectStatus(homeDir string) []HarnessPlugStatus {
+	if strings.TrimSpace(homeDir) == "" {
+		homeDir, _ = os.UserHomeDir()
+	}
+	type spec struct {
+		id       string
+		label    string
+		detectAt []string
+		plugAt   []string
+		cfgDir   string
+	}
+	specs := []spec{
+		{
+			id:       "antigravity",
+			label:    "Antigravity",
+			detectAt: []string{filepath.Join(homeDir, ".gemini", "config"), filepath.Join(homeDir, ".gemini", "antigravity")},
+			plugAt:   []string{filepath.Join(homeDir, ".gemini", "config", "plugins", "kitatlas", "plugin.json")},
+			cfgDir:   filepath.Join(homeDir, ".gemini", "config", "plugins", "kitatlas"),
+		},
+		{
+			id:       "codex",
+			label:    "Codex CLI",
+			detectAt: []string{filepath.Join(homeDir, ".codex")},
+			plugAt:   []string{filepath.Join(homeDir, ".codex", "skills", "kitatlas", "SKILL.md")},
+			cfgDir:   filepath.Join(homeDir, ".codex"),
+		},
+		{
+			id:       "claude",
+			label:    "Claude Code",
+			detectAt: []string{filepath.Join(homeDir, ".claude")},
+			plugAt:   []string{filepath.Join(homeDir, ".claude", "skills", "kitatlas", "SKILL.md")},
+			cfgDir:   filepath.Join(homeDir, ".claude"),
+		},
+		{
+			id:       "cursor",
+			label:    "Cursor",
+			detectAt: []string{filepath.Join(homeDir, ".cursor")},
+			plugAt:   []string{filepath.Join(homeDir, ".cursor", "skills", "kitatlas", "SKILL.md")},
+			cfgDir:   filepath.Join(homeDir, ".cursor"),
+		},
+	}
+
+	out := make([]HarnessPlugStatus, 0, len(specs))
+	for _, sp := range specs {
+		det := false
+		for _, p := range sp.detectAt {
+			if _, err := os.Stat(p); err == nil {
+				det = true
+				break
+			}
+		}
+		plugged := false
+		for _, p := range sp.plugAt {
+			if _, err := os.Stat(p); err == nil {
+				plugged = true
+				break
+			}
+		}
+		out = append(out, HarnessPlugStatus{
+			Harness:  sp.id,
+			Label:    sp.label,
+			Detected: det,
+			Plugged:  plugged,
+			ConfigAt: sp.cfgDir,
+		})
+	}
+	return out
 }
 
 func quoteArg(s string) string {

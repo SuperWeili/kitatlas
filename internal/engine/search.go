@@ -31,8 +31,11 @@ type CompactHit struct {
 	Summary       string   `json:"summary,omitempty"`
 	Env           []string `json:"env,omitempty"`
 	Uninstall     string   `json:"uninstall,omitempty"`
+	InstallRoot   string   `json:"install_root,omitempty"`
+	InstallCmd    string   `json:"install_cmd,omitempty"`
 	InstallMethod string   `json:"install_method,omitempty"`
 	InstalledBy   string   `json:"installed_by,omitempty"`
+	InstalledAt   string   `json:"installed_at,omitempty"`
 	Notes         string   `json:"notes,omitempty"`
 	OK            bool     `json:"ok"`
 }
@@ -241,8 +244,11 @@ func ToCompact(query string, assets []model.Asset, total int, full bool) Compact
 		}
 		if full {
 			hit.Uninstall = model.TruncateSummary(a.Uninstall, 200)
+			hit.InstallRoot = a.InstallRoot
+			hit.InstallCmd = model.TruncateSummary(a.InstallCmd, 180)
 			hit.InstallMethod = a.InstallMethod
 			hit.InstalledBy = a.InstalledBy
+			hit.InstalledAt = a.InstalledAt
 			hit.Notes = model.TruncateSummary(a.Notes, 160)
 		}
 		hits = append(hits, hit)

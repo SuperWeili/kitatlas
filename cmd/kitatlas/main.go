@@ -19,11 +19,12 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/redact"
 	"github.com/SuperWeili/kitatlas/internal/scanner"
 	"github.com/SuperWeili/kitatlas/internal/store"
+	"github.com/SuperWeili/kitatlas/internal/sysprobe"
 	"github.com/SuperWeili/kitatlas/internal/ui"
 	"github.com/SuperWeili/kitatlas/internal/uninstaller"
 )
 
-var version = "0.3.1-dev"
+var version = "0.4.0-dev"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -250,7 +251,7 @@ func cmdUninstall(homeOverride string, args []string) int {
 	}
 	homeDir, _ := os.UserHomeDir()
 	uOpts := uninstaller.Options{HomeDir: homeDir, StoreHome: st.HomeDir}
-	plan := uninstaller.BuildPlan(*asset, uOpts)
+	plan := uninstaller.BuildDeepPlan(context.Background(), *asset, uOpts)
 
 	if *execYes {
 		res, uerr := uninstaller.Execute(context.Background(), *asset, uOpts)
@@ -267,6 +268,18 @@ func cmdUninstall(homeOverride string, args []string) int {
 		fmt.Printf("%s %s\n", cGreen("✔"), res.MessageEN)
 		if res.BackupPath != "" {
 			fmt.Printf("  %s %s\n", cDim("Backup:"), res.BackupPath)
+		}
+		if res.EnvBackupPath != "" {
+			fmt.Printf("  %s %s\n", cDim("Env Backup:"), res.EnvBackupPath)
+		}
+		if len(res.Steps) > 0 {
+			for _, step := range res.Steps {
+				mark := cGreen("✔")
+				if !step.OK {
+					mark = cRed("✖")
+				}
+				fmt.Printf("  %s %s\n", mark, step.Label)
+			}
 		}
 		if len(res.EnvHint) > 0 {
 			fmt.Printf("  %s Review env var(s): %s\n", cYellow("!"), strings.Join(res.EnvHint, ", "))
@@ -322,6 +335,8 @@ func cmdAdd(homeOverride string, args []string) int {
 	name := fs.String("name", "", "Asset display name (required)")
 	kind := fs.String("kind", "app", "Asset kind (runtime|app|script|service|skill|mcp|plugin|rule)")
 	path := fs.String("path", "", "Physical path or URL (required)")
+	rootDir := fs.String("root", "", "True installation root folder (auto-inferred if omitted)")
+	installCmd := fs.String("install-cmd", "", "Original install command (automatically redacted)")
 	summary := fs.String("summary", "", "Short one-line description")
 	usage := fs.String("usage", "", "Exact launch/usage command")
 	uninstall := fs.String("uninstall", "", "Exact cleanup/uninstall steps (never auto-executed blindly)")
@@ -346,7 +361,7 @@ func cmdAdd(homeOverride string, args []string) int {
 		return 2
 	}
 
-	st, cfg, _, _, err := initContext(homeOverride, "")
+	st, cfg, homeDir, _, err := initContext(homeOverride, "")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
@@ -370,7 +385,12 @@ func cmdAdd(homeOverride string, args []string) int {
 	if !strings.HasPrefix(cleanPath, "http://") && !strings.HasPrefix(cleanPath, "https://") {
 		cleanPath = filepath.Clean(cleanPath)
 	}
+	cleanRoot := strings.TrimSpace(*rootDir)
+	if cleanRoot != "" && !strings.HasPrefix(cleanRoot, "http://") && !strings.HasPrefix(cleanRoot, "https://") {
+		cleanRoot = filepath.Clean(cleanRoot)
+	}
 
+	nowTS := model.NowRFC3339()
 	asset := model.Asset{
 		ID:            assetID,
 		SchemaVersion: model.CurrentSchemaVersion,
@@ -380,6 +400,9 @@ func cmdAdd(homeOverride string, args []string) int {
 		Harness:       strings.TrimSpace(*harness),
 		Scope:         "global",
 		Path:          cleanPath,
+		InstallRoot:   cleanRoot,
+		InstallCmd:    strings.TrimSpace(*installCmd),
+		InstalledAt:   nowTS,
 		Enabled:       true,
 		Summary:       model.TruncateSummary(sum, 140),
 		Usage:         strings.TrimSpace(*usage),
@@ -389,7 +412,13 @@ func cmdAdd(homeOverride string, args []string) int {
 		Notes:         strings.TrimSpace(*notes),
 		Tags:          splitCSV(*tags),
 		EnvKeys:       splitCSV(*envKeys),
-		UpdatedAt:     model.NowRFC3339(),
+		UpdatedAt:     nowTS,
+	}
+	if asset.InstallRoot == "" {
+		res := sysprobe.ResolveInstallRoot(asset, homeDir, st.HomeDir)
+		if res.IsDir && !res.IsProtected && res.Root != "" {
+			asset.InstallRoot = res.Root
+		}
 	}
 	redact.SanitizeAsset(&asset, extraRedact)
 

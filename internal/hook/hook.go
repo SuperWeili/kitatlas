@@ -224,8 +224,14 @@ func buildNudgeReason(opts HandleOptions, harness string, items []Detection) str
 			continue
 		}
 		part := fmt.Sprintf("%s (%s)", it.Target, it.Method)
+		if it.InstallRoot != "" {
+			part += fmt.Sprintf(" [--root %q]", it.InstallRoot)
+		}
+		if it.Command != "" {
+			part += fmt.Sprintf(" [--install-cmd %q]", it.Command)
+		}
 		if it.SuggestedUninstall != "" {
-			part += fmt.Sprintf(" [suggested --uninstall: %q]", it.SuggestedUninstall)
+			part += fmt.Sprintf(" [--uninstall %q]", it.SuggestedUninstall)
 		}
 		installs = append(installs, part)
 	}
@@ -233,7 +239,7 @@ func buildNudgeReason(opts HandleOptions, harness string, items []Detection) str
 	var msgs []string
 	if len(installs) > 0 {
 		msgs = append(msgs, fmt.Sprintf(
-			"[KitAtlas] Detected unrecorded tool/extension install(s): %s. Before finishing, run `%s add --name ... --kind ... --path ... --usage ... --uninstall ... --method ... --installed-by %s%s` to record its location, launch usage, and uninstall steps (skip only if temporary).",
+			"[KitAtlas] Detected unrecorded tool/extension install(s): %s. Before finishing, run `%s add --name ... --kind ... --path ... --root ... --install-cmd ... --usage ... --uninstall ... --method ... --installed-by %s%s` to record its full install receipt (skip only if temporary).",
 			strings.Join(installs, "; "), bin, harness, homeFlag,
 		))
 	}

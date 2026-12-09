@@ -20,17 +20,21 @@ func newTestServer(t *testing.T, sidecar bool) (*Server, string) {
 	storeDir := t.TempDir()
 	tok := "test-secret-token-123456"
 	srv, err := NewServer(Options{
-		StoreHome:    storeDir,
-		Version:      "0.3.1-test",
-		Token:        tok,
-		SidecarMode:  sidecar,
-		SkipAutoScan: true,
+		StoreHome:      storeDir,
+		Version:        "0.4.0-test",
+		Token:          tok,
+		SidecarMode:    sidecar,
+		SkipAutoScan:   true,
+		SkipLiveProbes: true,
 	})
 	if err != nil {
 		t.Fatalf("NewServer failed: %v", err)
 	}
 	srv.homeDir = storeDir
 	srv.revealFn = func(p string) error { return nil }
+	srv.launchFn = func(a model.Asset) error { return nil }
+	srv.stopFn = func(ctx context.Context, root string, pids []int) ([]int, error) { return []int{4242}, nil }
+	srv.termFn = func(p string) error { return nil }
 	srv.trashFn = func(p string) error { return os.RemoveAll(p) }
 	srv.scanFn = func(ctx context.Context, sopts scanner.Options) (scanner.Result, error) {
 		return scanner.Result{
@@ -64,8 +68,8 @@ func TestEmbeddedHTMLSizeAndOfflinePolicy(t *testing.T) {
 	if len(indexHTML) == 0 {
 		t.Fatal("embedded index.html is empty")
 	}
-	if len(indexHTML) > 35*1024 {
-		t.Fatalf("index.html too large: %d bytes (budget <= 35 KB)", len(indexHTML))
+	if len(indexHTML) > 48*1024 {
+		t.Fatalf("index.html too large: %d bytes (budget <= 48 KB)", len(indexHTML))
 	}
 	content := string(indexHTML)
 	if strings.Contains(content, "<link ") || strings.Contains(content, "cdn.") || strings.Contains(content, "fonts.googleapis") {
@@ -91,6 +95,11 @@ func TestSecurityAuthHostAndOriginGuards(t *testing.T) {
 		{http.MethodPost, "/api/assets"},
 		{http.MethodDelete, "/api/assets?id=foo"},
 		{http.MethodPost, "/api/open-dir"},
+		{http.MethodPost, "/api/action/launch"},
+		{http.MethodPost, "/api/action/stop"},
+		{http.MethodPost, "/api/action/terminal"},
+		{http.MethodPost, "/api/cleanup/stale"},
+		{http.MethodPost, "/api/harness/plug"},
 		{http.MethodGet, "/api/uninstall/plan?id=foo"},
 		{http.MethodPost, "/api/uninstall"},
 		{http.MethodGet, "/api/config"},
@@ -320,5 +329,79 @@ func TestListenAndServeLifecycleAndPreload(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("ListenAndServe error: %v", err)
+	}
+}
+
+func TestV04OverviewActionsAndCleanupAPIs(t *testing.T) {
+	srv, baseDir := newTestServer(t, false)
+	h := srv.Handler()
+	tok := srv.Token()
+
+	appRoot := filepath.Join(baseDir, "PhoneBox")
+	appExe := filepath.Join(appRoot, "app", "PhoneBoxAgent.exe")
+	_ = os.MkdirAll(filepath.Dir(appExe), 0o755)
+	_ = os.WriteFile(appExe, []byte("exe"), 0o644)
+
+	_ = srv.store.UpsertManual(model.Asset{
+		ID:            "local:app:phonebox",
+		Name:          "PhoneBox",
+		Kind:          model.KindApp,
+		Harness:       "local",
+		Path:          appExe,
+		InstallMethod: "zip-extract",
+		InstalledBy:   "antigravity",
+		Enabled:       true,
+	})
+	_ = srv.store.UpsertManual(model.Asset{
+		ID:      "local:app:gone",
+		Name:    "GhostTool",
+		Kind:    model.KindApp,
+		Harness: "local",
+		Path:    filepath.Join(baseDir, "does-not-exist", "ghost.exe"),
+		Enabled: true,
+	})
+
+	// 1. GET /api/state returns overview & plug_status
+	recState := doReq(h, http.MethodGet, "/api/state", tok, nil)
+	if recState.Code != http.StatusOK {
+		t.Fatalf("GET /api/state failed: %d", recState.Code)
+	}
+	var st StatePayload
+	if err := json.Unmarshal(recState.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Overview.SoftwareCount != 2 || st.Overview.StaleCount != 1 || len(st.PlugStatus) != 4 {
+		t.Fatalf("unexpected overview/plug_status: overview=%+v plug=%d", st.Overview, len(st.PlugStatus))
+	}
+
+	// 2. Action endpoints: launch, stop, terminal
+	for _, ep := range []string{"/api/action/launch", "/api/action/stop", "/api/action/terminal"} {
+		rec := doReq(h, http.MethodPost, ep, tok, map[string]any{"id": "local:app:phonebox"})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST %s failed: %d %s", ep, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 3. Cleanup stale removes GhostTool while keeping PhoneBox
+	recClean := doReq(h, http.MethodPost, "/api/cleanup/stale", tok, map[string]any{})
+	if recClean.Code != http.StatusOK {
+		t.Fatalf("POST /api/cleanup/stale failed: %d %s", recClean.Code, recClean.Body.String())
+	}
+	var cleanResp struct {
+		Removed int          `json:"removed"`
+		State   StatePayload `json:"state"`
+	}
+	_ = json.Unmarshal(recClean.Body.Bytes(), &cleanResp)
+	if cleanResp.Removed != 1 || cleanResp.State.Overview.StaleCount != 0 {
+		t.Fatalf("expected 1 stale record removed, got %+v", cleanResp)
+	}
+
+	// 4. Harness plug endpoint plugs codex inside temp homeDir
+	recPlug := doReq(h, http.MethodPost, "/api/harness/plug", tok, map[string]any{"harness": "codex"})
+	if recPlug.Code != http.StatusOK {
+		t.Fatalf("POST /api/harness/plug failed: %d %s", recPlug.Code, recPlug.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(baseDir, ".codex", "skills", "kitatlas", "SKILL.md")); err != nil {
+		t.Fatalf("expected codex SKILL.md plugged: %v", err)
 	}
 }

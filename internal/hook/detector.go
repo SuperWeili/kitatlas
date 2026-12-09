@@ -24,6 +24,7 @@ type Detection struct {
 	Kind               EventKind `json:"kind"`
 	Method             string    `json:"method,omitempty"`
 	Target             string    `json:"target,omitempty"`
+	InstallRoot        string    `json:"install_root,omitempty"`
 	SuggestedUninstall string    `json:"suggested_uninstall,omitempty"`
 	Command            string    `json:"command,omitempty"`
 }
@@ -55,8 +56,9 @@ var (
 	// Uninstalls (mirrors every supported global install manager + AI extensions)
 	reUninstall = regexp.MustCompile(`(?i)\b(winget|scoop|choco|brew|pipx|cargo)\s+uninstall\b([^\n;&|]+)|\b(uv\s+tool)\s+uninstall\b([^\n;&|]+)|\b(npm|pnpm|bun)\s+(?:(-g|--global)\s+)?(?:uninstall|rm|remove)\b([^\n;&|]+)|\b(agy\s+plugin\s+uninstall|codex\s+mcp\s+remove|claude\s+mcp\s+remove)\b([^\n;&|]+)`)
 
-	reDestFlag    = regexp.MustCompile(`(?i)(?:-DestinationPath|-C)\s+("[^"]+"|'[^']+'|[^\s;&|]+)`)
-	reExtractPair = regexp.MustCompile(`(?i)ExtractToDirectory\s*\([^,]+,\s*("[^"]+"|'[^']+'|[^)\s]+)`)
+	reDestFlag     = regexp.MustCompile(`(?i)(?:-DestinationPath|-C)\s+("[^"]+"|'[^']+'|[^\s;&|]+)`)
+	reLocationFlag = regexp.MustCompile(`(?i)(?:--location|-l)(?:=|\s+)("[^"]+"|'[^']+'|[^\s;&|]+)`)
+	reExtractPair  = regexp.MustCompile(`(?i)ExtractToDirectory\s*\([^,]+,\s*("[^"]+"|'[^']+'|[^)\s]+)`)
 
 	reAddNameFlag = regexp.MustCompile(`(?i)--name(?:=|\s+)("[^"]+"|'[^']+'|[^\s;&|]+)`)
 	reAddPathFlag = regexp.MustCompile(`(?i)--path(?:=|\s+)("[^"]+"|'[^']+'|[^\s;&|]+)`)
@@ -100,7 +102,11 @@ func ClassifyCommand(rawCmd string) Detection {
 	// 2. Global package manager installs
 	if m := reWingetInstall.FindStringSubmatch(cmd); len(m) > 1 {
 		pkg := extractPkgName(m[1])
-		return installDet("winget", pkg, "winget uninstall "+pkg, safeCmd)
+		det := installDet("winget", pkg, "winget uninstall "+pkg, safeCmd)
+		if loc := extractLocationFlag(m[1]); loc != "" {
+			det.InstallRoot = loc
+		}
+		return det
 	}
 	if m := reScoopInstall.FindStringSubmatch(cmd); len(m) > 1 {
 		pkg := extractPkgName(m[1])
@@ -169,7 +175,9 @@ func ClassifyCommand(rawCmd string) Detection {
 			!strings.Contains(lowerDest, `\tmp`) && !strings.Contains(lowerDest, `/tmp`) &&
 			!strings.Contains(lowerDest, `\temp`) && !strings.Contains(lowerDest, `/temp`) &&
 			!strings.Contains(lowerDest, `node_modules`) {
-			return installDet("zip-extract", dest, "Delete "+dest+" and revert any PATH/env changes", safeCmd)
+			det := installDet("zip-extract", dest, "Delete "+dest+" and revert any PATH/env changes", safeCmd)
+			det.InstallRoot = dest
+			return det
 		}
 	}
 
@@ -219,6 +227,13 @@ func extractArchiveDestination(cmd string) string {
 		return strings.Trim(m[1], `"'`)
 	}
 	if m := reExtractPair.FindStringSubmatch(cmd); len(m) > 1 {
+		return strings.Trim(m[1], `"'`)
+	}
+	return ""
+}
+
+func extractLocationFlag(argStr string) string {
+	if m := reLocationFlag.FindStringSubmatch(argStr); len(m) > 1 {
 		return strings.Trim(m[1], `"'`)
 	}
 	return ""

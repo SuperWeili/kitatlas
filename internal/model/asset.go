@@ -48,6 +48,9 @@ type Asset struct {
 	Harness         string         `json:"harness"` // "antigravity" | "codex" | "claude-code" | "cursor" | "local"
 	Scope           string         `json:"scope"`   // "global" | "workspace" | "system"
 	Path            string         `json:"path"`
+	InstallRoot     string         `json:"install_root,omitempty"` // True installation root folder (e.g. D:\PhoneBox, D:\platform-tools).
+	InstallCmd      string         `json:"install_cmd,omitempty"`  // Redacted original install command captured at install time.
+	InstalledAt     string         `json:"installed_at,omitempty"` // First install timestamp (RFC3339).
 	Enabled         bool           `json:"enabled"`
 	Summary         string         `json:"summary"`
 	Usage           string         `json:"usage,omitempty"`

@@ -126,6 +126,8 @@ func SanitizeAsset(a *model.Asset, extra []*regexp.Regexp) {
 	a.Uninstall = ScrubText(a.Uninstall, extra)
 	a.Notes = ScrubText(a.Notes, extra)
 	a.Path = ScrubText(a.Path, extra)
+	a.InstallRoot = ScrubText(a.InstallRoot, extra)
+	a.InstallCmd = ScrubText(a.InstallCmd, extra)
 	for i, ep := range a.Endpoints {
 		a.Endpoints[i] = ScrubText(ep, extra)
 	}

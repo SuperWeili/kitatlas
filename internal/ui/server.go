@@ -22,11 +22,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SuperWeili/kitatlas/internal/adapter"
 	"github.com/SuperWeili/kitatlas/internal/engine"
 	"github.com/SuperWeili/kitatlas/internal/model"
 	"github.com/SuperWeili/kitatlas/internal/redact"
 	"github.com/SuperWeili/kitatlas/internal/scanner"
 	"github.com/SuperWeili/kitatlas/internal/store"
+	"github.com/SuperWeili/kitatlas/internal/sysprobe"
 	"github.com/SuperWeili/kitatlas/internal/uninstaller"
 )
 
@@ -37,25 +39,81 @@ const maxRequestBodyBytes = 1 << 20 // 1 MiB
 
 // Options configures the local-only KitAtlas UI HTTP server (standalone browser or Antigravity sidecar).
 type Options struct {
-	StoreHome    string
-	Version      string
-	Port         int    // 0 selects an ephemeral free port on 127.0.0.1.
-	Token        string // Required in SidecarMode; auto-generated via crypto/rand if empty in browser mode.
-	SidecarMode  bool
-	WorkspaceDir string
-	NoOpen       bool
-	SkipAutoScan bool // Useful in unit tests to avoid live machine scans.
-	Stdout       io.Writer
-	Stderr       io.Writer
+	StoreHome      string
+	Version        string
+	Port           int    // 0 selects an ephemeral free port on 127.0.0.1.
+	Token          string // Required in SidecarMode; auto-generated via crypto/rand if empty in browser mode.
+	SidecarMode    bool
+	WorkspaceDir   string
+	NoOpen         bool
+	SkipAutoScan   bool // Useful in unit tests to avoid live machine scans.
+	SkipLiveProbes bool // Useful in unit tests to avoid live process/OS scans.
+	Stdout         io.Writer
+	Stderr         io.Writer
 }
 
-// AssetView extends model.Asset with precomputed one-click uninstall capability metadata for the UI.
+// AssetView extends model.Asset with precomputed install-root, disk size, live process, and uninstall metadata.
 type AssetView struct {
 	model.Asset
+	ResolvedRoot    string `json:"resolved_root,omitempty"`
+	DiskBytes       int64  `json:"disk_bytes,omitempty"`
+	Running         bool   `json:"running,omitempty"`
+	RunningPIDs     []int  `json:"running_pids,omitempty"`
+	MemoryBytes     int64  `json:"memory_bytes,omitempty"`
+	WebURL          string `json:"web_url,omitempty"`
+	WebAlive        bool   `json:"web_alive,omitempty"`
+	CanLaunch       bool   `json:"can_launch,omitempty"`
+	Drive           string `json:"drive,omitempty"`
+	LocationBucket  string `json:"location_bucket,omitempty"`
+	EffectiveTime   string `json:"effective_time,omitempty"`
 	CanUninstall    bool   `json:"can_uninstall"`
 	UninstallAction string `json:"uninstall_action,omitempty"`
 	BlockReason     string `json:"block_reason,omitempty"`
 	BlockReasonEN   string `json:"block_reason_en,omitempty"`
+}
+
+// DriveStat aggregates asset count and disk footprint per OS drive (e.g. D:, C:).
+type DriveStat struct {
+	Drive string `json:"drive"`
+	Count int    `json:"count"`
+	Bytes int64  `json:"bytes"`
+}
+
+// LocationStat aggregates asset count and disk footprint by concise root folder bucket.
+type LocationStat struct {
+	Bucket string `json:"bucket"`
+	Count  int    `json:"count"`
+	Bytes  int64  `json:"bytes"`
+}
+
+// ConsumerStat represents one entry in the Overview Top-5 disk consumers bar chart.
+type ConsumerStat struct {
+	ID    string          `json:"id"`
+	Name  string          `json:"name"`
+	Kind  model.AssetKind `json:"kind"`
+	Root  string          `json:"root"`
+	Drive string          `json:"drive,omitempty"`
+	Bytes int64           `json:"bytes"`
+}
+
+// OverviewStats powers the v0.4.0 AI Install Manager Overview dashboard.
+type OverviewStats struct {
+	SoftwareCount     int            `json:"software_count"`
+	AIInstalledCount  int            `json:"ai_installed_count"`
+	RunningCount      int            `json:"running_count"`
+	SoftwareDiskBytes int64          `json:"software_disk_bytes"`
+	TotalDiskBytes    int64          `json:"total_disk_bytes"`
+	MCPCount          int            `json:"mcp_count"`
+	SkillCount        int            `json:"skill_count"`
+	PluginCount       int            `json:"plugin_count"`
+	RuleCount         int            `json:"rule_count"`
+	DuplicateCount    int            `json:"duplicate_count"`
+	StaleCount        int            `json:"stale_count"`
+	StaleIDs          []string       `json:"stale_ids,omitempty"`
+	DriveBreakdown    []DriveStat    `json:"drive_breakdown"`
+	LocationBreakdown []LocationStat `json:"location_breakdown"`
+	TopConsumers      []ConsumerStat `json:"top_consumers"`
+	RecentInstallIDs  []string       `json:"recent_install_ids"`
 }
 
 // Server serves the embedded zero-dependency KitAtlas dashboard and authenticated local REST API.
@@ -66,6 +124,9 @@ type Server struct {
 	preloadJS []byte
 	mu        sync.Mutex
 	revealFn  func(string) error
+	launchFn  func(model.Asset) error
+	stopFn    func(ctx context.Context, root string, pids []int) ([]int, error)
+	termFn    func(string) error
 	scanFn    func(ctx context.Context, opts scanner.Options) (scanner.Result, error)
 	trashFn   func(string) error
 	execFn    func(ctx context.Context, name string, args ...string) ([]byte, error)
@@ -74,16 +135,18 @@ type Server struct {
 
 // StatePayload is the unified initial/refreshed state snapshot returned by GET /api/state and mutations.
 type StatePayload struct {
-	Version           string              `json:"version"`
-	StoreHome         string              `json:"store_home"`
-	WorkspaceDir      string              `json:"workspace_dir,omitempty"`
-	SidecarMode       bool                `json:"sidecar_mode"`
-	SnapshotUpdatedAt string              `json:"snapshot_updated_at,omitempty"`
-	Harnesses         []string            `json:"harnesses"`
-	Assets            []AssetView         `json:"assets"`
-	Audit             engine.AuditReport  `json:"audit"`
-	Doctor            engine.DoctorReport `json:"doctor"`
-	Config            model.Config        `json:"config"`
+	Version           string                      `json:"version"`
+	StoreHome         string                      `json:"store_home"`
+	WorkspaceDir      string                      `json:"workspace_dir,omitempty"`
+	SidecarMode       bool                        `json:"sidecar_mode"`
+	SnapshotUpdatedAt string                      `json:"snapshot_updated_at,omitempty"`
+	Harnesses         []string                    `json:"harnesses"`
+	Overview          OverviewStats               `json:"overview"`
+	PlugStatus        []adapter.HarnessPlugStatus `json:"plug_status"`
+	Assets            []AssetView                 `json:"assets"`
+	Audit             engine.AuditReport          `json:"audit"`
+	Doctor            engine.DoctorReport         `json:"doctor"`
+	Config            model.Config                `json:"config"`
 }
 
 // NewServer validates options, opens the store, and initializes the local UI server.
@@ -104,7 +167,7 @@ func NewServer(opts Options) (*Server, error) {
 		}
 	}
 	if strings.TrimSpace(opts.Version) == "" {
-		opts.Version = "0.3.1"
+		opts.Version = "0.4.0"
 	}
 	if opts.Stdout == nil {
 		opts.Stdout = os.Stdout
@@ -126,6 +189,9 @@ func NewServer(opts Options) (*Server, error) {
 		preloadJS: preload,
 		homeDir:   homeDir,
 		revealFn:  RevealInFileManager,
+		launchFn:  sysprobe.LaunchAsset,
+		stopFn:    sysprobe.StopProcessesInRoot,
+		termFn:    sysprobe.OpenInTerminal,
 		scanFn: func(ctx context.Context, sopts scanner.Options) (scanner.Result, error) {
 			return scanner.RunAll(ctx, sopts, scanner.DefaultScanners())
 		},
@@ -144,6 +210,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/scan", s.requireAuth(s.handleScan))
 	mux.HandleFunc("/api/assets", s.requireAuth(s.handleAssets))
 	mux.HandleFunc("/api/open-dir", s.requireAuth(s.handleOpenDir))
+	mux.HandleFunc("/api/action/launch", s.requireAuth(s.handleActionLaunch))
+	mux.HandleFunc("/api/action/stop", s.requireAuth(s.handleActionStop))
+	mux.HandleFunc("/api/action/terminal", s.requireAuth(s.handleActionTerminal))
+	mux.HandleFunc("/api/cleanup/stale", s.requireAuth(s.handleCleanupStale))
+	mux.HandleFunc("/api/harness/plug", s.requireAuth(s.handleHarnessPlug))
 	mux.HandleFunc("/api/uninstall/plan", s.requireAuth(s.handleUninstallPlan))
 	mux.HandleFunc("/api/uninstall", s.requireAuth(s.handleUninstall))
 	mux.HandleFunc("/api/config", s.requireAuth(s.handleConfig))
@@ -332,7 +403,7 @@ func (s *Server) handleUninstallPlan(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "asset not found"})
 		return
 	}
-	plan := uninstaller.BuildPlan(asset, s.uninstallerOptions())
+	plan := uninstaller.BuildDeepPlan(r.Context(), asset, s.uninstallerOptions())
 	writeJSON(w, http.StatusOK, plan)
 }
 
@@ -342,8 +413,9 @@ func (s *Server) handleUninstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		ID        string `json:"id"`
-		Workspace string `json:"workspace"`
+		ID          string   `json:"id"`
+		SelectedIDs []string `json:"selected_ids"`
+		Workspace   string   `json:"workspace"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -368,14 +440,23 @@ func (s *Server) handleUninstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := uninstaller.Execute(r.Context(), asset, s.uninstallerOptions())
+	res, err := uninstaller.ExecuteSelected(r.Context(), asset, req.SelectedIDs, s.uninstallerOptions())
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
 
-	// Clean any matching manual entry in registry.json and refresh snapshot so the item vanishes immediately.
-	_, _, _ = s.store.RemoveManual(asset.ID)
+	// Clean matching manual entry in registry.json when the main software/MCP/pkg step succeeded.
+	shouldRemoveRecord := len(req.SelectedIDs) == 0
+	for _, st := range res.Steps {
+		if st.OK && (st.Category == uninstaller.CatFiles || st.Category == uninstaller.CatPkgManager || st.Category == uninstaller.CatMCPConfig || st.Category == uninstaller.CatUninstaller) {
+			shouldRemoveRecord = true
+			break
+		}
+	}
+	if shouldRemoveRecord {
+		_, _, _ = s.store.RemoveManual(asset.ID)
+	}
 	wsDir := s.resolveWorkspace(req.Workspace)
 	_, _ = s.runScanLocked(r.Context(), wsDir)
 
@@ -633,6 +714,228 @@ func (s *Server) handleOpenDir(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": targetPath})
 }
 
+func (s *Server) handleActionLaunch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	asset, ok, err := s.findAssetByID(strings.TrimSpace(req.ID))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "asset not found"})
+		return
+	}
+	if err := s.launchFn(asset); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"message": fmt.Sprintf("已启动 %s", asset.Name),
+	})
+}
+
+func (s *Server) handleActionStop(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	asset, ok, err := s.findAssetByID(strings.TrimSpace(req.ID))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "asset not found"})
+		return
+	}
+	rootRes := sysprobe.ResolveInstallRoot(asset, s.homeDir, s.store.HomeDir)
+	if rootRes.Root == "" || rootRes.IsProtected {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "cannot safely resolve software root for process stop"})
+		return
+	}
+	stopped, err := s.stopFn(r.Context(), rootRes.Root, nil)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	s.mu.Lock()
+	state, serr := s.buildStateLocked(s.opts.WorkspaceDir)
+	s.mu.Unlock()
+	if serr != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": serr.Error()})
+		return
+	}
+	msg := fmt.Sprintf("%s 当前未在运行", asset.Name)
+	if len(stopped) > 0 {
+		msg = fmt.Sprintf("已停止 %s（%d 个进程）", asset.Name, len(stopped))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"stopped": stopped,
+		"message": msg,
+		"state":   state,
+	})
+}
+
+func (s *Server) handleActionTerminal(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	asset, ok, err := s.findAssetByID(strings.TrimSpace(req.ID))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "asset not found"})
+		return
+	}
+	target := strings.TrimSpace(asset.Path)
+	rootRes := sysprobe.ResolveInstallRoot(asset, s.homeDir, s.store.HomeDir)
+	if rootRes.Exists && rootRes.IsDir {
+		target = rootRes.Root
+	}
+	if err := s.termFn(target); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": target})
+}
+
+func (s *Server) handleCleanupStale(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	var req struct {
+		Workspace string `json:"workspace"`
+	}
+	if err := decodeOptionalJSON(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	reg, err := s.store.LoadRegistry()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	kept := make([]model.Asset, 0, len(reg))
+	removed := 0
+	for _, a := range reg {
+		p := strings.TrimSpace(a.Path)
+		lower := strings.ToLower(p)
+		if p != "" && !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+			if _, serr := os.Stat(p); os.IsNotExist(serr) {
+				removed++
+				continue
+			}
+		}
+		kept = append(kept, a)
+	}
+	if removed > 0 {
+		if err := s.store.SaveRegistry(kept); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+	}
+	wsDir := s.resolveWorkspace(req.Workspace)
+	_, _ = s.runScanLocked(r.Context(), wsDir)
+	state, err := s.buildStateLocked(wsDir)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"removed": removed,
+		"message": fmt.Sprintf("已清理 %d 条失效记录", removed),
+		"state":   state,
+	})
+}
+
+func (s *Server) handleHarnessPlug(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	var req struct {
+		Harness string `json:"harness"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	adapters, err := adapter.Resolve(req.Harness)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	exePath, _ := os.Executable()
+	if resolved, rerr := filepath.EvalSymlinks(exePath); rerr == nil && resolved != "" {
+		exePath = resolved
+	}
+	plugOpts := adapter.PlugOptions{
+		HomeDir:    s.homeDir,
+		BinaryPath: exePath,
+		StoreHome:  s.store.HomeDir,
+		Version:    s.opts.Version,
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var allActions []adapter.Action
+	for _, ad := range adapters {
+		acts, perr := ad.Plug(plugOpts)
+		if perr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": perr.Error()})
+			return
+		}
+		allActions = append(allActions, acts...)
+	}
+	state, err := s.buildStateLocked(s.opts.WorkspaceDir)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"actions": allActions,
+		"message": fmt.Sprintf("已为 %s 开启自动记录", req.Harness),
+		"state":   state,
+	})
+}
+
 type configUpdateReq struct {
 	WatchDirs           []model.WatchDir `json:"watch_dirs"`
 	DisabledScanners    []string         `json:"disabled_scanners"`
@@ -756,10 +1059,13 @@ func (s *Server) findAssetByID(id string) (model.Asset, bool, error) {
 
 func (s *Server) uninstallerOptions() uninstaller.Options {
 	return uninstaller.Options{
-		HomeDir:   s.homeDir,
-		StoreHome: s.store.HomeDir,
-		TrashFn:   s.trashFn,
-		ExecFn:    s.execFn,
+		HomeDir:          s.homeDir,
+		StoreHome:        s.store.HomeDir,
+		TrashFn:          s.trashFn,
+		ExecFn:           s.execFn,
+		StopProcFn:       s.stopFn,
+		SkipOSInspect:    s.opts.SkipLiveProbes,
+		SkipProcessProbe: s.opts.SkipLiveProbes,
 	}
 }
 
@@ -830,25 +1136,248 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 
 	uOpts := s.uninstallerOptions()
 	harnessSet := make(map[string]struct{})
+
+	// 1. Pre-resolve install roots and collect paths for concurrent bounded size calculation.
+	resolvedRoots := make([]sysprobe.RootResolution, len(assets))
+	sizeTargets := make([]string, 0, len(assets))
+	for i, a := range assets {
+		rr := sysprobe.ResolveInstallRoot(a, s.homeDir, s.store.HomeDir)
+		resolvedRoots[i] = rr
+		if rr.Exists && rr.Root != "" && !rr.IsProtected {
+			if a.Kind == model.KindApp || a.Kind == model.KindRuntime || a.Kind == model.KindService || a.Kind == model.KindScript || a.Kind == model.KindSkill || a.Kind == model.KindPlugin {
+				sizeTargets = append(sizeTargets, rr.Root)
+			}
+		}
+	}
+
+	var sizeMap map[string]int64
+	var liveProcs []sysprobe.ProcessInfo
+	if !s.opts.SkipLiveProbes {
+		sizeMap = sysprobe.ComputeSizesConcurrent(sizeTargets, 6, 250*time.Millisecond)
+		liveProcs = sysprobe.ProbeProcesses(context.Background())
+	} else {
+		sizeMap = make(map[string]int64)
+	}
+
+	overview := OverviewStats{
+		DuplicateCount: len(auditRep.DuplicateMCPs) + len(auditRep.DuplicateSkills),
+	}
+	driveMap := make(map[string]*DriveStat)
+	locMap := make(map[string]*LocationStat)
+	seenRootSize := make(map[string]bool)
+	seenSoftSize := make(map[string]bool)
+	var consumers []ConsumerStat
+	type recentCand struct {
+		id   string
+		ts   string
+		ai   bool
+		soft bool
+	}
+	var recentCands []recentCand
+
 	views := make([]AssetView, 0, len(assets))
-	for _, a := range assets {
+	for i, a := range assets {
 		if lvl, ok := issueLevel[a.ID]; ok {
 			a.Health = lvl
 		} else {
 			a.Health = "ok"
 		}
+		if a.Health == "missing_path" && a.Source == "manual" {
+			overview.StaleCount++
+			overview.StaleIDs = append(overview.StaleIDs, a.ID)
+		}
 		if a.Harness != "" {
 			harnessSet[a.Harness] = struct{}{}
 		}
+
+		rr := resolvedRoots[i]
+		rootStr := rr.Root
+		if rootStr == "" {
+			rootStr = a.Path
+		}
+		diskBytes := a.Bytes
+		if sz, ok := sizeMap[sysprobe.NormKey(rr.Root)]; ok && sz > 0 {
+			diskBytes = sz
+		}
+
+		// Live running state & local Web URL for software/services.
+		var running bool
+		var runningPIDs []int
+		var memBytes int64
+		var webURL string
+		var webAlive bool
+		isSoftware := a.Kind == model.KindApp || a.Kind == model.KindRuntime || a.Kind == model.KindScript || a.Kind == model.KindService
+		if isSoftware && !s.opts.SkipLiveProbes {
+			if rr.Exists && rr.Root != "" && !rr.IsProtected {
+				procScope := rr.Root
+				// Auto-probed system binaries sharing a folder (e.g. sqlite3.exe inside platform-tools/) match only their own executable.
+				if a.Source == "auto" && a.Scope == "system" && a.Path != "" {
+					procScope = a.Path
+				}
+				matched := sysprobe.MatchProcessesInRoot(liveProcs, procScope)
+				for _, p := range matched {
+					running = true
+					runningPIDs = append(runningPIDs, p.PID)
+					memBytes += p.MemoryBytes
+				}
+			}
+			webURL, webAlive = sysprobe.DetectWebURL(a)
+		}
+
+		canLaunch := false
+		if isSoftware && a.Path != "" && !isHeadlessCLIBinary(a) {
+			ext := strings.ToLower(filepath.Ext(a.Path))
+			if ext == ".exe" || ext == ".bat" || ext == ".cmd" || ext == ".lnk" {
+				if fi, serr := os.Stat(a.Path); serr == nil && !fi.IsDir() {
+					canLaunch = true
+				}
+			}
+		}
+
+		drive := sysprobe.ExtractDrive(rootStr)
+		bucket := sysprobe.ExtractLocationBucket(rootStr, s.homeDir)
+		effTime := a.InstalledAt
+		if effTime == "" {
+			effTime = a.UpdatedAt
+		}
+
+		// Aggregate Overview stats
+		switch a.Kind {
+		case model.KindApp, model.KindRuntime, model.KindScript, model.KindService:
+			overview.SoftwareCount++
+		case model.KindMCP:
+			overview.MCPCount++
+		case model.KindSkill:
+			overview.SkillCount++
+		case model.KindPlugin:
+			overview.PluginCount++
+		case model.KindRule:
+			overview.RuleCount++
+		}
+		isAIInstalled := a.InstalledBy != "" && !strings.EqualFold(a.InstalledBy, "manual")
+		if isAIInstalled {
+			overview.AIInstalledCount++
+		}
+		if running {
+			overview.RunningCount++
+		}
+
+		rootKey := sysprobe.NormKey(rootStr)
+		if diskBytes > 0 && rootKey != "" && !seenRootSize[rootKey] {
+			seenRootSize[rootKey] = true
+			overview.TotalDiskBytes += diskBytes
+		}
+		if isSoftware && diskBytes > 0 && rootKey != "" && !seenSoftSize[rootKey] {
+			seenSoftSize[rootKey] = true
+			overview.SoftwareDiskBytes += diskBytes
+			consumers = append(consumers, ConsumerStat{
+				ID:    a.ID,
+				Name:  a.Name,
+				Kind:  a.Kind,
+				Root:  rootStr,
+				Drive: drive,
+				Bytes: diskBytes,
+			})
+		}
+
+		if drive != "" {
+			ds, ok := driveMap[drive]
+			if !ok {
+				ds = &DriveStat{Drive: drive}
+				driveMap[drive] = ds
+			}
+			ds.Count++
+			if diskBytes > 0 {
+				ds.Bytes += diskBytes
+			}
+		}
+		if bucket != "" {
+			ls, ok := locMap[bucket]
+			if !ok {
+				ls = &LocationStat{Bucket: bucket}
+				locMap[bucket] = ls
+			}
+			ls.Count++
+			if diskBytes > 0 {
+				ls.Bytes += diskBytes
+			}
+		}
+		if a.Source == "manual" || isAIInstalled {
+			recentCands = append(recentCands, recentCand{id: a.ID, ts: effTime, ai: isAIInstalled, soft: isSoftware})
+		}
+
 		plan := uninstaller.BuildPlan(a, uOpts)
 		views = append(views, AssetView{
 			Asset:           a,
+			ResolvedRoot:    rootStr,
+			DiskBytes:       diskBytes,
+			Running:         running,
+			RunningPIDs:     runningPIDs,
+			MemoryBytes:     memBytes,
+			WebURL:          webURL,
+			WebAlive:        webAlive,
+			CanLaunch:       canLaunch,
+			Drive:           drive,
+			LocationBucket:  bucket,
+			EffectiveTime:   effTime,
 			CanUninstall:    plan.CanUninstall,
 			UninstallAction: string(plan.Action),
 			BlockReason:     plan.BlockReason,
 			BlockReasonEN:   plan.BlockReasonEN,
 		})
 	}
+
+	// Finalize Overview sorted slices.
+	for _, ds := range driveMap {
+		overview.DriveBreakdown = append(overview.DriveBreakdown, *ds)
+	}
+	sort.Slice(overview.DriveBreakdown, func(i, j int) bool {
+		if overview.DriveBreakdown[i].Bytes != overview.DriveBreakdown[j].Bytes {
+			return overview.DriveBreakdown[i].Bytes > overview.DriveBreakdown[j].Bytes
+		}
+		return overview.DriveBreakdown[i].Drive < overview.DriveBreakdown[j].Drive
+	})
+
+	for _, ls := range locMap {
+		overview.LocationBreakdown = append(overview.LocationBreakdown, *ls)
+	}
+	sort.Slice(overview.LocationBreakdown, func(i, j int) bool {
+		if overview.LocationBreakdown[i].Bytes != overview.LocationBreakdown[j].Bytes {
+			return overview.LocationBreakdown[i].Bytes > overview.LocationBreakdown[j].Bytes
+		}
+		if overview.LocationBreakdown[i].Count != overview.LocationBreakdown[j].Count {
+			return overview.LocationBreakdown[i].Count > overview.LocationBreakdown[j].Count
+		}
+		return overview.LocationBreakdown[i].Bucket < overview.LocationBreakdown[j].Bucket
+	})
+	if len(overview.LocationBreakdown) > 6 {
+		overview.LocationBreakdown = overview.LocationBreakdown[:6]
+	}
+
+	sort.Slice(consumers, func(i, j int) bool {
+		if consumers[i].Bytes != consumers[j].Bytes {
+			return consumers[i].Bytes > consumers[j].Bytes
+		}
+		return consumers[i].Name < consumers[j].Name
+	})
+	if len(consumers) > 5 {
+		consumers = consumers[:5]
+	}
+	overview.TopConsumers = consumers
+
+	sort.Slice(recentCands, func(i, j int) bool {
+		if recentCands[i].ts != recentCands[j].ts {
+			return recentCands[i].ts > recentCands[j].ts
+		}
+		if recentCands[i].ai != recentCands[j].ai {
+			return recentCands[i].ai
+		}
+		return recentCands[i].id < recentCands[j].id
+	})
+	for i := 0; i < len(recentCands) && i < 6; i++ {
+		overview.RecentInstallIDs = append(overview.RecentInstallIDs, recentCands[i].id)
+	}
+
 	harnesses := make([]string, 0, len(harnessSet))
 	for h := range harnessSet {
 		harnesses = append(harnesses, h)
@@ -867,6 +1396,8 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 		SidecarMode:       s.opts.SidecarMode,
 		SnapshotUpdatedAt: snapUpdated,
 		Harnesses:         harnesses,
+		Overview:          overview,
+		PlugStatus:        adapter.InspectStatus(s.homeDir),
 		Assets:            views,
 		Audit:             auditRep,
 		Doctor:            docRep,
@@ -1049,4 +1580,21 @@ func ParseSidecarPort(raw string) (int, error) {
 		return 0, fmt.Errorf("invalid sidecar port %q", raw)
 	}
 	return p, nil
+}
+
+func isHeadlessCLIBinary(a model.Asset) bool {
+	if a.Kind == model.KindRuntime {
+		return true
+	}
+	base := strings.ToLower(strings.TrimSuffix(filepath.Base(a.Path), filepath.Ext(a.Path)))
+	switch base {
+	case "gh", "git", "ffmpeg", "ffprobe", "adb", "fastboot", "sqlite3", "go", "node", "npm", "npx", "python", "python3", "pip", "uv", "cargo", "rustc", "java", "javac", "mvn", "gradle", "docker", "kubectl", "rg", "fd", "jq", "curl", "wget", "kitatlas":
+		return true
+	}
+	for _, t := range a.Tags {
+		if strings.EqualFold(strings.TrimSpace(t), "cli") {
+			return true
+		}
+	}
+	return false
 }

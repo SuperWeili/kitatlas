@@ -125,15 +125,17 @@ func TestSanitizeAssetAndHasSuspiciousSecret(t *testing.T) {
 	SanitizeAsset(nil, nil) // no-op safety
 
 	a := &model.Asset{
-		Name:      "Tool sk-proj-nameleak12345678",
-		Path:      "https://user:pass123@example.com/mcp",
-		Summary:   "uses sk-proj-1234567890abcdef",
-		Usage:     "cli --token=mysecretvalue123",
-		Uninstall: "rm -rf /opt/tool # token ghp_1234567890abcdef1234567890abcdef",
-		Notes:     "DB_PASSWORD=topsecretvalue",
-		Tags:      []string{"clean", "x-api-key=secretTagVal99"},
-		Endpoints: []string{"http://admin:pwd999@127.0.0.1:8080"},
-		EnvKeys:   []string{"OPENAI_API_KEY=leaked_value", "JAVA_HOME", "JAVA_HOME", " =bad"},
+		Name:        "Tool sk-proj-nameleak12345678",
+		Path:        "https://user:pass123@example.com/mcp",
+		InstallRoot: "D:\\Tools\\demo --token=rootsecret999",
+		InstallCmd:  "winget install Demo --api-key=cmdsecret12345",
+		Summary:     "uses sk-proj-1234567890abcdef",
+		Usage:       "cli --token=mysecretvalue123",
+		Uninstall:   "rm -rf /opt/tool # token ghp_1234567890abcdef1234567890abcdef",
+		Notes:       "DB_PASSWORD=topsecretvalue",
+		Tags:        []string{"clean", "x-api-key=secretTagVal99"},
+		Endpoints:   []string{"http://admin:pwd999@127.0.0.1:8080"},
+		EnvKeys:     []string{"OPENAI_API_KEY=leaked_value", "JAVA_HOME", "JAVA_HOME", " =bad"},
 	}
 	SanitizeAsset(a, nil)
 
@@ -146,6 +148,12 @@ func TestSanitizeAssetAndHasSuspiciousSecret(t *testing.T) {
 
 	if a.Path != "https://user:<REDACTED>@example.com/mcp" {
 		t.Fatalf("unsanitized path: %q", a.Path)
+	}
+	if a.InstallRoot != "D:\\Tools\\demo --token=<REDACTED>" {
+		t.Fatalf("unsanitized install_root: %q", a.InstallRoot)
+	}
+	if a.InstallCmd != "winget install Demo --api-key=<REDACTED>" {
+		t.Fatalf("unsanitized install_cmd: %q", a.InstallCmd)
 	}
 	if a.Summary != "uses <REDACTED>" {
 		t.Fatalf("unsanitized summary: %q", a.Summary)

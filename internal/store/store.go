@@ -111,12 +111,28 @@ func (s *Store) UpsertManual(asset model.Asset) error {
 	replaced := false
 	for i := range assets {
 		if assets[i].ID == asset.ID {
+			if asset.InstalledAt == "" {
+				if assets[i].InstalledAt != "" {
+					asset.InstalledAt = assets[i].InstalledAt
+				} else {
+					asset.InstalledAt = assets[i].UpdatedAt
+				}
+			}
+			if asset.InstallRoot == "" {
+				asset.InstallRoot = assets[i].InstallRoot
+			}
+			if asset.InstallCmd == "" {
+				asset.InstallCmd = assets[i].InstallCmd
+			}
 			assets[i] = asset
 			replaced = true
 			break
 		}
 	}
 	if !replaced {
+		if asset.InstalledAt == "" {
+			asset.InstalledAt = asset.UpdatedAt
+		}
 		assets = append(assets, asset)
 	}
 	return s.SaveRegistry(assets)
@@ -218,6 +234,15 @@ func mergeManual(auto, manual model.Asset) model.Asset {
 	}
 	if merged.InstallMethod == "" {
 		merged.InstallMethod = auto.InstallMethod
+	}
+	if merged.InstallRoot == "" {
+		merged.InstallRoot = auto.InstallRoot
+	}
+	if merged.InstallCmd == "" {
+		merged.InstallCmd = auto.InstallCmd
+	}
+	if merged.InstalledAt == "" {
+		merged.InstalledAt = auto.InstalledAt
 	}
 	if merged.InstalledBy == "" {
 		merged.InstalledBy = auto.InstalledBy
