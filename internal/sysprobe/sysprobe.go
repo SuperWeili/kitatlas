@@ -227,7 +227,7 @@ func mentionsPath(text, dir string) bool {
 
 // IsSharedToolRoot reports whether p is a shared multi-tool container folder that must NEVER be deleted as a whole.
 func IsSharedToolRoot(p string) bool {
-	sl := strings.TrimRight(filepath.ToSlash(strings.ToLower(filepath.Clean(strings.TrimSpace(p)))), "/")
+	sl := strings.TrimRight(strings.ReplaceAll(strings.ToLower(filepath.Clean(strings.TrimSpace(p))), "\\", "/"), "/")
 	if sl == "" || sl == "." {
 		return true
 	}
@@ -266,7 +266,11 @@ func IsProtectedPath(target, homeDir, storeHome string) bool {
 	}
 
 	nt := normKey(clean)
-	slLower := strings.TrimRight(strings.ToLower(filepath.ToSlash(clean)), "/")
+	slLower := strings.TrimRight(strings.ReplaceAll(strings.ToLower(clean), "\\", "/"), "/")
+	// Windows drive root checked OS-independently (e.g. "c:", "d:").
+	if len(slLower) == 2 && slLower[1] == ':' {
+		return true
+	}
 
 	for _, prefix := range []string{
 		"c:/windows", "c:/program files", "c:/program files (x86)", "c:/programdata",
@@ -281,7 +285,9 @@ func IsProtectedPath(target, homeDir, storeHome string) bool {
 	}
 
 	if nh := normKey(homeDir); nh != "" {
-		if nt == nh {
+		ntLow := strings.ToLower(nt)
+		nhLow := strings.ToLower(nh)
+		if ntLow == nhLow {
 			return true
 		}
 		for _, rel := range []string{
@@ -293,7 +299,7 @@ func IsProtectedPath(target, homeDir, storeHome string) bool {
 			".cursor", ".cursor/skills",
 			"scoop", "scoop/apps",
 		} {
-			if nt == nh+"/"+rel {
+			if ntLow == nhLow+"/"+rel {
 				return true
 			}
 		}
