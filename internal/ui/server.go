@@ -1537,6 +1537,8 @@ func (s *Server) buildStateLockedOpts(wsDir string, forceFreshSizes bool) (State
 			}
 			if running || a.Kind == model.KindService || !rr.Exists {
 				webURL, webAlive = sysprobe.DetectWebURL(a)
+			} else {
+				webURL, _ = sysprobe.ExtractWebURL(a)
 			}
 		}
 

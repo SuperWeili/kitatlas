@@ -25,6 +25,7 @@ type persistedSizeCache struct {
 var (
 	bgSizeMu       sync.Mutex
 	bgSizeInFlight = make(map[string]bool)
+	sizeSaveMu     sync.Mutex
 )
 
 // LoadSizeCache loads persisted directory byte counts from $KITATLAS_HOME/sizecache.json into memory.
@@ -64,6 +65,9 @@ func SaveSizeCache(storeHome string) {
 	if strings.TrimSpace(storeHome) == "" {
 		return
 	}
+	sizeSaveMu.Lock()
+	defer sizeSaveMu.Unlock()
+
 	sizeCacheMu.RLock()
 	if len(sizeCache) == 0 {
 		sizeCacheMu.RUnlock()
@@ -213,9 +217,12 @@ func scheduleBackgroundSizeRefresh(paths []string, storeHome string, onUpdated f
 					prev, hadPrev := sizeCache[key]
 					sizeCacheMu.RUnlock()
 
-					// Force fresh measurement for stale/missing path by clearing stale entry first.
-					InvalidateSizeCache(p)
-					fresh := DirSizeBytes(p, 250*time.Millisecond)
+					// Measure fresh without clearing the stale cache entry so UI never flickers to 0 bytes mid-walk.
+					fi, serr := os.Lstat(p)
+					if serr != nil {
+						continue
+					}
+					fresh := measureAndCacheSize(p, fi, 250*time.Millisecond)
 					if !hadPrev || prev.bytes != fresh {
 						changedMu.Lock()
 						changed = true

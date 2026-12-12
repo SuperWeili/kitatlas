@@ -114,9 +114,14 @@ func (s *Store) UpsertManual(asset model.Asset) error {
 	inIsAuto := isAutoCapturedDraft(asset)
 	for i := range assets {
 		sameID := assets[i].ID == asset.ID
-		samePath := inPath != "" && normPath(assets[i].Path) == inPath && assets[i].Kind == asset.Kind
-		sameRoot := inRoot != "" && normPath(assets[i].InstallRoot) == inRoot && assets[i].Kind == asset.Kind
-		sameRootDraft := inRoot != "" && isAutoCapturedDraft(assets[i]) && normPath(assets[i].InstallRoot) == inRoot
+		exPath := normPath(assets[i].Path)
+		samePath := inPath != "" && exPath == inPath && assets[i].Kind == asset.Kind
+		// Only match by InstallRoot if neither side points to two distinct executable paths (protects shared D:\Tools).
+		sameRoot := inRoot != "" && assets[i].Kind == asset.Kind &&
+			(normPath(assets[i].InstallRoot) == inRoot || exPath == inRoot) &&
+			(inPath == "" || exPath == "" || exPath == inPath || exPath == inRoot)
+		sameRootDraft := inRoot != "" && isAutoCapturedDraft(assets[i]) && normPath(assets[i].InstallRoot) == inRoot &&
+			(inPath == "" || exPath == "" || exPath == inPath || exPath == inRoot)
 		sameNameDraft := isAutoCapturedDraft(assets[i]) && strings.EqualFold(strings.TrimSpace(assets[i].Name), strings.TrimSpace(asset.Name))
 		if sameID || samePath || (inIsAuto && sameRoot) || sameRootDraft || sameNameDraft {
 			// Anti-degrade guard: automatic PostToolUse captures must NEVER overwrite an existing

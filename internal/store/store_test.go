@@ -83,3 +83,41 @@ func TestStoreThreeFileSeparationAndMerge(t *testing.T) {
 		t.Fatalf("RemoveManual failed: id=%q ok=%v err=%v", removedID, ok, err)
 	}
 }
+
+func TestUpsertManualDoesNotMergeDistinctBinariesInSharedRoot(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a1 := model.Asset{
+		ID:          "local:app:foo",
+		Name:        "foo",
+		Kind:        model.KindApp,
+		Harness:     "local",
+		Path:        `D:\Tools\foo.exe`,
+		InstallRoot: `D:\Tools`,
+		Tags:        []string{"direct-download"},
+	}
+	a2 := model.Asset{
+		ID:          "local:app:bar",
+		Name:        "bar",
+		Kind:        model.KindApp,
+		Harness:     "local",
+		Path:        `D:\Tools\bar.exe`,
+		InstallRoot: `D:\Tools`,
+		Tags:        []string{"direct-download", "auto-captured"},
+	}
+	if err := st.UpsertManual(a1); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertManual(a2); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := st.LoadRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reg) != 2 {
+		t.Fatalf("distinct executables in shared root must NOT be merged, got %d: %+v", len(reg), reg)
+	}
+}

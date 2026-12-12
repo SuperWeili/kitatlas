@@ -349,6 +349,13 @@ func DirSizeBytes(target string, timeout time.Duration) int64 {
 		return ent.bytes
 	}
 	sizeCacheMu.RUnlock()
+
+	return measureAndCacheSize(clean, fi, timeout)
+}
+
+func measureAndCacheSize(clean string, fi os.FileInfo, timeout time.Duration) int64 {
+	mtime := fi.ModTime().UnixNano()
+	key := normKey(clean)
 	var total int64
 	if !fi.IsDir() {
 		total = fi.Size()
@@ -439,14 +446,13 @@ func ComputeSizesConcurrent(paths []string, workers int, perDirTimeout time.Dura
 	return out
 }
 
-// DetectWebURL finds a local loopback web URL in an asset's metadata and probes whether its port is listening right now.
-func DetectWebURL(a model.Asset) (rawURL string, alive bool) {
+// ExtractWebURL parses a loopback http(s) URL from asset metadata without performing any network dial.
+func ExtractWebURL(a model.Asset) (rawURL string, port string) {
 	candidates := make([]string, 0, len(a.Endpoints)+3)
 	candidates = append(candidates, a.Endpoints...)
 	candidates = append(candidates, a.Usage, a.Notes, a.Path)
 
 	var found string
-	var port string
 	for _, text := range candidates {
 		m := reLocalWebURL.FindStringSubmatch(text)
 		if len(m) >= 2 {
@@ -456,15 +462,23 @@ func DetectWebURL(a model.Asset) (rawURL string, alive bool) {
 		}
 	}
 	if found == "" {
-		return "", false
+		return "", ""
 	}
-	// Validate parsed URL strictly points to loopback.
 	u, err := url.Parse(found)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		return "", false
+		return "", ""
 	}
 	host := strings.ToLower(u.Hostname())
 	if host != "127.0.0.1" && host != "localhost" {
+		return "", ""
+	}
+	return found, port
+}
+
+// DetectWebURL finds a local loopback web URL in an asset's metadata and probes whether its port is listening right now.
+func DetectWebURL(a model.Asset) (rawURL string, alive bool) {
+	found, port := ExtractWebURL(a)
+	if found == "" || port == "" {
 		return "", false
 	}
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", port), 40*time.Millisecond)

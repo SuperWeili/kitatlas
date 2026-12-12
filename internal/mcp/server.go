@@ -75,8 +75,11 @@ func ServeWithOptions(opts ServeOptions, in io.Reader, out io.Writer) error {
 		return err
 	}
 
+	srvCtx, srvCancel := context.WithCancel(context.Background())
+	defer srvCancel()
+
 	if !opts.SkipLiveProbes {
-		go uiSrv.Warmup(context.Background())
+		go uiSrv.Warmup(srvCtx)
 	}
 
 	sc := bufio.NewScanner(in)

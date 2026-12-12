@@ -864,7 +864,7 @@ btn.onclick = () => { S.tab = btn.dataset.tab; S.filter = 'all'; S.locationFilte
 let bootTimer = null;
 window.addEventListener('focus', () => { syncStateIfChanged(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) syncStateIfChanged(); });
-setInterval(() => { if (!document.hidden && document.hasFocus() && !document.querySelector('.backdrop.open')) syncStateIfChanged(); }, 8000);
+setInterval(() => { if (!document.hidden && !document.querySelector('.backdrop.open')) syncStateIfChanged(); }, 8000);
 $('btn-scan').onclick = triggerScan;
 $('btn-cfg').onclick = () => openCfgModal('watch');
 $('btn-retry').onclick = loadState;

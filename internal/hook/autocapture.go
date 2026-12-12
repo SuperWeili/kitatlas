@@ -93,12 +93,15 @@ func TryAutoCapture(opts HandleOptions, det Detection) (CaptureOutcome, error) {
 			Path:        resolvedPath,
 			InstallRoot: det.InstallRoot,
 		}, homeDir, st.HomeDir)
-		if rr.Root != "" {
+		if rr.Root != "" && !rr.IsProtected {
 			resolvedRoot = rr.Root
 		}
 	}
-	if resolvedRoot == "" {
+	if resolvedRoot == "" && det.InstallRoot != "" && !sysprobe.IsProtectedPath(det.InstallRoot, homeDir, st.HomeDir) && !sysprobe.IsSharedToolRoot(det.InstallRoot) {
 		resolvedRoot = det.InstallRoot
+	}
+	if resolvedRoot != "" && (sysprobe.IsProtectedPath(resolvedRoot, homeDir, st.HomeDir) || sysprobe.IsSharedToolRoot(resolvedRoot)) {
+		resolvedRoot = ""
 	}
 
 	assetPath := resolvedPath
