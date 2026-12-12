@@ -28,6 +28,8 @@ func (antigravityAdapter) Plug(opts PlugOptions) ([]Action, error) {
 		"version":     opts.versionOrDefault(),
 		"description": "Local-First AI install manager & asset atlas — auto-record every AI software/MCP/skill install, inspect disk & usage receipts, and one-click deep uninstall.",
 		"logo":        "assets/logo.svg",
+		"author":      "SuperWeili",
+		"homepage":    "https://github.com/SuperWeili/kitatlas",
 		"repository":  "https://github.com/SuperWeili/kitatlas",
 		"suggestedPrompts": []string{
 			"打开 KitAtlas 安装管理看板",

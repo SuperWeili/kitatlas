@@ -189,6 +189,9 @@ kitatlas doctor [--json]
 
 # 启动 stdio MCP 服务（--ui-only 仅暴露 ~35 Token 的 Antigravity 看板入口）
 kitatlas mcp [--ui-only]
+
+# 手动检查 GitHub Release 新版本或 SHA-256 校验一键自更新（按需触发，零后台静默联网）
+kitatlas update [--check] [--json]
 ```
 
 *（可通过 `--home <目录>` 或环境变量 `KITATLAS_HOME` 将档案目录放到任意盘符，例如 `D:\DevHub\kitatlas`。）*

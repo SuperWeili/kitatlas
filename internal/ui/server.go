@@ -31,6 +31,7 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/store"
 	"github.com/SuperWeili/kitatlas/internal/sysprobe"
 	"github.com/SuperWeili/kitatlas/internal/uninstaller"
+	"github.com/SuperWeili/kitatlas/internal/updater"
 )
 
 //go:embed index.html
@@ -178,24 +179,29 @@ type OverviewStats struct {
 
 // Server serves the embedded zero-dependency KitAtlas dashboard and authenticated local REST API.
 type Server struct {
-	opts      Options
-	store     *store.Store
-	token     string
-	preloadJS []byte
-	mu        sync.Mutex
-	revealFn  func(string) error
-	launchFn  func(model.Asset) error
-	stopFn    func(ctx context.Context, root string, pids []int) ([]int, error)
-	termFn    func(string) error
-	scanFn    func(ctx context.Context, opts scanner.Options) (scanner.Result, error)
-	trashFn   func(string) error
-	execFn    func(ctx context.Context, name string, args ...string) ([]byte, error)
-	homeDir   string
+	opts          Options
+	store         *store.Store
+	token         string
+	preloadJS     []byte
+	mu            sync.Mutex
+	revealFn      func(string) error
+	launchFn      func(model.Asset) error
+	stopFn        func(ctx context.Context, root string, pids []int) ([]int, error)
+	termFn        func(string) error
+	scanFn        func(ctx context.Context, opts scanner.Options) (scanner.Result, error)
+	trashFn       func(string) error
+	execFn        func(ctx context.Context, name string, args ...string) ([]byte, error)
+	checkUpdateFn func(ctx context.Context, opts updater.Options) (updater.CheckResult, error)
+	applyUpdateFn func(ctx context.Context, opts updater.Options) (updater.ApplyResult, error)
+	homeDir       string
 }
 
 // StatePayload is the unified initial/refreshed state snapshot returned by GET /api/state and mutations.
 type StatePayload struct {
 	Version           string                      `json:"version"`
+	RepoURL           string                      `json:"repo_url"`
+	ReleasesURL       string                      `json:"releases_url"`
+	IssuesURL         string                      `json:"issues_url"`
 	StoreHome         string                      `json:"store_home"`
 	WorkspaceDir      string                      `json:"workspace_dir,omitempty"`
 	SidecarMode       bool                        `json:"sidecar_mode"`
@@ -244,15 +250,17 @@ func NewServer(opts Options) (*Server, error) {
 	homeDir, _ := os.UserHomeDir()
 
 	return &Server{
-		opts:      opts,
-		store:     st,
-		token:     tok,
-		preloadJS: preload,
-		homeDir:   homeDir,
-		revealFn:  RevealInFileManager,
-		launchFn:  sysprobe.LaunchAsset,
-		stopFn:    sysprobe.StopProcessesInRoot,
-		termFn:    sysprobe.OpenInTerminal,
+		opts:          opts,
+		store:         st,
+		token:         tok,
+		preloadJS:     preload,
+		homeDir:       homeDir,
+		revealFn:      RevealInFileManager,
+		launchFn:      sysprobe.LaunchAsset,
+		stopFn:        sysprobe.StopProcessesInRoot,
+		termFn:        sysprobe.OpenInTerminal,
+		checkUpdateFn: updater.CheckLatest,
+		applyUpdateFn: updater.ApplyUpdate,
 		scanFn: func(ctx context.Context, sopts scanner.Options) (scanner.Result, error) {
 			return scanner.RunAll(ctx, sopts, scanner.DefaultScanners())
 		},
@@ -281,6 +289,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/history", s.requireAuth(s.handleHistory))
 	mux.HandleFunc("/api/history/restore-env", s.requireAuth(s.handleHistoryRestoreEnv))
 	mux.HandleFunc("/api/mcp/toggle", s.requireAuth(s.handleMCPToggle))
+	mux.HandleFunc("/api/update/check", s.requireAuth(s.handleUpdateCheck))
+	mux.HandleFunc("/api/update/apply", s.requireAuth(s.handleUpdateApply))
 	mux.HandleFunc("/api/config", s.requireAuth(s.handleConfig))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1197,6 +1207,62 @@ func (s *Server) handleMCPToggle(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	res, err := s.checkUpdateFn(r.Context(), updater.Options{
+		CurrentVersion: s.opts.Version,
+	})
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	exePath, _ := os.Executable()
+	if realExe, rerr := filepath.EvalSymlinks(exePath); rerr == nil && realExe != "" {
+		exePath = realExe
+	}
+	res, err := s.applyUpdateFn(r.Context(), updater.Options{
+		CurrentVersion: s.opts.Version,
+		BinaryPath:     filepath.Clean(exePath),
+	})
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+		return
+	}
+	if res.Updated {
+		for _, ps := range adapter.InspectStatus(s.homeDir) {
+			if !ps.Plugged {
+				continue
+			}
+			if ads, rerr := adapter.Resolve(ps.Harness); rerr == nil {
+				for _, ad := range ads {
+					_, _ = ad.Plug(adapter.PlugOptions{
+						HomeDir:    s.homeDir,
+						BinaryPath: res.BinaryPath,
+						StoreHome:  s.store.HomeDir,
+						Version:    res.NewVersion,
+					})
+				}
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"result":  res,
+		"message": res.Message,
+	})
+}
+
 func (s *Server) findAssetByID(id string) (model.Asset, bool, error) {
 	assets, err := s.store.LoadAll()
 	if err != nil {
@@ -1597,6 +1663,9 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 
 	return StatePayload{
 		Version:           s.opts.Version,
+		RepoURL:           updater.RepoURL,
+		ReleasesURL:       updater.ReleasesURL,
+		IssuesURL:         updater.IssuesURL,
 		StoreHome:         s.store.HomeDir,
 		WorkspaceDir:      wsDir,
 		SidecarMode:       s.opts.SidecarMode,

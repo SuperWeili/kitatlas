@@ -189,6 +189,9 @@ kitatlas doctor [--json]
 
 # Run stdio MCP server (--ui-only exposes only the ~35-token Antigravity MCP App)
 kitatlas mcp [--ui-only]
+
+# Check for a newer GitHub Release or self-update (SHA-256 verified, opt-in only)
+kitatlas update [--check] [--json]
 ```
 
 *(Pass `--home <dir>` or set `KITATLAS_HOME` to store your atlas on any drive, e.g. `D:\DevHub\kitatlas`.)*

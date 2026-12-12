@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/SuperWeili/kitatlas/internal/adapter"
 	"github.com/SuperWeili/kitatlas/internal/engine"
@@ -22,6 +23,7 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/sysprobe"
 	"github.com/SuperWeili/kitatlas/internal/ui"
 	"github.com/SuperWeili/kitatlas/internal/uninstaller"
+	"github.com/SuperWeili/kitatlas/internal/updater"
 )
 
 var version = "0.5.0-dev"
@@ -70,6 +72,8 @@ func run(rawArgs []string) int {
 		return cmdMCP(homeOverride, rest)
 	case "ui", "dashboard":
 		return cmdUI(homeOverride, rest)
+	case "update", "upgrade":
+		return cmdUpdate(homeOverride, rest)
 	case "version", "-v", "--version":
 		fmt.Printf("kitatlas %s\n", version)
 		return 0
@@ -703,6 +707,85 @@ func cmdUI(homeOverride string, args []string) int {
 		return 1
 	}
 	return 0
+}
+
+func cmdUpdate(homeOverride string, args []string) int {
+	fs := flag.NewFlagSet("update", flag.ContinueOnError)
+	checkOnly := fs.Bool("check", false, "Only check for a newer GitHub Release without installing")
+	asJSON := fs.Bool("json", false, "Output raw JSON result")
+	if err := fs.Parse(reorderFlags(args, map[string]bool{"check": true, "json": true})); err != nil {
+		return 2
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	opts := updater.Options{
+		CurrentVersion: version,
+		BinaryPath:     currentExecutablePath(),
+	}
+	if *checkOnly {
+		res, err := updater.CheckLatest(ctx, opts)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "update check failed: %v\n", err)
+			return 1
+		}
+		if *asJSON {
+			printJSON(res, true)
+			return 0
+		}
+		fmt.Println(res.Message)
+		if res.HasUpdate {
+			fmt.Printf("Release: %s\nRun `kitatlas update` to install (SHA-256 verified).\n", res.ReleaseURL)
+		}
+		return 0
+	}
+
+	res, err := updater.ApplyUpdate(ctx, opts)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "update failed: %v\n", err)
+		return 1
+	}
+	if res.Updated {
+		refreshPluggedHarnesses(homeOverride, res.NewVersion, res.BinaryPath)
+	}
+	if *asJSON {
+		printJSON(res, true)
+		return 0
+	}
+	fmt.Println(res.Message)
+	if res.Updated {
+		fmt.Printf("Binary:  %s\nRelease: %s\n", res.BinaryPath, res.ReleaseURL)
+	}
+	return 0
+}
+
+func refreshPluggedHarnesses(homeOverride, newVersion, binPath string) {
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	st, err := store.Open(homeOverride)
+	if err != nil {
+		return
+	}
+	for _, ps := range adapter.InspectStatus(homeDir) {
+		if !ps.Plugged {
+			continue
+		}
+		ads, err := adapter.Resolve(ps.Harness)
+		if err != nil {
+			continue
+		}
+		for _, ad := range ads {
+			_, _ = ad.Plug(adapter.PlugOptions{
+				HomeDir:    homeDir,
+				BinaryPath: binPath,
+				StoreHome:  st.HomeDir,
+				Version:    newVersion,
+			})
+		}
+	}
 }
 
 func buildPlugOptions(homeOverride string, workspace, withMCP, noSidecar, dryRun bool) (adapter.PlugOptions, error) {

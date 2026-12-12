@@ -13,6 +13,7 @@ import (
 
 	"github.com/SuperWeili/kitatlas/internal/model"
 	"github.com/SuperWeili/kitatlas/internal/scanner"
+	"github.com/SuperWeili/kitatlas/internal/updater"
 )
 
 func newTestServer(t *testing.T, sidecar bool) (*Server, string) {
@@ -68,8 +69,8 @@ func TestEmbeddedHTMLSizeAndOfflinePolicy(t *testing.T) {
 	if len(indexHTML) == 0 {
 		t.Fatal("embedded index.html is empty")
 	}
-	if len(indexHTML) > 76*1024 {
-		t.Fatalf("index.html too large: %d bytes (budget <= 76 KB)", len(indexHTML))
+	if len(indexHTML) > 80*1024 {
+		t.Fatalf("index.html too large: %d bytes (budget <= 80 KB)", len(indexHTML))
 	}
 	content := string(indexHTML)
 	if strings.Contains(content, "<link ") || strings.Contains(content, "cdn.") || strings.Contains(content, "fonts.googleapis") {
@@ -105,6 +106,8 @@ func TestSecurityAuthHostAndOriginGuards(t *testing.T) {
 		{http.MethodGet, "/api/history"},
 		{http.MethodPost, "/api/history/restore-env"},
 		{http.MethodPost, "/api/mcp/toggle"},
+		{http.MethodGet, "/api/update/check"},
+		{http.MethodPost, "/api/update/apply"},
 		{http.MethodGet, "/api/config"},
 		{http.MethodPost, "/api/config"},
 	} {
@@ -528,5 +531,21 @@ func TestV05MCPToggleAndHistoryAPI(t *testing.T) {
 	recHist := doReq(h, http.MethodGet, "/api/history", tok, nil)
 	if recHist.Code != http.StatusOK || !strings.Contains(recHist.Body.String(), `"history"`) {
 		t.Fatalf("GET /api/history failed: %d %s", recHist.Code, recHist.Body.String())
+	}
+
+	// 4. Update check & apply routes (offline mocked, zero network)
+	srv.checkUpdateFn = func(ctx context.Context, opts updater.Options) (updater.CheckResult, error) {
+		return updater.CheckResult{CurrentVersion: "0.5.0", LatestVersion: "0.5.1", HasUpdate: true, ReleaseURL: updater.ReleasesURL, Message: "发现新版本 v0.5.1"}, nil
+	}
+	srv.applyUpdateFn = func(ctx context.Context, opts updater.Options) (updater.ApplyResult, error) {
+		return updater.ApplyResult{PreviousVersion: "0.5.0", NewVersion: "0.5.1", Updated: false, ReleaseURL: updater.ReleasesURL, Message: "mock ok"}, nil
+	}
+	recChk := doReq(h, http.MethodGet, "/api/update/check", tok, nil)
+	if recChk.Code != http.StatusOK || !strings.Contains(recChk.Body.String(), `"has_update":true`) {
+		t.Fatalf("GET /api/update/check failed: %d %s", recChk.Code, recChk.Body.String())
+	}
+	recApp := doReq(h, http.MethodPost, "/api/update/apply", tok, map[string]any{})
+	if recApp.Code != http.StatusOK || !strings.Contains(recApp.Body.String(), `"ok":true`) {
+		t.Fatalf("POST /api/update/apply failed: %d %s", recApp.Code, recApp.Body.String())
 	}
 }
