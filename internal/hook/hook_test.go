@@ -182,11 +182,15 @@ func TestSilentAutoCaptureZeroPerception(t *testing.T) {
 
 	// 1. Direct TryAutoCapture on an extracted archive folder with main exe + uninstaller decoy.
 	installDir := filepath.Join(t.TempDir(), "DemoDesk")
-	exePath := filepath.Join(installDir, "app", "DemoDesk.exe")
+	exeName := "DemoDesk"
+	if filepath.Separator == '\\' {
+		exeName += ".exe"
+	}
+	exePath := filepath.Join(installDir, "app", exeName)
 	if err := os.MkdirAll(filepath.Dir(exePath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(exePath, []byte("exe"), 0o644); err != nil {
+	if err := os.WriteFile(exePath, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	_ = os.WriteFile(filepath.Join(installDir, "unins000.exe"), []byte("unins"), 0o644)
