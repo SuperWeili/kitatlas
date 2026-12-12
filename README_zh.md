@@ -1,214 +1,237 @@
 <div align="center">
 
-# 🗺️ KitAtlas
+<img src="./docs/assets/logo.svg" alt="KitAtlas logo" width="84" height="84" />
 
-**本地优先的 AI 与开发资产统一索引中枢**  
-*一个仅 `~7.3–8.0 MB` 的 Go 单文件二进制：给人类一张可视化全机工具地图，给 AI 一个节省 80%~95% Token 的秒查导航与装完防遗忘插件。*
+# KitAtlas
+
+**让 AI 装过的所有东西，从此都有一本清清楚楚的账。**
+
+*专为 AI 编程助手（**Antigravity**、**Claude Code**、**Codex CLI**、**Cursor**）打造的本地优先单文件 Go 资产图谱与安装管家。*  
+*无感知静默记录 · 原生可视化看板 · 一键多步彻底卸载 · 超低 Token 跨会话共享记忆。*
 
 [![CI](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Zero Secrets](https://img.shields.io/badge/Security-Zero--Secret%20Policy-brightgreen)](#安全与隐私红线)
+[![Zero Secrets](https://img.shields.io/badge/Security-100%25%20Zero--Secret-10b981)](#安全与隐私承诺)
 
 [English](./README.md) | **简体中文**
 
 </div>
 
+<br />
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/dashboard-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/dashboard-light.png" />
+    <img src="./docs/assets/dashboard-light.png" alt="KitAtlas 概览看板" width="940" />
+  </picture>
+</p>
+
 ---
 
 ## 为什么做 KitAtlas？
 
-高频使用 AI 编程工具（**Antigravity**、**Codex CLI**、**Claude Code**、**Cursor**）一段时间后，你的电脑几乎都会变成一座迷宫：
+如果你每天都在用 AI 编程助手，电脑很快就会变成一团糊涂账：
 
-- **Skills、Plugins、MCP、Rules** 散落在 `~/.gemini`、`~/.agents`、`~/.codex`、`~/.claude`、`~/.cursor` 和十几个项目目录里，时间一长连自己都忘了装过什么。
-- **本地运行时、绿色软件和 AI 随手写的小脚本**越堆越多，既忘了目录在哪，也忘了怎么启动、要配什么环境变量。
-- **隐形 Token 税**：臃肿的常驻规则与重复配置的 MCP 每轮对话都在悄悄烧掉几千上万 Token；而 AI 每次找工具都要盲扫目录、试错重试（单次耗费 **1,500–5,000+ Tokens**），甚至把你电脑里早就装好的东西再装一遍。
+- **装完就忘在哪**：让 AI 装了一堆软件、CLI 工具、运行时、MCP、Skill 和插件，分散在 `C:\`、`D:\`、`~/.gemini`、`~/.claude`、`~/.codex`、`~/.cursor` 里——过两周人忘了放哪、怎么启动，AI 也忘了。
+- **每次换对话都在白烧 Token**：切了新目录、开了新对话，或者从 Antigravity 换到 Codex / Cursor，AI 不知道电脑里已经装过某个工具，只能全局瞎翻（白耗 `1,500–5,000+` Token），甚至干脆给你重装一遍。
+- **想清理时不敢删、删不干净**：绿色软件、运行中进程、桌面快捷方式、自启项、`PATH` 环境变量、还有闲置却天天吃上下文 Token 的 MCP 服务，手动打理非常痛苦。
 
-**KitAtlas 用一个仅 `~7.3–8.0 MB` 的单文件原生 Go 程序同时解决人和 AI 的痛点（零外部运行时、零 `node_modules`、零数据库、零联网上报）：**
-
-1. **毫秒级全机 X 光扫描（`kitatlas scan`）**：只读并发扫描 4 大 AI 工具扩展 + 高频开发运行时 + 你的自定义目录，实测仅需 **`~19 ms`**。
-2. **面向 AI 的极省 Token 检索（`kitatlas find <关键词> --ai`）**：约 **`17 ms`** 返回精简 JSON 卡片（仅 `~60–200 Tokens`），直出物理路径、启动命令与所需环境变量键名。
-3. **四端原生插件与装完防遗忘 Hook（`kitatlas plug`）**：一键无损接入 Antigravity / Codex / Claude Code / Cursor，内置 ~18ms 两段式 Hook（`PostToolUse` + `Stop`）确保每次装完软件或写完脚本都补录路径、启动命令与安全卸载步骤。
-4. **内嵌双端零依赖可视化看板（`kitatlas ui`）**：单个 `< 60 KB` 原生 HTML 通过 `//go:embed` 内嵌进二进制，同时驱动**本地浏览器三栏工作台**与 **Antigravity 原生侧边栏面板**（对大模型 **`0` Token** 占用，支持中/英双语与宿主主题联动）。
-5. **Token 膨胀体检 & 路径巡检（`audit` & `doctor`）**：一眼定位重复 MCP、同生态被遮蔽的重复 Skill、超重常驻规则（`> 24 KB`）、断链失效路径与潜在密钥泄露风险。
+**KitAtlas 用一个仅 `~7 MB` 的纯 Go 原生二进制（零 `node_modules`、零数据库、零联网遥测）一次性闭环解决这些问题：**
 
 ---
 
-## 本机实测 X 光报告
+## 核心能力
 
-```text
-  KitAtlas v0.3.0  • Local-First AI & Dev Asset Atlas
-  ──────────────────────────────────────────────────────────────────────
-  ✔ Harnesses: antigravity, codex
-  ✔ Indexed 52 assets in 19ms (100% Read-Only • Zero Secrets Stored)
-  • Store: D:\DevHub\kitatlas
+### 1. 真·无感知自动记录（`~50 ms`，零额外 AI 回合）
+当 AI 在对话中执行安装命令（`winget`、`scoop`、`choco`、`brew`、`npm/pnpm/bun -g`、`pipx`、`uv tool`、`go install`、`cargo install`、`msiexec`、`setup.exe`、压缩包解压、直下 `.exe` 到持久目录，或 MCP / Skill / 插件安装），`PostToolUse` 钩子会在毫秒内自动解析真实入口文件与安装根目录、脱敏原始命令并直接写入 `registry.json`——**不打断对话、不额外耗费 AI 回合、绝不漏记**。
+- 严格忽略项目内的局部依赖安装（`npm install`、`pip install -r`、`go get`、`cargo build`），绝不刷屏。
+- 可通过面板「监控目录」把 `D:\Tools` 等绿色软件目录加入自动发现，自动过滤 `unins*.exe` 等卸载程序噪声。
 
-  ASSET SUMMARY                       TOKEN & HEALTH AUDIT
-  ├─ Skills ............. 31          • Rules (always-on):  ~410 tokens/turn
-  ├─ MCP Servers ........ 3           • MCP baseline est.:  ~2700 tokens/session
-  ├─ Plugins & Rules .... 6           • Skill metadata:     ~3240 tokens/turn
-  ├─ Local Runtimes ..... 7           ✖ Duplicate MCP/Skill: 0 / 2
-  └─ Apps/Scripts/Svcs .. 5           ✔ Broken/Error paths: 0
+### 2. 原生清爽看板 + Antigravity 官方左侧栏 MCP App
+- **一屏看清全局**：3 张大号 KPI 卡、纯内联 SVG **空间与资产环形图**（支持 `按盘符` / `按类别` 切换）、**硬盘占用 Top 5**（`C:` 盘暖琥珀色预警、`D:/E:` 盘蓝色）、最近安装时间线、AI 客户端接入状态与目录分布筛选。
+- **零魔改官方接入 Antigravity 左侧栏**：基于官方 **SEP-1865 MCP App** 协议（`kitatlas mcp --ui-only`），直接常驻 Antigravity 左侧栏（`global`）与右侧栏（`aux_pane`），仅占 **~35 模型 Token**，自动同步宿主浅色/深色主题。
+- **独立浏览器随时打开**：运行 `kitatlas ui` 即可在本机 `127.0.0.1` 打开完全一致的内嵌单页看板（`< 76 KB`，零外部 CDN）。
+- **高频直达操作**：一键启动 / 停止进程、打开本地 Web 界面、在目录打开终端、打开所在目录、展开只读「安装档案」复制启动命令、`Ctrl+K` 全局秒搜。
 
-  Next:  kitatlas ui  |  kitatlas find <query> [--ai]  |  kitatlas plug antigravity --dry-run
-```
+### 3. Geek 级一键多步彻底卸载 + 环境变量安全回滚
+绝不是只把单个 `.exe` 扔进回收站了事。点击 **卸载** 后自动扫描并按安全顺序分步勾选清理：
+1. 精准终止安装根目录内的运行中进程
+2. 优先调用官方卸载器或对应包管理器
+3. 将**整个安装根目录**移入系统回收站（可随时还原；严格拦截系统目录与 `D:\Tools` / `D:\nvm` 等共享父目录防误删）
+4. 清理桌面与开始菜单 `.lnk` 快捷方式、`HKCU\...\Run` 开机自启项
+5. 清理关联用户 `PATH` 片段与工具环境变量——并在「卸载与回滚」弹窗提供**一键增量还原环境变量**（只补回缺失项，绝不覆盖后续新增配置）
+6. 可选清理 `%APPDATA%` / `%LOCALAPPDATA%` 数据目录（**默认不勾选**，防止误删个人数据）
 
-### AI 紧凑检索实测（`~17 ms`，仅 `~65 Tokens`）
+<details>
+<summary><b>展开查看：多步彻底卸载清单 & MCP 原地启停界面</b></summary>
 
+<br />
+
+<p align="center">
+  <img src="./docs/assets/deep-uninstall.png" alt="多步彻底卸载清单预览" width="760" />
+</p>
+
+<p align="center">
+  <img src="./docs/assets/mcp-toggle.png" alt="MCP 原地启停管理" width="760" />
+</p>
+
+</details>
+
+### 4. MCP 原地一键启用 / 停用（零密钥拷贝）
+暂时不用的 MCP 服务可以直接在面板一键 **停用** 以节省上下文 Token，无需删配置、不怕参数丢失。KitAtlas 在原配置文件中原地切换 `"disabled": true`（JSON：Antigravity / Claude / Cursor）或 `enabled = false`（TOML：Codex），自动生成 `.kitatlas.bak` 备份，**原文件里的密钥绝不离开原文件**。
+
+### 5. 跨会话 / 跨 AI 工具超低 Token 检索（`~65 tokens`）
 ```bash
 $ kitatlas find "jdk java" --ai
 {"q":"jdk java","hits":[{"id":"local:runtime:java-17-jdk-17.0.12","kind":"runtime","path":"D:\\jdk17\\jdk-17.0.12","usage":"Set JAVA_HOME=D:\\jdk17\\jdk-17.0.12; run bin\\java.exe -version","summary":"Fixed local JDK 17 runtime for Maven/Gradle builds","env":["JAVA_HOME"],"ok":true}],"total":1}
 ```
 
-### 为什么能省 80%~95% 的探索 Token？
-
-| 方案 | 平时每轮常驻开销 | 找工具时的单次开销 | 腐化 / 重复安装风险 |
+| 方案 | 每轮闲置开销 | 查工具单次开销 | 跨 AI 工具共享 |
 | :--- | :--- | :--- | :--- |
-| 无索引（让 AI 盲扫目录与试错） | `0` | `1,500–5,000+` Tokens | 高（经常重复安装） |
-| 把全部清单塞进全局常驻规则 | `2,000–5,000+` Tokens | `0`（但每轮都在交税） | 高（易撞 24 KB 规则上限） |
-| **KitAtlas（薄 `SKILL.md` + `find --ai`）** | **`~60` Tokens** | **`~65–200` Tokens（一次命中）** | **低（`scan` + `doctor` + Hook）** |
-
----
-
-## 支持自动发现的生态与资产类型
-
-| 生态 / 层级 | 自动扫描范围（100% 只读） |
-| :--- | :--- |
-| **Antigravity (AGY)** | `~/.gemini/config/{skills,plugins,mcp_config.json,config.json}`、`~/.agents/skills`、工作区 `.agents/`、`GEMINI.md`、`AGENTS.md` |
-| **Codex CLI** | `~/.codex/config.toml`（兼容 `$CODEX_HOME`）、`~/.codex/{skills,plugins}`、工作区 `.codex/`、`.codex-plugin/plugin.json` |
-| **Claude Code** | `~/.claude/{skills,plugins,CLAUDE.md}`、`~/.claude.json`、工作区 `.claude/`、`.mcp.json`、`CLAUDE.md`、`.claude-plugin/plugin.json` |
-| **Cursor** | `~/.cursor/{skills,mcp.json}`、工作区 `.cursor/{rules/*.mdc,skills,mcp.json}`、`.cursorrules`、`.cursor-plugin/plugin.json` |
-| **本机高频运行时** | 精选 ~25 个开发工具链（`node`/`nvm`、`java`/`JAVA_HOME`、`go`/`GOROOT`、`python`/`uv`、`rust`/`cargo`、`git`、`gh`、`docker`、`ffmpeg`、`kubectl` 等），自动解析真实物理目录，绝不夹杂无关消费软件噪音 |
-| **自定义监控目录** | 在 `config.yaml` 中声明 `watch_dirs`（自动提取脚本头部注释作为用途摘要） |
+| 不建索引（让 AI 盲翻硬盘） | `0` | `1,500–5,000+` tokens | 无（经常重复安装） |
+| 把整机列表塞进全局 Rules | `2,000–5,000+` tokens | `0`（每轮白扣） | 严重挤压上下文 |
+| **KitAtlas（`SKILL.md` + `find --ai` + Hook）** | **`~60` tokens** | **`~65–200` tokens** | **4 大 AI 客户端共用同一份本地档案** |
 
 ---
 
 ## 快速开始
 
-### 方式一：`npx` 零安装即用（带 SHA-256 校验的极薄启动器）
+### 1. 安装
 
+**方式一：直接下载预编译单文件（推荐）**  
+前往 [GitHub Releases](https://github.com/SuperWeili/kitatlas/releases) 下载对应系统与架构（Windows / macOS / Linux，`amd64` / `arm64`）压缩包，校验 `checksums.txt` 后放入 `PATH` 即可。
+
+**方式二：通过 Go 安装（Go 1.24+）**
+```bash
+go install github.com/SuperWeili/kitatlas/cmd/kitatlas@latest
+```
+
+**方式三：源码编译**
+```bash
+git clone https://github.com/SuperWeili/kitatlas.git
+cd kitatlas
+go build -trimpath -ldflags="-s -w" -o kitatlas ./cmd/kitatlas
+```
+
+**方式四：通过 `npx` 零安装体验（自动 SHA-256 校验）**
 ```bash
 npx kitatlas scan
 npx kitatlas ui
 ```
 
-*(首次运行自动从 GitHub Releases 拉取对应系统的原生 Go 单文件并强制校验 SHA-256，缓存至 `$KITATLAS_HOME/bin`，无任何 `postinstall` 脚本。)*
-
-### 方式二：GitHub Releases 直接下载单文件
-
-前往 [GitHub Releases](https://github.com/SuperWeili/kitatlas/releases) 下载对应系统与架构（Windows / macOS / Linux，`amd64` / `arm64`）压缩包并核对 `checksums.txt`，解压后放入 `PATH` 即可。
-
-### 方式三：从源码编译（需要 Go 1.24+）
+### 2. 一键接入你的 AI 助手
 
 ```bash
-git clone https://github.com/SuperWeili/kitatlas.git
-cd kitatlas
-go build -trimpath -ldflags="-s -w" -o bin/kitatlas ./cmd/kitatlas
+# 先预览将写入的文件（零修改）
+kitatlas plug antigravity --dry-run
+
+# 接入 Antigravity（左侧栏 MCP App + Skill + 4 行精简规则 + 无感知自动记录 Hook）
+kitatlas plug antigravity
+
+# 按需同时接入 Codex CLI / Claude Code / Cursor，共享同一份安装档案
+kitatlas plug codex
+kitatlas plug claude
+kitatlas plug cursor
+# 或一键接入本机已检测到的全部客户端：
+kitatlas plug all
 ```
+
+### 3. 打开可视化看板
+
+- **在 Antigravity 内**：直接点击左侧栏 **KitAtlas**（或右侧栏 `+` 菜单）。
+- **独立浏览器**：
+  ```bash
+  kitatlas ui
+  ```
 
 ---
 
-## 核心命令一览
+## 支持的 AI 客户端与发现层
+
+| 客户端 / 发现层 | 自动只读扫描范围 | 无感知自动记录 |
+| :--- | :--- | :---: |
+| **Antigravity** | `~/.gemini/config/{skills,plugins,mcp_config.json,config.json}`、`~/.agents/skills`、工作区 `.agents/`、`GEMINI.md`、`AGENTS.md` | 支持（+ 左侧栏 MCP App） |
+| **Claude Code** | `~/.claude/{skills,plugins,CLAUDE.md}`、`~/.claude.json`、工作区 `.claude/`、`.mcp.json`、`CLAUDE.md` | 支持 |
+| **Codex CLI** | `~/.codex/config.toml`（或 `$CODEX_HOME`）、`~/.codex/{skills,plugins}`、工作区 `.codex/` | 支持 |
+| **Cursor** | `~/.cursor/{skills,mcp.json}`、工作区 `.cursor/{rules/*.mdc,skills,mcp.json}`、`.cursorrules` | Rules + Skill |
+| **本地运行时** | 精选高频开发工具链（`node`/`nvm`、`java`、`go`、`python`/`uv`、`rust`/`cargo`、`git`、`gh`、`docker`、`ffmpeg`、`adb`、`kubectl` 等） | — |
+| **监控目录** | 用户自定义本地目录（如 `D:\Tools`），自动过滤卸载程序等噪声文件 | 自动发现 |
+
+---
+
+## 常用 CLI 命令
 
 ```bash
-# 1. 全机只读并发扫描并输出 X 光摘要
+# 并发只读扫描并输出终端概览
 kitatlas scan [--json] [--workspace DIR]
 
-# 2. 毫秒级检索（默认人类卡片；--ai 输出极简 JSON；加 --full 含卸载步骤与备忘）
-kitatlas find [关键词] [--ai] [--full] [--json] [--kind 类型] [--harness 生态] [--limit 数量] [--all]
+# 极速检索（默认人类卡片，加 --ai 输出超短 JSON）
+kitatlas find [QUERY] [--ai] [--full] [--kind KIND] [--harness HARNESS] [--limit N]
 
-# 2.5 查看完整资产身份证 / 打印 100% 安全只读卸载指引
-kitatlas show <id或名称> [--ai]
-kitatlas uninstall <id或名称> [--clean-record]
-
-# 3. 登记本机软件、运行时、本地服务或可复用脚本（含卸载方式与来源）
-kitatlas add --name "Java 17 (JDK 17.0.12)" --kind runtime --path "D:\jdk17\jdk-17.0.12" \
-  --summary "本地固化 JDK 17 构建环境" \
-  --usage "Set JAVA_HOME=D:\jdk17\jdk-17.0.12; run bin\java.exe -version" \
-  --uninstall "删除 D:\jdk17\jdk-17.0.12 并清理 JAVA_HOME" \
-  --method "zip-extract" --installed-by "antigravity" \
-  --tags "java,jdk17,maven,gradle" \
-  --env "JAVA_HOME"
-
-# 3.4 启动内嵌双端本地可视化看板（自动打开 127.0.0.1 随机端口，关闭即退出零常驻）
+# 启动本机内嵌可视化看板（仅监听 127.0.0.1 + 临时会话 Token）
 kitatlas ui [--port N] [--no-open]
 
-# 3.5 一键无损安装 / 卸载 4 大 AI 工具原生插件（含 18ms 防遗忘 Hook、Antigravity 侧边栏面板与可选 2 工具 MCP）
-kitatlas plug <antigravity|codex|claude|cursor|all> [--dry-run] [--with-mcp] [--no-sidecar] [--workspace]
+# 接入 / 卸载各 AI 客户端原生插件（修改前自动生成 .kitatlas.bak 备份）
+kitatlas plug <antigravity|codex|claude|cursor|all> [--dry-run] [--with-mcp] [--workspace]
 kitatlas unplug <antigravity|codex|claude|cursor|all> [--dry-run] [--workspace]
 
-# 4. 删除一条手动登记项
-kitatlas rm <id或名称>
+# 手动登记、查看档案或安全移除记录
+kitatlas add --name "My CLI" --kind app --path "/path/to/bin" --root "/path/to/app" --usage "mycli --help"
+kitatlas show <id-or-name> [--ai]
+kitatlas uninstall <id-or-name> [--clean-record]
+kitatlas rm <id-or-name>
 
-# 5. Token 膨胀体检与重复 MCP 检测
+# 审计基线 Token 占用、重复 MCP/Skill、失效路径与密钥健康
 kitatlas audit [--json]
-
-# 6. 路径失效与密钥卫生健康巡检
 kitatlas doctor [--json]
+
+# 启动 stdio MCP 服务（--ui-only 仅暴露 ~35 Token 的 Antigravity 看板入口）
+kitatlas mcp [--ui-only]
 ```
+
+*（可通过 `--home <目录>` 或环境变量 `KITATLAS_HOME` 将档案目录放到任意盘符，例如 `D:\DevHub\kitatlas`。）*
 
 ---
 
-## 本地三文件存储设计
-
-数据默认存放在 `~/.kitatlas`，也可通过环境变量 **`KITATLAS_HOME`** 重定向至任意盘符（例如 Windows 下设置 `KITATLAS_HOME=D:\DevHub\kitatlas`）：
+## 本地优先数据目录结构
 
 ```text
-$KITATLAS_HOME/
-├── config.yaml          # 用户扫描策略：watch_dirs、disabled_scanners、ignore_patterns、自定义脱敏正则
-├── registry.json        # 人工/AI 显式登记的软件与脚本清单（人类可读、零密钥，可直接纳入 Git 备份）
-└── snapshot.auto.json   # 自动发现缓存，随时可由 `kitatlas scan` 无损重建，绝不覆盖你的手工备注
-```
-
-`config.yaml` 示例：
-
-```yaml
-schema_version: 1
-watch_dirs:
-  - path: "D:\\Tools"
-    kind: app
-    max_depth: 2
-  - path: "D:\\DevHub\\scripts"
-    kind: script
-    max_depth: 2
-disabled_scanners: []
-ignore_patterns: [".git", "node_modules", "__pycache__", ".venv"]
-extra_redact_patterns: []
+$KITATLAS_HOME/          # 默认：~/.kitatlas
+├── config.yaml          # 监控目录、忽略规则、自定义脱敏正则
+├── registry.json        # 自动捕获与登记的安装档案（零密钥、可直接 Git 备份）
+├── snapshot.auto.json   # 自动扫描缓存（可随时由 kitatlas scan 重建）
+├── history.json         # 最近卸载明细与非密钥环境变量回滚记录（最多 50 条）
+└── backups/             # 修改用户环境变量前的自动快照备份
 ```
 
 ---
 
-## 安全与隐私红线
+## 安全与隐私承诺
 
-- **100% 本地优先 & 零遥测**：不发任何外网请求，不收集任何使用数据。
-- **默认严格只读**：`scan`、`find`、`audit`、`doctor` 绝不修改你原有的任何 IDE/Agent 配置文件。
-- **Zero-Secret 强制脱敏策略（`internal/redact` 单测语句覆盖率 `100.0%`）**：
-  - 读取 MCP 的 `env` / `headers` 时**仅提取键名（`env_keys`）**，环境变量值在内存中当场丢弃，绝不落盘。
-  - 自动擦除主流服务商密钥（`sk-*`、`ghp_*`、`github_pat_*`、`AIza*`、`xox*`、`AKIA*`、JWT）、`Bearer`/`Basic` 认证头、`--token`/`--api-key`/`--password` 命令行参数、行内 `KEY=value` 赋值以及 URL 账密，统一替换为 `<REDACTED>`。
-  - `kitatlas doctor` 会持续巡检手工编辑的登记册，一旦发现可疑明文密钥立刻标红告警。
-
----
-
-## 极简架构与扩展口子
-
-KitAtlas 刻意保持极致克制（**仅 2 个外部 Go 解析依赖**，零重型 CLI/前端框架），同时留出了极其干净的扩展接口：
-
-- **内部 `Scanner` 微接口**（[internal/scanner/scanner.go](internal/scanner/scanner.go)）：仅需实现 `ID()` 和 `Scan(ctx, opts)` 两个方法，约 80 行代码即可新增对 Windsurf / Zed / OpenCode / Nix 的支持。
-- **零代码 `config.yaml` 扩展**：随时声明新的本地软件/脚本监控目录和补充脱敏正则。
-- **版本化 `schema_version: 1` + `ext` 字段**：为后续跨 Agent 原生插件、侧边栏可视化面板与外部跨语言扩展留足向后兼容契约。
-
-欢迎阅读 [CONTRIBUTING.md](./CONTRIBUTING.md)，20 分钟即可提交你的第一个新生态扫描器 PR！
+- **100% 本地优先 & 零遥测**：绝不发起任何外部遥测或数据上报。
+- **Zero-Secret 零密钥红线（`internal/redact` 维持 `100.0%` 语句覆盖率，CI 强制卡点）**：
+  - 扫描 MCP 的 `env` / `headers` 时**仅提取键名**，值在内存中立刻丢弃。
+  - 自动擦除常见服务商密钥（`sk-*`、`ghp_*`、`github_pat_*`、`AIza*`、`xox*`、`AKIA*`、JWT）、`Bearer`/`Basic` 认证头、命令行密钥参数、行内 `KEY=value` 密钥与 URL 账密，统一替换为 `<REDACTED>`。
+  - 卸载历史在落盘前同样严格过滤含密钥变量名及疑似密钥值。
+- **本机 Web 纵深防御**：仅绑定 `127.0.0.1`，强制校验 `Host`、`Origin`、严格 CSP 与常量时间 Token 鉴权。
+- **受保护目录硬拦截**：严禁对系统根目录、盘符根目录、用户主目录及共享父目录（如 `D:\Tools`、`D:\nvm`、`D:\gopath`）执行目录级删除。
 
 ---
 
-## 开源演进路线（Roadmap）
+## 演进路线
 
-- [x] **Stage 1（`v0.1.0`）— 极简 Go 底座**：`scan`、`find [--ai]`、`add`/`rm`、`audit`、`doctor`；Antigravity / Codex / Claude Code / Cursor / 本机运行时 / 自定义目录 6 大扫描器；100% 单测覆盖脱敏引擎（单文件 ~3.7 MB，`< 20 ms` 检索）
-- [x] **Stage 2（`v0.2.0`）— 多端原生 AI 插件**：完整资产身份证（`uninstall`/`install_method`/`installed_by`/`notes` + 安全只读 `show`/`uninstall`）、4 端无损插件安装/卸载（`--dry-run` 预览 + `.kitatlas.bak` 备份）、~18ms 两段式防遗忘 Hook（`PostToolUse` 静默捕安装 + `Stop` 单次防死循环补录）与可选极简 2 工具 Stdio MCP Server（单文件仅 ~3.88 MB，零新增依赖）
-- [x] **Stage 3（`v0.3.0`）— 内嵌零依赖双端可视化与开源发布套件**：单个 `< 60 KB` 原生 HTML（`//go:embed`，中/英双语、暗/亮与 Antigravity 宿主主题自动联动）同时驱动 `kitatlas ui` 本地浏览器工作台与 Antigravity 原生侧边栏面板（对大模型 `0` Token 占用）+ 6 平台 GitHub Releases 自动流水线与 SHA-256 校验的极薄 `npx kitatlas` 包装器
+- [x] **v0.1.0 — 极简 Go 核心引擎**：4 客户端并发扫描、`find --ai`、`audit`/`doctor`、100% 覆盖 Zero-Secret 脱敏
+- [x] **v0.2.0 — 多客户端原生插件与钩子**：`plug`/`unplug`、资产档案卡、双阶段防遗忘 Hook、轻量 stdio MCP
+- [x] **v0.3.0 — 内嵌零依赖看板与发布体系**：单页内嵌 UI（`//go:embed`）+ 6 平台 Release 构建 + `npx` 校验启动器
+- [x] **v0.4.0–v0.4.2 — AI 安装管家与官方左侧栏**：安装根目录与体积引擎、Geek 级多步彻底卸载、Antigravity 官方 SEP-1865 左侧栏 MCP App、纯 SVG 环形图与浅/深色精修
+- [x] **v0.5.0 — 无感知闭环与日常打理**：`~50 ms` `PostToolUse` 静默直写、监控目录配置与噪声过滤、卸载历史与增量环境变量一键回滚、MCP 原地零密钥启停
 
 ---
 
-## 开源协议
+## 参与贡献与开源协议
 
-[MIT](./LICENSE)
+欢迎提交 Issue 或 PR（尤其是扩展新 AI 客户端扫描器，接口仅 2 个方法，详见 [CONTRIBUTING.md](./CONTRIBUTING.md)）。
+
+基于 [MIT License](./LICENSE) 开源。

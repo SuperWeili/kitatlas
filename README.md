@@ -1,214 +1,237 @@
 <div align="center">
 
-# 🗺️ KitAtlas
+<img src="./docs/assets/logo.svg" alt="KitAtlas logo" width="84" height="84" />
 
-**Local-First AI & Dev Asset Atlas**  
-*One single native Go binary (`~7.3–8.0 MB`) giving humans a unified visual asset map and AI agents a token-saving local index + automatic post-install tracker.*
+# KitAtlas
+
+**Never lose track of what your AI installed.**
+
+*A local-first, single-binary Go asset atlas & install manager for AI coding agents (**Antigravity**, **Claude Code**, **Codex CLI**, **Cursor**).*  
+*Silent zero-perception install tracking · Native visual dashboard · One-click deep uninstall · Ultra-low-token AI memory.*
 
 [![CI](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Zero Secrets](https://img.shields.io/badge/Security-Zero--Secret%20Policy-brightgreen)](#security--privacy-guarantees)
+[![Zero Secrets](https://img.shields.io/badge/Security-100%25%20Zero--Secret-10b981)](#security--privacy-guarantees)
 
 **English** | [简体中文](./README_zh.md)
 
 </div>
 
+<br />
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/dashboard-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/dashboard-light.png" />
+    <img src="./docs/assets/dashboard-light.png" alt="KitAtlas Dashboard Overview" width="940" />
+  </picture>
+</p>
+
 ---
 
 ## Why KitAtlas?
 
-If you use AI coding agents (**Antigravity**, **Codex CLI**, **Claude Code**, **Cursor**) every day, your machine quickly turns into an unindexed maze:
+If you work with AI coding agents every day, software and extensions pile up fast:
 
-- **Skills, Plugins, MCP servers, and Rules** scatter across `~/.gemini`, `~/.agents`, `~/.codex`, `~/.claude`, `~/.cursor`, and dozens of project folders.
-- **Local runtimes, portable apps, and AI-written utility scripts** accumulate on disk until neither you nor your AI remembers where they live or how to launch them.
-- **Hidden Token Tax**: Always-on rules and duplicate MCP servers quietly burn thousands of context tokens every session, while agents waste **1,500–5,000+ tokens** blindly searching directories or reinstalling tools you already have.
+- **Invisible clutter**: Your AI installs CLIs, portable apps, runtimes, MCP servers, plugins, and skills across `C:\`, `D:\`, `~/.gemini`, `~/.claude`, `~/.codex`, and `~/.cursor` — weeks later, neither you nor the AI remembers where anything lives or how to launch it.
+- **Wasted tokens on every new session**: Switching directories, starting a fresh chat, or moving from Antigravity to Codex/Cursor forces the agent to blindly search your disk (`1,500–5,000+` tokens) or reinstall tools you already have.
+- **Painful cleanup**: Removing a tool often leaves behind running processes, desktop shortcuts, autostart registry keys, stale `PATH` entries, or unused MCP servers quietly burning context tokens.
 
-**KitAtlas solves both sides with a single `~7.3–8.0 MB` native Go binary — zero external runtimes, zero `node_modules`, zero databases, zero telemetry:**
-
-1. **10-Second Machine X-Ray (`kitatlas scan`)** — Concurrently discovers AI extensions across 4 harnesses + curated developer runtimes + your custom directories in `~20 ms`.
-2. **Ultra-Low-Token Lookup for AI (`kitatlas find <query> --ai`)** — Returns a laser-focused JSON card (`~60–200 tokens`, `~17 ms`) with exact paths, launch commands, and required env keys.
-3. **Anti-Forgetting Multi-Harness Plugins (`kitatlas plug`)** — Installs native Skills, 4-line rules, and a `~18 ms` two-stage Hook (`PostToolUse` + `Stop`) across Antigravity, Codex CLI, Claude Code, and Cursor so every newly installed tool is recorded with launch & safe uninstall steps.
-4. **Embedded Dual-Mode Visual Dashboard (`kitatlas ui`)** — One `< 60 KB` zero-framework HTML dashboard embedded via `//go:embed` powering both a full local browser workbench AND a native Antigravity Auxiliary Sidecar Panel (**0 LLM tokens**, ~6 MB idle RAM).
-5. **Token Bloat & Drift Auditor (`audit` & `doctor`)** — Surfaces duplicate MCPs, shadowed skills, oversized always-on rules (`> 24 KB`), broken paths, and secret hygiene issues.
+**KitAtlas fixes the entire lifecycle in one stripped native Go binary (`~7 MB`, zero `node_modules`, zero databases, zero telemetry):**
 
 ---
 
-## Real-Machine X-Ray Output
+## Key Features
 
-```text
-  KitAtlas v0.3.0  • Local-First AI & Dev Asset Atlas
-  ──────────────────────────────────────────────────────────────────────
-  ✔ Harnesses: antigravity, codex
-  ✔ Indexed 52 assets in 19ms (100% Read-Only • Zero Secrets Stored)
-  • Store: ~/.kitatlas
+### 1. Zero-Perception Silent Auto-Capture (`~50 ms`)
+When your AI runs an install command (`winget`, `scoop`, `choco`, `brew`, `npm/pnpm/bun -g`, `pipx`, `uv tool`, `go install`, `cargo install`, `msiexec`, `setup.exe`, archive extraction, direct `.exe` downloads, or MCP/Skill/Plugin installs), KitAtlas's `PostToolUse` hook resolves the true binary & install root on disk, scrubs all secrets, and writes the full install receipt directly into `registry.json` — **zero extra AI turns, zero nagging, zero missed installs**.
+- Project-local dependency installs (`npm install`, `pip install -r`, `go get`, `cargo build`) are strictly ignored.
+- Add custom portable-app folders (e.g. `D:\Tools`) via **Watch Directories** to auto-discover manually unpacked tools while filtering out `unins*.exe` noise.
 
-  ASSET SUMMARY                       TOKEN & HEALTH AUDIT
-  ├─ Skills ............. 31          • Rules (always-on):  ~410 tokens/turn
-  ├─ MCP Servers ........ 3           • MCP baseline est.:  ~2700 tokens/session
-  ├─ Plugins & Rules .... 6           • Skill metadata:     ~3240 tokens/turn
-  ├─ Local Runtimes ..... 7           ✖ Duplicate MCP/Skill: 0 / 2
-  └─ Apps/Scripts/Svcs .. 5           ✔ Broken/Error paths: 0
+### 2. Native Dashboard + Antigravity Left-Sidebar MCP App
+- **Overview at a glance**: 3 KPI cards, pure-SVG **Disk & Category Donut** (`Drive` / `Category` toggle), **Top 5 Disk Consumers** with warm-amber `C:` drive warnings, recent AI installs, AI harness plug status, and clickable folder distribution.
+- **Native Antigravity Integration (Zero Hacks / Zero CDP Injection)**: Ships an official **SEP-1865 MCP App** (`kitatlas mcp --ui-only`) adding **KitAtlas** directly to Antigravity's left sidebar (`global`) and side pane (`aux_pane`) at **~35 model tokens**, with automatic Light/Dark host theme sync.
+- **Standalone Browser Mode**: Run `kitatlas ui` anytime for the exact same embedded `< 76 KB` zero-dependency dashboard on `127.0.0.1` with an ephemeral session token.
+- **Instant Actions**: Launch apps, open live local Web UIs, stop running processes, open folder or terminal at the install root, copy launch commands, and press `Ctrl+K` for instant search.
 
-  Next:  kitatlas ui  |  kitatlas find <query> [--ai]  |  kitatlas plug antigravity --dry-run
-```
+### 3. Geek-Grade Multi-Step Deep Uninstall & Safe Env Rollback
+No more dropping a single `.exe` into the bin and leaving a mess behind. Clicking **Uninstall** runs a transparent, interactive checklist in safe order:
+1. Terminate running processes strictly inside the install root
+2. Invoke official uninstaller / package manager when applicable
+3. Move the **entire install root** to the OS Recycle Bin / Trash (always reversible; OS & shared toolchain dirs are strictly protected)
+4. Clean Desktop / Start Menu `.lnk` shortcuts and `HKCU\...\Run` autostart entries
+5. Clean matching User `PATH` segments & tool env vars — with **one-click incremental Env Rollback** in the History modal (restores only removed entries, never clobbers newer `PATH` changes)
+6. Optional `%APPDATA%` / `%LOCALAPPDATA%` cleanup (**unchecked by default** to prevent accidental data loss)
 
-### AI-Optimized Compact Lookup (`~17 ms`, `~65 tokens`)
+<details>
+<summary><b>Preview: Deep Uninstall Checklist & In-Place MCP Toggle</b></summary>
 
+<br />
+
+<p align="center">
+  <img src="./docs/assets/deep-uninstall.png" alt="Multi-step deep uninstall checklist" width="760" />
+</p>
+
+<p align="center">
+  <img src="./docs/assets/mcp-toggle.png" alt="In-place MCP enable/disable toggle" width="760" />
+</p>
+
+</details>
+
+### 4. In-Place MCP Enable / Disable (Zero-Secret-Copy)
+Pause noisy MCP servers to save context tokens without deleting your configuration or touching credentials. KitAtlas toggles `"disabled": true` (JSON: Antigravity / Claude / Cursor) or `enabled = false` (TOML: Codex) **in place** with automatic `.kitatlas.bak` backups — **no secret ever leaves your original config file**.
+
+### 5. Ultra-Low-Token Cross-Session AI Memory (`~65 tokens`)
 ```bash
 $ kitatlas find "jdk java" --ai
 {"q":"jdk java","hits":[{"id":"local:runtime:java-17-jdk-17.0.12","kind":"runtime","path":"D:\\jdk17\\jdk-17.0.12","usage":"Set JAVA_HOME=D:\\jdk17\\jdk-17.0.12; run bin\\java.exe -version","summary":"Fixed local JDK 17 runtime for Maven/Gradle builds","env":["JAVA_HOME"],"ok":true}],"total":1}
 ```
 
-### Why It Saves 80–95% of Discovery Tokens
-
-| Strategy | Idle Cost / Turn | Cost When Looking Up a Tool | Risk of Drift / Reinstall |
+| Strategy | Idle Cost / Turn | Lookup Cost | Cross-Agent Sharing |
 | :--- | :--- | :--- | :--- |
-| No index (agent guesses & searches disk) | `0` | `1,500–5,000+` tokens | High (frequently reinstalls tools) |
-| Dump full inventory into global Rules | `2,000–5,000+` tokens | `0` (already paid every turn) | High (hits 24 KB rule caps) |
-| **KitAtlas (`SKILL.md` + `find --ai`)** | **`~60` tokens** | **`~65–200` tokens (1 hit)** | **Low (`scan` + `doctor` + Hook)** |
+| No index (agent searches disk blindly) | `0` | `1,500–5,000+` tokens | None (frequently reinstalls) |
+| Dump full inventory into global Rules | `2,000–5,000+` tokens | `0` (paid every turn) | Bloats context window |
+| **KitAtlas (`SKILL.md` + `find --ai` + Hook)** | **`~60` tokens** | **`~65–200` tokens** | **Shared local ledger across all 4 harnesses** |
 
 ---
 
-## Supported AI Harnesses & Asset Types
+## Quick Start
 
-| Harness / Layer | Auto-Discovered Paths (100% Read-Only) |
-| :--- | :--- |
-| **Antigravity** | `~/.gemini/config/{skills,plugins,mcp_config.json,config.json}`, `~/.agents/skills`, workspace `.agents/`, `GEMINI.md`, `AGENTS.md` |
-| **Codex CLI** | `~/.codex/config.toml` (or `$CODEX_HOME`), `~/.codex/{skills,plugins}`, workspace `.codex/`, `.codex-plugin/plugin.json` |
-| **Claude Code** | `~/.claude/{skills,plugins,CLAUDE.md}`, `~/.claude.json`, workspace `.claude/`, `.mcp.json`, `CLAUDE.md`, `.claude-plugin/plugin.json` |
-| **Cursor** | `~/.cursor/{skills,mcp.json}`, workspace `.cursor/{rules/*.mdc,skills,mcp.json}`, `.cursorrules`, `.cursor-plugin/plugin.json` |
-| **Local Runtimes** | Curated ~25 high-signal dev toolchains (`node`/`nvm`, `java`/`JAVA_HOME`, `go`/`GOROOT`, `python`/`uv`, `rust`/`cargo`, `git`, `gh`, `docker`, `ffmpeg`, `kubectl`, etc.) — zero consumer-app noise |
-| **Custom Watch Dirs** | User-configured `watch_dirs` in `config.yaml` (auto-extracts script header comments as summaries) |
+### 1. Install
 
----
+**Option A — Pre-built Single Binary (Recommended)**  
+Download the archive for Windows / macOS / Linux (`amd64` / `arm64`) from [GitHub Releases](https://github.com/SuperWeili/kitatlas/releases), verify `checksums.txt`, and place `kitatlas` on your `PATH`.
 
-## Installation
+**Option B — Go Install (Go 1.24+)**
+```bash
+go install github.com/SuperWeili/kitatlas/cmd/kitatlas@latest
+```
 
-### Option 1: Zero-Install via `npx` (SHA-256 Verified Thin Launcher)
+**Option C — Build from Source**
+```bash
+git clone https://github.com/SuperWeili/kitatlas.git
+cd kitatlas
+go build -trimpath -ldflags="-s -w" -o kitatlas ./cmd/kitatlas
+```
 
+**Option D — Zero-Install via `npx` (SHA-256 Verified Thin Launcher)**
 ```bash
 npx kitatlas scan
 npx kitatlas ui
 ```
 
-*(Downloads the exact pre-built native Go binary for Windows / macOS / Linux from GitHub Releases on first run, verifies its SHA-256 checksum, and caches it locally in `$KITATLAS_HOME/bin`.)*
-
-### Option 2: Pre-Built Single Binary (GitHub Releases)
-
-Download the archive for your OS/CPU (`windows`/`darwin`/`linux`, `amd64`/`arm64`) from [GitHub Releases](https://github.com/SuperWeili/kitatlas/releases), verify `checksums.txt`, and place `kitatlas` on your `PATH`.
-
-### Option 3: Build from Source (Go 1.24+)
+### 2. Connect Your AI Agents (One Command)
 
 ```bash
-git clone https://github.com/SuperWeili/kitatlas.git
-cd kitatlas
-go build -trimpath -ldflags="-s -w" -o bin/kitatlas ./cmd/kitatlas
+# Preview changes first (zero writes)
+kitatlas plug antigravity --dry-run
+
+# Connect Antigravity (left-sidebar MCP App + Skill + 4-line Rule + Silent Auto-Capture Hook)
+kitatlas plug antigravity
+
+# Also share the same local atlas with Claude Code, Codex CLI, or Cursor
+kitatlas plug codex
+kitatlas plug claude
+kitatlas plug cursor
+# Or connect all detected harnesses at once:
+kitatlas plug all
 ```
+
+### 3. Open the Dashboard
+
+- **In Antigravity**: Click **KitAtlas** directly in the left sidebar (or `+` side pane).
+- **In any browser**:
+  ```bash
+  kitatlas ui
+  ```
 
 ---
 
-## Commands
+## Supported AI Harnesses & Discovery Layers
+
+| Harness / Layer | Auto-Discovered Paths (100% Read-Only) | Auto-Capture Hook |
+| :--- | :--- | :---: |
+| **Antigravity** | `~/.gemini/config/{skills,plugins,mcp_config.json,config.json}`, `~/.agents/skills`, workspace `.agents/`, `GEMINI.md`, `AGENTS.md` | Yes (+ Sidebar MCP App) |
+| **Claude Code** | `~/.claude/{skills,plugins,CLAUDE.md}`, `~/.claude.json`, workspace `.claude/`, `.mcp.json`, `CLAUDE.md` | Yes |
+| **Codex CLI** | `~/.codex/config.toml` (or `$CODEX_HOME`), `~/.codex/{skills,plugins}`, workspace `.codex/` | Yes |
+| **Cursor** | `~/.cursor/{skills,mcp.json}`, workspace `.cursor/{rules/*.mdc,skills,mcp.json}`, `.cursorrules` | Rules + Skill |
+| **Local Runtimes** | Curated dev toolchains (`node`/`nvm`, `java`, `go`, `python`/`uv`, `rust`/`cargo`, `git`, `gh`, `docker`, `ffmpeg`, `adb`, `kubectl`, etc.) | — |
+| **Watch Directories** | User-configured local folders (e.g. `D:\Tools`) with automatic uninstaller-noise filtering | Auto-scan |
+
+---
+
+## CLI Reference
 
 ```bash
-# Full concurrent read-only scan + X-ray dashboard
+# Concurrent read-only scan + terminal summary
 kitatlas scan [--json] [--workspace DIR]
 
-# Fast search (human cards by default; ultra-compact JSON with --ai; add --full for uninstall/notes)
-kitatlas find [QUERY] [--ai] [--full] [--json] [--kind KIND] [--harness HARNESS] [--limit N] [--all]
+# Fast search (human cards by default; compact AI JSON with --ai)
+kitatlas find [QUERY] [--ai] [--full] [--kind KIND] [--harness HARNESS] [--limit N]
 
-# Inspect full Asset ID Card or print 100% safe read-only uninstall steps
-kitatlas show <id-or-name> [--ai]
-kitatlas uninstall <id-or-name> [--clean-record]
-
-# Register a local app, runtime, service, or reusable script (+ uninstall steps)
-kitatlas add --name "My Tool" --kind script --path "/path/to/tool.py" \
-  --summary "Batch compress videos" \
-  --usage "python /path/to/tool.py --crf 24 <input>" \
-  --uninstall "Delete /path/to/tool.py" \
-  --method "ai-script" --installed-by "antigravity" \
-  --tags "video,ffmpeg" \
-  --env "FFMPEG_PATH"
-
-# Launch embedded local dashboard (opens 127.0.0.1 with ephemeral session token; zero daemon)
+# Launch embedded local dashboard (127.0.0.1 + ephemeral token)
 kitatlas ui [--port N] [--no-open]
 
-# Install/remove native plugins (Skill + 4-line rule + 18ms Hook + Antigravity Sidecar UI + optional MCP)
-kitatlas plug <antigravity|codex|claude|cursor|all> [--dry-run] [--with-mcp] [--no-sidecar] [--workspace]
+# Connect / disconnect native AI harness plugins (automatic .kitatlas.bak backups)
+kitatlas plug <antigravity|codex|claude|cursor|all> [--dry-run] [--with-mcp] [--workspace]
 kitatlas unplug <antigravity|codex|claude|cursor|all> [--dry-run] [--workspace]
 
-# Remove a manually registered asset
+# Register, inspect, or safely remove entries
+kitatlas add --name "My CLI" --kind app --path "/path/to/bin" --root "/path/to/app" --usage "mycli --help"
+kitatlas show <id-or-name> [--ai]
+kitatlas uninstall <id-or-name> [--clean-record]
 kitatlas rm <id-or-name>
 
-# Audit baseline context tokens, duplicate MCPs, and oversized rules
+# Audit baseline context tokens, duplicate MCP/Skills, broken paths, and secret hygiene
 kitatlas audit [--json]
-
-# Verify path reachability, usage completeness, and secret hygiene
 kitatlas doctor [--json]
+
+# Run stdio MCP server (--ui-only exposes only the ~35-token Antigravity MCP App)
+kitatlas mcp [--ui-only]
 ```
+
+*(Pass `--home <dir>` or set `KITATLAS_HOME` to store your atlas on any drive, e.g. `D:\DevHub\kitatlas`.)*
 
 ---
 
 ## Local-First Storage Layout
 
-Data lives in `$KITATLAS_HOME` (default `~/.kitatlas`) and strictly separates user configuration, curated entries, and auto-discovery cache so scans never overwrite your notes:
-
 ```text
-$KITATLAS_HOME/
-├── config.yaml          # Custom watch_dirs, disabled_scanners, ignore_patterns, extra_redact_patterns
-├── registry.json        # Explicitly registered local apps/runtimes/scripts (Git-friendly, zero secrets)
-└── snapshot.auto.json   # Ephemeral auto-discovery cache rebuilt by `kitatlas scan`
-```
-
-Example `config.yaml`:
-
-```yaml
-schema_version: 1
-watch_dirs:
-  - path: "D:\\Tools"
-    kind: app
-    max_depth: 2
-  - path: "D:\\DevHub\\scripts"
-    kind: script
-    max_depth: 2
-disabled_scanners: []
-ignore_patterns: [".git", "node_modules", "__pycache__", ".venv"]
-extra_redact_patterns: []
+$KITATLAS_HOME/          # Default: ~/.kitatlas
+├── config.yaml          # Watch directories, ignored patterns, custom redaction rules
+├── registry.json        # Auto-captured & registered installs (Git-friendly, zero secrets)
+├── snapshot.auto.json   # Ephemeral discovery cache rebuilt by `kitatlas scan`
+├── history.json         # Recent uninstall audit & non-secret env rollback entries (max 50)
+└── backups/             # Automatic pre-modification environment backups
 ```
 
 ---
 
 ## Security & Privacy Guarantees
 
-- **100% Local-First & Zero Telemetry**: Never sends network requests or analytics.
-- **Strictly Read-Only Discovery**: `scan`, `find`, `audit`, and `doctor` never modify your IDE or Agent configs.
-- **Zero-Secret Policy (`100.0%` unit-test coverage on `internal/redact`)**:
-  - Parses `env` / `headers` maps for **key names only** (`env_keys`) and discards values immediately in memory.
-  - Scrubs provider tokens (`sk-*`, `ghp_*`, `github_pat_*`, `AIza*`, `xox*`, `AKIA*`, JWTs), `Bearer`/`Basic` auth, CLI `--token`/`--api-key`/`--password` flags, inline `KEY=value` assignments, and URL basic-auth credentials into `<REDACTED>`.
-  - `kitatlas doctor` additionally alerts if a manually edited file contains any suspicious secret pattern.
-
----
-
-## Clean Architecture & Extensibility
-
-KitAtlas intentionally stays lean (**only 2 external Go parsing dependencies**, zero heavy CLI or frontend frameworks) while leaving clean extension seams:
-
-- **`Scanner` interface** ([internal/scanner/scanner.go](internal/scanner/scanner.go)): Just 2 methods (`ID()`, `Scan(ctx, opts)`). Add support for Windsurf, Zed, OpenCode, or Nix in a single ~80-line `.go` file.
-- **Declarative `config.yaml`**: Extend watched folders and custom redaction regexes with zero code changes.
-- **Versioned `schema_version: 1` + `ext` map**: Forward-compatible JSON contract for future multi-harness plugins, visual dashboards, and external subprocess extensions.
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md) to add a new scanner in 20 minutes.
+- **100% Local-First & Zero Telemetry**: Never phones home, never uploads paths or analytics.
+- **Zero-Secret Policy (`100.0%` statement coverage on `internal/redact`, enforced in CI)**:
+  - MCP `env` / `headers` are parsed for **key names only**; raw values are discarded immediately.
+  - Provider keys (`sk-*`, `ghp_*`, `github_pat_*`, `AIza*`, `xox*`, `AKIA*`, JWTs), `Bearer`/`Basic` auth, CLI secret flags, inline `KEY=value` secrets, and URL credentials are scrubbed to `<REDACTED>` before touching disk.
+  - Uninstall history filters out secret-shaped env variable names and suspicious values before persistence.
+- **Hardened Local Web Server**: Binds strictly to `127.0.0.1`, enforces `Host`, `Origin`, strict CSP, and constant-time session token verification.
+- **Protected Path Blocklist**: Refuses destructive deletion on OS roots, drive roots, user home roots, and shared toolchain parent folders (`D:\Tools`, `D:\nvm`, `D:\gopath`, etc.).
 
 ---
 
 ## Roadmap
 
-- [x] **Stage 1 (`v0.1.0`) — Ultra-Lean Go Core**: `scan`, `find [--ai]`, `add`/`rm`, `audit`, `doctor`; Antigravity / Codex / Claude Code / Cursor / Runtimes / WatchDirs scanners; 100%-covered Zero-Secret redaction (~3.7 MB binary, `< 20 ms` lookup)
-- [x] **Stage 2 (`v0.2.0`) — Native Multi-Harness AI Plugins**: Asset ID Card (`uninstall`/`install_method`/`installed_by`/`notes` + safe `show`/`uninstall`), `kitatlas plug`/`unplug` for Antigravity / Codex / Claude Code / Cursor (`--dry-run`, `.kitatlas.bak` backups), ~18 ms two-stage anti-forgetting Hook (`PostToolUse` silent capture + `Stop` 1-shot anti-loop nudge), and optional minimal 2-tool stdio MCP server (~3.88 MB single binary, zero new deps)
-- [x] **Stage 3 (`v0.3.0`) — Embedded Dual-Mode Visualization & Launch Kit**: Single zero-framework HTML UI (`< 60 KB`, `//go:embed`, bilingual zh/en, Dark/Light & Antigravity host theme sync) powering both `kitatlas ui` local browser workbench and native Antigravity Auxiliary Sidecar Panel (`0` LLM tokens) + 6-target GitHub Releases workflow & SHA-256-verified thin `npx kitatlas` launcher
+- [x] **v0.1.0 — Ultra-Lean Go Core**: Concurrent 4-harness scanner, `find --ai`, `audit`/`doctor`, 100%-covered Zero-Secret engine
+- [x] **v0.2.0 — Multi-Harness Plugins & Hook**: `plug`/`unplug`, Asset ID Card, two-stage Hook, minimal stdio MCP server
+- [x] **v0.3.0 — Embedded Visual Dashboard**: Single-file zero-framework UI (`//go:embed`) + 6-target Release pipeline + `npx` thin launcher
+- [x] **v0.4.0–v0.4.2 — AI Install Manager & Native Sidebar**: Real install-root & disk-size engine, Geek-grade multi-step Deep Uninstall, official SEP-1865 Antigravity left-sidebar MCP App, pure-SVG Donut & semantic Light/Dark dashboard
+- [x] **v0.5.0 — Zero-Perception Loop**: `~50 ms` silent `PostToolUse` auto-capture, Watch Directories UI & noise filtering, uninstall history + incremental Env Rollback, and native in-place Zero-Secret MCP Enable/Disable
 
 ---
 
-## License
+## Contributing & License
 
-[MIT](./LICENSE)
+Contributions (especially new harness scanners — see [internal/scanner/scanner.go](internal/scanner/scanner.go)) are welcome! Check [CONTRIBUTING.md](./CONTRIBUTING.md) to get started.
+
+Licensed under the [MIT License](./LICENSE).
