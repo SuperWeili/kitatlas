@@ -115,13 +115,15 @@ func (s *Store) UpsertManual(asset model.Asset) error {
 	for i := range assets {
 		sameID := assets[i].ID == asset.ID
 		exPath := normPath(assets[i].Path)
-		samePath := inPath != "" && exPath == inPath && assets[i].Kind == asset.Kind
+		sameKindOrSoft := assets[i].Kind == asset.Kind || (isSoftwareKind(assets[i].Kind) && isSoftwareKind(asset.Kind))
+		samePath := inPath != "" && exPath == inPath && sameKindOrSoft
 		// Only match by InstallRoot if neither side points to two distinct executable paths (protects shared D:\Tools).
-		sameRoot := inRoot != "" && assets[i].Kind == asset.Kind &&
+		compatiblePath := inPath == "" || exPath == "" || exPath == inPath || exPath == inRoot || inPath == inRoot
+		sameRoot := inRoot != "" && sameKindOrSoft &&
 			(normPath(assets[i].InstallRoot) == inRoot || exPath == inRoot) &&
-			(inPath == "" || exPath == "" || exPath == inPath || exPath == inRoot)
+			compatiblePath
 		sameRootDraft := inRoot != "" && isAutoCapturedDraft(assets[i]) && normPath(assets[i].InstallRoot) == inRoot &&
-			(inPath == "" || exPath == "" || exPath == inPath || exPath == inRoot)
+			compatiblePath
 		sameNameDraft := isAutoCapturedDraft(assets[i]) && strings.EqualFold(strings.TrimSpace(assets[i].Name), strings.TrimSpace(asset.Name))
 		if sameID || samePath || (inIsAuto && sameRoot) || sameRootDraft || sameNameDraft {
 			// Anti-degrade guard: automatic PostToolUse captures must NEVER overwrite an existing
@@ -353,6 +355,10 @@ func saveEnvelope(path string, assets []model.Asset) error {
 	}
 	data = append(data, '\n')
 	return atomicWrite(path, data)
+}
+
+func isSoftwareKind(k model.AssetKind) bool {
+	return k == model.KindApp || k == model.KindRuntime || k == model.KindScript || k == model.KindService
 }
 
 func isAutoCapturedDraft(a model.Asset) bool {

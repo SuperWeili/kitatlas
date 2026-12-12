@@ -189,18 +189,28 @@ func ResolveRegistryPaths(e InstalledAppEntry) (exePath string, rootDir string) 
 
 // MatchInstalledApp finds the best matching Windows Uninstall registry entry for a software asset.
 func MatchInstalledApp(entries []InstalledAppEntry, name, assetPath, installRoot string) (InstalledAppEntry, bool) {
+	entry, _, ok := MatchInstalledAppWithConfidence(entries, name, assetPath, installRoot)
+	return entry, ok
+}
+
+// MatchInstalledAppWithConfidence matches a software asset against Windows Uninstall registry entries
+// and reports whether the match was backed by physical path overlap (strong evidence) vs name-only.
+func MatchInstalledAppWithConfidence(entries []InstalledAppEntry, name, assetPath, installRoot string) (InstalledAppEntry, bool, bool) {
 	if len(entries) == 0 {
-		return InstalledAppEntry{}, false
+		return InstalledAppEntry{}, false, false
 	}
 
 	normRoot := normRegistryPath(installRoot)
 	normPath := normRegistryPath(assetPath)
 	normPathDir := normRegistryPath(dirAnySlash(assetPath))
+	hasAssetPath := (normRoot != "" && !isGenericSystemDir(installRoot)) ||
+		(normPathDir != "" && !isGenericSystemDir(dirAnySlash(assetPath)))
 	targetNorm := normAppToken(name)
 	targetWords := appWordSet(name)
 
 	var best InstalledAppEntry
 	bestScore := 0
+	bestPathMatched := false
 
 	for _, e := range entries {
 		if strings.TrimSpace(e.DisplayName) == "" {
@@ -211,32 +221,62 @@ func MatchInstalledApp(entries []InstalledAppEntry, name, assetPath, installRoot
 		}
 
 		score := 0
+		pathMatched := false
 		exePath, regRoot := ResolveRegistryPaths(e)
 		normRegRoot := normRegistryPath(regRoot)
 		normRegExe := normRegistryPath(exePath)
+		hasRegPath := normRegRoot != "" && !isGenericSystemDir(regRoot)
 
 		// 1. Directory / path containment (highest confidence)
-		if normRegRoot != "" && !isGenericSystemDir(regRoot) {
+		if hasRegPath {
 			if normRoot != "" && !isGenericSystemDir(installRoot) && pathsOverlap(normRegRoot, normRoot) {
 				score += 100
+				pathMatched = true
 			} else if normPathDir != "" && !isGenericSystemDir(dirAnySlash(assetPath)) && pathsOverlap(normRegRoot, normPathDir) {
 				score += 95
+				pathMatched = true
 			}
 		}
 		if normRegExe != "" && normPath != "" && normRegExe == normPath {
 			score += 110
+			pathMatched = true
 		}
 
-		// 2. DisplayName similarity
+		// Path conflict: both asset and registry entry declare concrete non-system roots that do NOT overlap.
+		pathConflict := hasAssetPath && hasRegPath && !pathMatched
+
+		// 2. DisplayName similarity (strictly guarded against short-substring false positives)
 		dispNorm := normAppToken(e.DisplayName)
 		if targetNorm != "" && dispNorm != "" {
-			if dispNorm == targetNorm {
-				score += 85
-			} else if len(dispNorm) >= 4 && len(targetNorm) >= 4 &&
-				(strings.Contains(targetNorm, dispNorm) || strings.Contains(dispNorm, targetNorm)) {
-				score += 65
-			} else if overlapScore(targetWords, appWordSet(e.DisplayName)) >= 2 {
-				score += 55
+			if dispNorm == targetNorm && len(dispNorm) >= 2 {
+				if pathConflict {
+					// Even exact name match across distinct concrete roots stays below path-matched confidence
+					// unless both names are reasonably specific (>= 5 chars).
+					if len(dispNorm) >= 5 {
+						score += 65
+					}
+				} else {
+					score += 85
+				}
+			} else if !pathConflict {
+				shortLen, longLen := len(dispNorm), len(targetNorm)
+				if shortLen > longLen {
+					shortLen, longLen = longLen, shortLen
+				}
+				if shortLen >= 5 && float64(shortLen)/float64(longLen) >= 0.60 &&
+					(strings.Contains(targetNorm, dispNorm) || strings.Contains(dispNorm, targetNorm)) {
+					score += 65
+				} else {
+					dispWords := appWordSet(e.DisplayName)
+					ov := overlapScore(targetWords, dispWords)
+					minW := len(targetWords)
+					if len(dispWords) < minW {
+						minW = len(dispWords)
+					}
+					if ov >= 2 && minW > 0 && ov == minW {
+						score += 60
+					}
+				}
 			}
 		}
 
@@ -248,13 +288,14 @@ func MatchInstalledApp(entries []InstalledAppEntry, name, assetPath, installRoot
 		if score > bestScore {
 			bestScore = score
 			best = e
+			bestPathMatched = pathMatched
 		}
 	}
 
 	if bestScore < 60 {
-		return InstalledAppEntry{}, false
+		return InstalledAppEntry{}, false, false
 	}
-	return best, true
+	return best, bestPathMatched, true
 }
 
 func pathsOverlap(a, b string) bool {

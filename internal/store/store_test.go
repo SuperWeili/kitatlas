@@ -121,3 +121,69 @@ func TestUpsertManualDoesNotMergeDistinctBinariesInSharedRoot(t *testing.T) {
 		t.Fatalf("distinct executables in shared root must NOT be merged, got %d: %+v", len(reg), reg)
 	}
 }
+
+func TestUpsertManualMergesDirPathDraftAndCrossSoftwareKind(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1. Draft has exe path under InstallRoot; curated manual entry specifies InstallRoot as Path.
+	if err := st.UpsertManual(model.Asset{
+		ID:          "local:app:phonebox-draft",
+		Name:        "PhoneBoxAgent",
+		Kind:        model.KindApp,
+		Harness:     "local",
+		Path:        `D:\PhoneBox\app\PhoneBoxAgent.exe`,
+		InstallRoot: `D:\PhoneBox`,
+		Tags:        []string{"zip-extract", "auto-captured"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertManual(model.Asset{
+		ID:          "local:app:phonebox",
+		Name:        "PhoneBox",
+		Kind:        model.KindApp,
+		Harness:     "local",
+		Path:        `D:\PhoneBox`,
+		InstallRoot: `D:\PhoneBox`,
+		Summary:     "Curated PhoneBox entry",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Curated runtime entry at exact exe path must NOT be duplicated by auto-captured KindApp at same exe path.
+	if err := st.UpsertManual(model.Asset{
+		ID:          "local:runtime:adb",
+		Name:        "Android Platform-Tools (adb)",
+		Kind:        model.KindRuntime,
+		Harness:     "local",
+		Path:        `D:\platform-tools\adb.exe`,
+		InstallRoot: `D:\platform-tools`,
+		Summary:     "Curated adb runtime",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertManual(model.Asset{
+		ID:          "local:app:adb",
+		Name:        "adb",
+		Kind:        model.KindApp,
+		Harness:     "local",
+		Path:        `D:\platform-tools\adb.exe`,
+		InstallRoot: `D:\platform-tools`,
+		Summary:     "Auto-captured stub",
+		Tags:        []string{"zip-extract", "auto-captured"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	reg, err := st.LoadRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reg) != 2 {
+		t.Fatalf("expected 2 cleanly merged assets, got %d: %+v", len(reg), reg)
+	}
+	if reg[0].Name != "PhoneBox" || reg[1].Kind != model.KindRuntime || reg[1].Name != "Android Platform-Tools (adb)" {
+		t.Fatalf("unexpected merged assets: %+v", reg)
+	}
+}

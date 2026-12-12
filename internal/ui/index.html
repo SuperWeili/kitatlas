@@ -825,7 +825,7 @@ render();
 }
 async function syncStateIfChanged() {
 if (S.syncing || S.busy) return;
-if (!S.state || !S.state.store_revision) { await loadState(); return; }
+if (!S.state || !S.state.store_revision) return;
 S.syncing = true;
 try {
 const res = await api('/api/state?if_rev=' + encodeURIComponent(S.state.store_revision));

@@ -107,24 +107,27 @@ func inspectOSFootprint(ctx context.Context, a model.Asset, installRoot string, 
 			queryFn = sysprobe.QueryInstalledApps
 		}
 		if regEntries := queryFn(ctx); len(regEntries) > 0 {
-			if matched, ok := sysprobe.MatchInstalledApp(regEntries, a.Name, a.Path, installRoot); ok {
-				rawCmd := matched.PreferredUninstallString()
-				if cmdArgs, ok := sysprobe.ParseUninstallCommand(rawCmd); ok && len(cmdArgs) > 0 {
-					disp := strings.TrimSpace(matched.DisplayName)
-					if ver := strings.TrimSpace(matched.DisplayVersion); ver != "" && !strings.Contains(disp, ver) {
-						disp += " (" + ver + ")"
+			if matched, pathMatched, ok := sysprobe.MatchInstalledAppWithConfidence(regEntries, a.Name, a.Path, installRoot); ok {
+				isPortable := strings.EqualFold(a.InstallMethod, "zip-extract") || strings.EqualFold(a.InstallMethod, "direct-download")
+				if !isPortable || pathMatched {
+					rawCmd := matched.PreferredUninstallString()
+					if cmdArgs, ok := sysprobe.ParseUninstallCommand(rawCmd); ok && len(cmdArgs) > 0 {
+						disp := strings.TrimSpace(matched.DisplayName)
+						if ver := strings.TrimSpace(matched.DisplayVersion); ver != "" && !strings.Contains(disp, ver) {
+							disp += " (" + ver + ")"
+						}
+						items = append(items, CleanupItem{
+							ID:         "uninstaller:registry",
+							Category:   CatUninstaller,
+							Label:      fmt.Sprintf("运行官方卸载程序：%s", disp),
+							LabelEN:    fmt.Sprintf("Run official uninstaller: %s", disp),
+							Detail:     rawCmd,
+							TargetPath: cmdArgs[0],
+							Command:    cmdArgs,
+							Checked:    pathMatched,
+							Reversible: false,
+						})
 					}
-					items = append(items, CleanupItem{
-						ID:         "uninstaller:registry",
-						Category:   CatUninstaller,
-						Label:      fmt.Sprintf("运行官方卸载程序：%s", disp),
-						LabelEN:    fmt.Sprintf("Run official uninstaller: %s", disp),
-						Detail:     rawCmd,
-						TargetPath: cmdArgs[0],
-						Command:    cmdArgs,
-						Checked:    true,
-						Reversible: false,
-					})
 				}
 			}
 		}

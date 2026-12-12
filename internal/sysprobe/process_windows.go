@@ -76,11 +76,12 @@ func ProbeProcesses(ctx context.Context) []ProcessInfo {
 	procCacheMu.RUnlock()
 
 	parsed := probeProcessesWin32(ctx)
-
-	procCacheMu.Lock()
-	procCache = parsed
-	procCacheExpires = time.Now().Add(procCacheTTL)
-	procCacheMu.Unlock()
+	if (ctx == nil || ctx.Err() == nil) && parsed != nil {
+		procCacheMu.Lock()
+		procCache = parsed
+		procCacheExpires = time.Now().Add(procCacheTTL)
+		procCacheMu.Unlock()
+	}
 
 	out := make([]ProcessInfo, len(parsed))
 	copy(out, parsed)

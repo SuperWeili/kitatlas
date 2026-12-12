@@ -96,16 +96,30 @@ func TestResolveRegistryPathsAndMatchInstalledApp(t *testing.T) {
 		t.Fatalf("unexpected rootDir: %q", root)
 	}
 
-	// Match by asset name + sibling path (cross-drive cache root E:\GoogleDrive)
-	matched, ok := MatchInstalledApp(entries, "Google Drive for desktop", `C:\Program Files\Google\Drive File Stream\launch.bat`, `E:\GoogleDrive`)
-	if !ok || matched.DisplayName != "Google Drive" {
-		t.Fatalf("expected Google Drive match, got ok=%v entry=%+v", ok, matched)
+	// Match by asset name + sibling path (cross-drive cache root E:\GoogleDrive) -> pathMatched must be true
+	matched, pathMatched, ok := MatchInstalledAppWithConfidence(entries, "Google Drive for desktop", `C:\Program Files\Google\Drive File Stream\launch.bat`, `E:\GoogleDrive`)
+	if !ok || !pathMatched || matched.DisplayName != "Google Drive" {
+		t.Fatalf("expected path-matched Google Drive, got ok=%v pathMatched=%v entry=%+v", ok, pathMatched, matched)
 	}
 
-	// Match from installer filename like GoogleDriveSetup
-	matched2, ok := MatchInstalledApp(entries, "GoogleDriveSetup", "", "")
-	if !ok || matched2.DisplayName != "Google Drive" {
-		t.Fatalf("expected GoogleDriveSetup -> Google Drive match, got ok=%v entry=%+v", ok, matched2)
+	// Match from installer filename like GoogleDriveSetup (no local path yet)
+	matched2, pathMatched2, ok := MatchInstalledAppWithConfidence(entries, "GoogleDriveSetup", "", "")
+	if !ok || pathMatched2 || matched2.DisplayName != "Google Drive" {
+		t.Fatalf("expected name-matched GoogleDriveSetup -> Google Drive, got ok=%v pathMatched=%v entry=%+v", ok, pathMatched2, matched2)
+	}
+
+	// Guard against false-positive short substring match across distinct install roots
+	extra := append([]InstalledAppEntry{}, entries...)
+	extra = append(extra, InstalledAppEntry{
+		DisplayName:     "Code",
+		InstallLocation: `C:\Program Files\Code\`,
+		UninstallString: `C:\Program Files\Code\unins000.exe`,
+	})
+	if m, _, ok := MatchInstalledAppWithConfidence(extra, "CodeHelper", `D:\Tools\CodeHelper\helper.exe`, `D:\Tools\CodeHelper`); ok {
+		t.Fatalf("portable CodeHelper on D: must NOT false-match unrelated C:\\Program Files\\Code, got %+v", m)
+	}
+	if m, _, ok := MatchInstalledAppWithConfidence(extra, "DriveSyncTool", `D:\Apps\DriveSyncTool\sync.exe`, `D:\Apps\DriveSyncTool`); ok {
+		t.Fatalf("DriveSyncTool on D: must NOT false-match unrelated Google Drive, got %+v", m)
 	}
 
 	// Non-matching random name should not match

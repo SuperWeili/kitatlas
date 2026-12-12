@@ -48,4 +48,28 @@ func TestProbeProcessesWin32FastAndAccurate(t *testing.T) {
 		t.Fatalf("did not find self PID %d (%s) among %d probed processes", selfPID, selfExe, len(procs))
 	}
 	t.Logf("native Win32 ProbeProcesses enumerated %d processes in %v", len(procs), elapsed)
+
+	// Canceled context must NOT poison procCache.
+	InvalidateProcessCache()
+	cctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := ProbeProcesses(cctx); got != nil {
+		t.Fatalf("expected nil for canceled ctx, got %d procs", len(got))
+	}
+	if fresh := ProbeProcesses(context.Background()); len(fresh) == 0 {
+		t.Fatal("procCache was poisoned by canceled ctx")
+	}
+}
+
+func TestQueryInstalledAppsNativeWin32Fast(t *testing.T) {
+	start := time.Now()
+	apps := QueryInstalledApps(context.Background())
+	elapsed := time.Since(start)
+	if len(apps) == 0 {
+		t.Fatal("expected native advapi32 QueryInstalledApps to find Windows installed apps")
+	}
+	if elapsed > 200*time.Millisecond {
+		t.Fatalf("native QueryInstalledApps took too long: %v (expected < 200ms)", elapsed)
+	}
+	t.Logf("native advapi32 QueryInstalledApps enumerated %d apps in %v", len(apps), elapsed)
 }
