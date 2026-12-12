@@ -65,28 +65,43 @@ func TestAllAdaptersDryRunIdempotencyAndLosslessUnplug(t *testing.T) {
 		t.Fatalf("expected RuleMarkdown line 2 to pin --home on add, got:\n%s", agyRules)
 	}
 
-	// Verify Antigravity native Web UI sidecar manifest is generated with pinned --home and AUX_PANE entrypoint.
-	agySidecarPath := filepath.Join(home, ".gemini", "config", "plugins", "kitatlas", "sidecars", "kitatlas", "sidecar.json")
-	agySidecar := mustRead(t, agySidecarPath)
-	if !strings.Contains(agySidecar, `"has_web_ui": true`) ||
-		!strings.Contains(agySidecar, "SIDECAR_UI_ENTRYPOINT_AUX_PANE") ||
-		!strings.Contains(agySidecar, `"--sidecar"`) ||
-		!strings.Contains(agySidecar, `D:\\DevHub\\kitatlas`) {
-		t.Fatalf("unexpected AGY sidecar.json:\n%s", agySidecar)
+	// Verify Antigravity plugin.json has logo + suggestedPrompts, logo.svg exists, and MCP App config is generated.
+	agyManifest := mustRead(t, filepath.Join(home, ".gemini", "config", "plugins", "kitatlas", "plugin.json"))
+	if !strings.Contains(agyManifest, `"logo": "assets/logo.svg"`) || !strings.Contains(agyManifest, `"suggestedPrompts"`) {
+		t.Fatalf("expected logo and suggestedPrompts in AGY plugin.json:\n%s", agyManifest)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".gemini", "config", "plugins", "kitatlas", "assets", "logo.svg")); err != nil {
+		t.Fatalf("expected AGY assets/logo.svg: %v", err)
+	}
+	agyMCPPath := filepath.Join(home, ".gemini", "config", "plugins", "kitatlas", "mcp_config.json")
+	agyMCP := mustRead(t, agyMCPPath)
+	if !strings.Contains(agyMCP, `"mcp"`) || !strings.Contains(agyMCP, `D:\\DevHub\\kitatlas`) {
+		t.Fatalf("unexpected AGY mcp_config.json:\n%s", agyMCP)
 	}
 
-	// Verify --no-sidecar removes sidecar cleanly while preserving plugin.
-	noScOpts := opts
+	// Verify default global plug (WithMCP=false) registers --ui-only MCP App and cleans legacy sidecars/.
+	uiOnlyOpts := opts
+	uiOnlyOpts.WithMCP = false
+	if _, err := (antigravityAdapter{}).Plug(uiOnlyOpts); err != nil {
+		t.Fatalf("plug default ui-only: %v", err)
+	}
+	agyMCPUIOnly := mustRead(t, agyMCPPath)
+	if !strings.Contains(agyMCPUIOnly, `"--ui-only"`) {
+		t.Fatalf("expected --ui-only in default AGY mcp_config.json:\n%s", agyMCPUIOnly)
+	}
+
+	// Verify --no-sidecar without --with-mcp removes mcp_config.json cleanly while preserving plugin.
+	noScOpts := uiOnlyOpts
 	noScOpts.NoSidecar = true
 	if _, err := (antigravityAdapter{}).Plug(noScOpts); err != nil {
 		t.Fatalf("plug --no-sidecar: %v", err)
 	}
-	if _, err := os.Stat(agySidecarPath); !os.IsNotExist(err) {
-		t.Fatal("expected sidecar.json removed when NoSidecar=true")
+	if _, err := os.Stat(agyMCPPath); !os.IsNotExist(err) {
+		t.Fatal("expected mcp_config.json removed when NoSidecar=true and WithMCP=false")
 	}
-	// Re-enable sidecar so unplug step verifies full directory cleanup.
+	// Re-enable full plug so unplug step verifies full directory cleanup.
 	if _, err := (antigravityAdapter{}).Plug(opts); err != nil {
-		t.Fatalf("re-plug sidecar: %v", err)
+		t.Fatalf("re-plug antigravity: %v", err)
 	}
 
 	// Verify Claude single SKILL.md (no duplicate in plugins/) and settings.json non-destructive merge.
@@ -144,13 +159,13 @@ func TestAllAdaptersDryRunIdempotencyAndLosslessUnplug(t *testing.T) {
 		t.Fatalf("Cursor mcp.json not cleanly restored:\n%s", got)
 	}
 
-	// 4. Workspace Cursor .mdc plug + unplug, and Workspace Antigravity skips sidecar.
+	// 4. Workspace Cursor .mdc plug + unplug, and Workspace Antigravity skips MCP App.
 	wsOpts := PlugOptions{HomeDir: home, WorkspaceDir: ws, BinaryPath: "kitatlas"}
 	if _, err := (antigravityAdapter{}).Plug(wsOpts); err != nil {
 		t.Fatalf("workspace antigravity plug: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(ws, ".agents", "plugins", "kitatlas", "sidecars", "kitatlas", "sidecar.json")); !os.IsNotExist(err) {
-		t.Fatal("workspace antigravity plug must NOT generate sidecar.json")
+	if _, err := os.Stat(filepath.Join(ws, ".agents", "plugins", "kitatlas", "mcp_config.json")); !os.IsNotExist(err) {
+		t.Fatal("workspace antigravity plug must NOT generate mcp_config.json without --with-mcp")
 	}
 	if _, err := (antigravityAdapter{}).Unplug(wsOpts); err != nil {
 		t.Fatalf("workspace antigravity unplug: %v", err)

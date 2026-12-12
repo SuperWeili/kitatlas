@@ -18,8 +18,89 @@ busy: false,
 const $ = (id) => document.getElementById(id);
 const qa = (s, r) => (r || document).querySelectorAll(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
+const ssGet = (k) => { try { return sessionStorage.getItem(k); } catch (_) { return null; } };
+const ssSet = (k, v) => { try { sessionStorage.setItem(k, v); } catch (_) {} };
+
+function applyHostContext(ctx) {
+if (!ctx || typeof ctx !== 'object') return;
+if (ctx.theme) applyTheme(String(ctx.theme).toLowerCase().includes('dark') ? 'dark' : 'light', false);
+const vars = ctx.styles && ctx.styles.variables;
+if (vars && typeof vars === 'object') {
+const r = document.documentElement.style;
+const map = {
+'--color-background-primary': '--bg',
+'--color-background-secondary': '--surface',
+'--color-background-tertiary': '--surface-2',
+'--color-text-primary': '--fg',
+'--color-text-secondary': '--muted',
+'--color-border-primary': '--border',
+'--color-border-secondary': '--border-strong',
+};
+Object.keys(map).forEach((k) => { if (vars[k]) r.setProperty(map[k], vars[k]); });
+}
+}
+
+const MCP = {
+active: false,
+seq: 1,
+pending: new Map(),
+readyPromise: null,
+send(method, params) {
+return new Promise((resolve, reject) => {
+const id = this.seq++;
+const timer = setTimeout(() => { this.pending.delete(id); reject(new Error('MCP 请求超时: ' + method)); }, 30000);
+this.pending.set(id, { resolve, reject, timer });
+window.parent.postMessage({ jsonrpc: '2.0', id, method, params: params || {} }, '*');
+});
+},
+notify(method, params) {
+window.parent.postMessage({ jsonrpc: '2.0', method, params: params || {} }, '*');
+},
+init() {
+this.active = true;
+window.addEventListener('message', (ev) => {
+const m = ev.data;
+if (!m || typeof m !== 'object' || m.jsonrpc !== '2.0') return;
+if (m.id != null && ('result' in m || 'error' in m)) {
+const p = this.pending.get(m.id);
+if (p) {
+clearTimeout(p.timer);
+this.pending.delete(m.id);
+if (m.error) p.reject(new Error(m.error.message || 'MCP error'));
+else p.resolve(m.result);
+}
+return;
+}
+if (m.method === 'ping' && m.id != null) {
+window.parent.postMessage({ jsonrpc: '2.0', id: m.id, result: {} }, '*');
+return;
+}
+if (m.method === 'ui/notifications/host-context-changed' && m.params) {
+applyHostContext(m.params);
+return;
+}
+if (m.method === 'ui/notifications/tool-result' && m.params) {
+const sc = m.params.structuredContent;
+if (sc && Array.isArray(sc.assets)) { S.state = sc; render(); }
+}
+});
+this.readyPromise = this.send('ui/initialize', {
+protocolVersion: '2026-01-26',
+appInfo: { name: 'KitAtlas', version: '0.4.1' },
+appCapabilities: {},
+}).then((res) => {
+if (res && res.hostContext) applyHostContext(res.hostContext);
+this.notify('ui/notifications/initialized', {});
+return res;
+});
+return this.readyPromise;
+},
+};
+
 function initTheme() {
-const saved = localStorage.getItem('kitatlas.theme');
+const saved = lsGet('kitatlas.theme');
 if (saved === 'dark' || saved === 'light') {
 applyTheme(saved, false);
 } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
@@ -44,7 +125,7 @@ function applyTheme(mode, persist) {
 S.theme = mode === 'dark' ? 'dark' : 'light';
 document.documentElement.setAttribute('data-theme', S.theme);
 $('btn-theme').textContent = S.theme === 'dark' ? '浅色' : '深色';
-if (persist) localStorage.setItem('kitatlas.theme', S.theme);
+if (persist) lsSet('kitatlas.theme', S.theme);
 }
 function resolveToken() {
 if (window.__ANTIGRAVITY_SIDECAR_CONFIG__ && window.__ANTIGRAVITY_SIDECAR_CONFIG__.token) {
@@ -54,13 +135,29 @@ try {
 const u = new URL(location.href);
 const t = u.searchParams.get('token');
 if (t) {
-sessionStorage.setItem('kitatlas.token', t);
+ssSet('kitatlas.token', t);
 return t;
 }
 } catch (_) {}
-return sessionStorage.getItem('kitatlas.token') || '';
+return ssGet('kitatlas.token') || '';
 }
 async function api(path, opts = {}) {
+if (MCP.active) {
+if (MCP.readyPromise) await MCP.readyPromise;
+let bodyObj = null;
+if (opts.body) { try { bodyObj = JSON.parse(opts.body); } catch (_) { bodyObj = null; } }
+const res = await MCP.send('tools/call', {
+name: 'kitatlas_app_api',
+arguments: { method: (opts.method || 'GET').toUpperCase(), path, body: bodyObj },
+});
+let data = (res && res.structuredContent) || null;
+if (!data && res && Array.isArray(res.content) && res.content[0] && res.content[0].text) {
+try { data = JSON.parse(res.content[0].text); } catch (_) { data = { error: res.content[0].text }; }
+}
+data = data || {};
+if ((res && res.isError) || data.error) throw new Error(data.error || '操作失败');
+return data;
+}
 const headers = Object.assign({ 'X-Sidecar-Token': S.token }, opts.headers || {});
 if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
 const fetcher = (window.sidecar && typeof window.sidecar.fetch === 'function')
@@ -410,7 +507,12 @@ qa('[data-copy]').forEach((el) => {
 el.onclick = (e) =>{e.stopPropagation(); copyText(el.dataset.copy, '已复制到剪贴板'); };
 });
 qa('[data-open-url]').forEach((el) => {
-el.onclick = (e) =>{e.stopPropagation(); window.open(el.dataset.openUrl, '_blank', 'noopener'); };
+el.onclick = (e) => {
+e.stopPropagation();
+const u = el.dataset.openUrl;
+if (MCP.active) { MCP.send('ui/open-link', { url: u }).catch(() => window.open(u, '_blank', 'noopener')); }
+else { window.open(u, '_blank', 'noopener'); }
+};
 });
 qa('[data-act]').forEach((el) => {
 el.onclick = async (e) => {
@@ -676,6 +778,10 @@ closeModals();
 });
 S.token = resolveToken();
 initTheme();
+if (window.parent !== window && !window.sidecar && !S.token) {
+MCP.init().then(() => { if (!S.state) loadState(); }).catch((e) => toast(e.message || '初始化失败'));
+} else {
 loadState();
+}
 })();
 </script></body></html>

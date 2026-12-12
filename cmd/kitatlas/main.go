@@ -24,7 +24,7 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/uninstaller"
 )
 
-var version = "0.4.0-dev"
+var version = "0.4.1-dev"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -67,7 +67,7 @@ func run(rawArgs []string) int {
 	case "hook":
 		return cmdHook(homeOverride, rest)
 	case "mcp":
-		return cmdMCP(homeOverride)
+		return cmdMCP(homeOverride, rest)
 	case "ui", "dashboard":
 		return cmdUI(homeOverride, rest)
 	case "version", "-v", "--version":
@@ -624,13 +624,22 @@ func refreshSnapshotQuiet(homeOverride string) {
 	_ = st.SaveSnapshot(res.Assets)
 }
 
-func cmdMCP(homeOverride string) int {
+func cmdMCP(homeOverride string, args []string) int {
+	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	uiOnly := fs.Bool("ui-only", false, "Expose only the MCP App dashboard entrypoint (~35 tokens) and app-only UI bridge (0 model tokens)")
+	if err := fs.Parse(reorderFlags(args, map[string]bool{"ui-only": true})); err != nil {
+		return 2
+	}
 	st, err := store.Open(homeOverride)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	if err := mcp.Serve(st.HomeDir, version, os.Stdin, os.Stdout); err != nil {
+	if err := mcp.ServeWithOptions(mcp.ServeOptions{
+		StoreHome: st.HomeDir,
+		Version:   version,
+		UIOnly:    *uiOnly,
+	}, os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "mcp error: %v\n", err)
 		return 1
 	}

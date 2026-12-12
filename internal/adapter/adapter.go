@@ -81,7 +81,7 @@ func (o PlugOptions) versionOrDefault() string {
 	if strings.TrimSpace(o.Version) != "" {
 		return o.Version
 	}
-	return "0.4.0"
+	return "0.4.1"
 }
 
 // HarnessPlugStatus reports whether a supported AI tool is detected on this machine and has KitAtlas auto-recording enabled.
@@ -179,7 +179,14 @@ func formatHookCmd(opts PlugOptions, harness, event string) string {
 }
 
 func formatMCPArgs(opts PlugOptions) []string {
+	return formatMCPArgsWithUIOnly(opts, false)
+}
+
+func formatMCPArgsWithUIOnly(opts PlugOptions, uiOnly bool) []string {
 	args := []string{"mcp"}
+	if uiOnly {
+		args = append(args, "--ui-only")
+	}
 	if opts.WorkspaceDir == "" && strings.TrimSpace(opts.StoreHome) != "" {
 		args = append(args, "--home", opts.StoreHome)
 	}
@@ -328,6 +335,10 @@ func removeMarkedBlock(path, startMarker, endMarker string, dryRun bool, summary
 }
 
 func upsertMCPServerJSON(path string, opts PlugOptions) ([]Action, error) {
+	return upsertMCPServerJSONMode(path, opts, false, "Register optional 2-tool KitAtlas MCP server")
+}
+
+func upsertMCPServerJSONMode(path string, opts PlugOptions, uiOnly bool, summary string) ([]Action, error) {
 	var actions []Action
 	root := make(map[string]any)
 
@@ -352,7 +363,7 @@ func upsertMCPServerJSON(path string, opts PlugOptions) ([]Action, error) {
 	}
 	servers["kitatlas"] = map[string]any{
 		"command": opts.effectiveBin(),
-		"args":    formatMCPArgs(opts),
+		"args":    formatMCPArgsWithUIOnly(opts, uiOnly),
 	}
 	root["mcpServers"] = servers
 
@@ -361,7 +372,7 @@ func upsertMCPServerJSON(path string, opts PlugOptions) ([]Action, error) {
 		return nil, err
 	}
 	out = append(out, '\n')
-	act, err := writeOwnedFile(path, out, opts.DryRun, "Register optional 2-tool KitAtlas MCP server")
+	act, err := writeOwnedFile(path, out, opts.DryRun, summary)
 	if err != nil {
 		return nil, err
 	}

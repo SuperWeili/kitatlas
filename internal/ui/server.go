@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -34,6 +35,55 @@ import (
 
 //go:embed index.html
 var indexHTML []byte
+
+// IndexHTML returns a copy of the embedded self-contained dashboard HTML document.
+func IndexHTML() []byte {
+	out := make([]byte, len(indexHTML))
+	copy(out, indexHTML)
+	return out
+}
+
+type memResponseWriter struct {
+	header http.Header
+	buf    bytes.Buffer
+	status int
+}
+
+func (m *memResponseWriter) Header() http.Header         { return m.header }
+func (m *memResponseWriter) Write(p []byte) (int, error) { return m.buf.Write(p) }
+func (m *memResponseWriter) WriteHeader(code int)        { m.status = code }
+
+// DispatchAPI executes a local /api/* route in-memory using the server's own token
+// without opening any TCP socket (used by the Antigravity MCP App bridge).
+func (s *Server) DispatchAPI(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
+	m := strings.ToUpper(strings.TrimSpace(method))
+	if m == "" {
+		m = http.MethodGet
+	}
+	if m != http.MethodGet && m != http.MethodPost && m != http.MethodDelete {
+		return http.StatusMethodNotAllowed, nil, fmt.Errorf("unsupported method %q", m)
+	}
+	p := strings.TrimSpace(path)
+	if !strings.HasPrefix(p, "/api/") {
+		return http.StatusBadRequest, nil, fmt.Errorf("only /api/* paths are allowed")
+	}
+	var reader io.Reader
+	if len(body) > 0 {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, m, "http://127.0.0.1"+p, reader)
+	if err != nil {
+		return http.StatusBadRequest, nil, err
+	}
+	req.Host = "127.0.0.1"
+	req.Header.Set("X-Sidecar-Token", s.token)
+	if len(body) > 0 {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	w := &memResponseWriter{header: make(http.Header), status: http.StatusOK}
+	s.Handler().ServeHTTP(w, req)
+	return w.status, w.buf.Bytes(), nil
+}
 
 const maxRequestBodyBytes = 1 << 20 // 1 MiB
 

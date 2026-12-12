@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,9 +16,22 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/redact"
 	"github.com/SuperWeili/kitatlas/internal/scanner"
 	"github.com/SuperWeili/kitatlas/internal/store"
+	"github.com/SuperWeili/kitatlas/internal/ui"
 )
 
-const protocolVersion = "2024-11-05"
+const (
+	defaultProtocolVersion = "2024-11-05"
+	dashboardResourceURI   = "ui://kitatlas/dashboard.html"
+	mcpAppMIME             = "text/html;profile=mcp-app"
+)
+
+// ServeOptions configures the KitAtlas stdio MCP / MCP App server.
+type ServeOptions struct {
+	StoreHome      string
+	Version        string
+	UIOnly         bool // Exposes only the dashboard entrypoint (~35 tokens) + app-only UI bridge (0 model tokens).
+	SkipLiveProbes bool // Disables live OS process/disk probing in unit tests.
+}
 
 type rpcRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -38,8 +52,28 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
-// Serve runs the minimal 2-tool KitAtlas MCP server over newline-delimited JSON-RPC stdio.
+// Serve runs the full KitAtlas MCP + MCP App server over newline-delimited JSON-RPC stdio.
 func Serve(storeHome, version string, in io.Reader, out io.Writer) error {
+	return ServeWithOptions(ServeOptions{
+		StoreHome: storeHome,
+		Version:   version,
+		UIOnly:    false,
+	}, in, out)
+}
+
+// ServeWithOptions runs the KitAtlas stdio MCP / MCP App server with explicit options.
+func ServeWithOptions(opts ServeOptions, in io.Reader, out io.Writer) error {
+	uiSrv, err := ui.NewServer(ui.Options{
+		StoreHome:      opts.StoreHome,
+		Version:        opts.Version,
+		NoOpen:         true,
+		SkipAutoScan:   opts.SkipLiveProbes,
+		SkipLiveProbes: opts.SkipLiveProbes,
+	})
+	if err != nil {
+		return err
+	}
+
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	enc := json.NewEncoder(out)
@@ -62,7 +96,7 @@ func Serve(storeHome, version string, in io.Reader, out io.Writer) error {
 		if req.ID == nil && strings.HasPrefix(req.Method, "notifications/") {
 			continue
 		}
-		resp := dispatch(storeHome, version, req)
+		resp := dispatch(opts, uiSrv, req)
 		if req.ID != nil {
 			_ = enc.Encode(resp)
 		}
@@ -70,18 +104,73 @@ func Serve(storeHome, version string, in io.Reader, out io.Writer) error {
 	return sc.Err()
 }
 
-func dispatch(storeHome, version string, req rpcRequest) rpcResponse {
+func dispatch(opts ServeOptions, uiSrv *ui.Server, req rpcRequest) rpcResponse {
 	switch req.Method {
 	case "initialize":
+		proto := defaultProtocolVersion
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		if len(req.Params) > 0 && json.Unmarshal(req.Params, &p) == nil && strings.TrimSpace(p.ProtocolVersion) != "" {
+			proto = strings.TrimSpace(p.ProtocolVersion)
+		}
 		return okResp(req.ID, map[string]any{
-			"protocolVersion": protocolVersion,
-			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "kitatlas", "version": version},
+			"protocolVersion": proto,
+			"capabilities": map[string]any{
+				"tools":     map[string]any{},
+				"resources": map[string]any{},
+			},
+			"serverInfo": map[string]any{"name": "kitatlas", "version": opts.Version},
 		})
+
 	case "ping":
 		return okResp(req.ID, map[string]any{})
+
+	case "resources/list":
+		return okResp(req.ID, map[string]any{
+			"resources": []map[string]any{
+				{
+					"uri":         dashboardResourceURI,
+					"name":        "KitAtlas Dashboard",
+					"description": "Local AI install manager, disk overview, install receipts, and multi-step clean uninstaller.",
+					"mimeType":    mcpAppMIME,
+					"_meta": map[string]any{
+						"ui": map[string]any{
+							"prefersBorder": false,
+						},
+					},
+				},
+			},
+		})
+
+	case "resources/read":
+		var params struct {
+			URI string `json:"uri"`
+		}
+		if err := json.Unmarshal(req.Params, &params); err != nil || strings.TrimSpace(params.URI) == "" {
+			return errResp(req.ID, -32602, "invalid resources/read params")
+		}
+		if strings.TrimSpace(params.URI) != dashboardResourceURI {
+			return errResp(req.ID, -32602, "unknown resource uri: "+params.URI)
+		}
+		return okResp(req.ID, map[string]any{
+			"contents": []map[string]any{
+				{
+					"uri":      dashboardResourceURI,
+					"mimeType": mcpAppMIME,
+					"text":     string(ui.IndexHTML()),
+					"_meta": map[string]any{
+						"ui": map[string]any{
+							"prefersBorder": false,
+						},
+					},
+				},
+			},
+		})
+
 	case "tools/list":
-		return okResp(req.ID, map[string]any{"tools": toolSchemas()})
+		return okResp(req.ID, map[string]any{"tools": toolSchemas(opts.UIOnly)})
+
 	case "tools/call":
 		var params struct {
 			Name      string          `json:"name"`
@@ -90,55 +179,158 @@ func dispatch(storeHome, version string, req rpcRequest) rpcResponse {
 		if err := json.Unmarshal(req.Params, &params); err != nil {
 			return errResp(req.ID, -32602, "invalid tools/call params")
 		}
-		return handleToolCall(req.ID, storeHome, params.Name, params.Arguments)
+		return handleToolCall(req.ID, opts, uiSrv, params.Name, params.Arguments)
+
 	default:
 		return errResp(req.ID, -32601, "method not found: "+req.Method)
 	}
 }
 
-func toolSchemas() []map[string]any {
-	return []map[string]any{
+func toolSchemas(uiOnly bool) []map[string]any {
+	tools := []map[string]any{
 		{
-			"name":        "kitatlas_find",
-			"description": "Search local tools, runtimes, scripts, MCP servers, plugins, and skills with minimal tokens. Set full=true to include uninstall steps and notes.",
+			"name":        "kitatlas_dashboard",
+			"title":       "KitAtlas",
+			"description": "Open the KitAtlas local AI install manager dashboard (overview, installed software, usage receipts, and deep uninstall).",
 			"inputSchema": map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"query":   map[string]any{"type": "string", "description": "Search keywords"},
-					"kind":    map[string]any{"type": "string", "description": "Optional kind filter"},
-					"harness": map[string]any{"type": "string", "description": "Optional harness filter"},
-					"full":    map[string]any{"type": "boolean", "description": "Include uninstall steps, install method, and notes"},
-					"limit":   map[string]any{"type": "integer", "description": "Max hits (default 5)"},
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+			"_meta": map[string]any{
+				"ui": map[string]any{
+					"resourceUri": dashboardResourceURI,
+				},
+				"com.google.antigravity/ui": map[string]any{
+					"entrypoints": []map[string]any{
+						{"type": "global", "title": "KitAtlas"},
+						{"type": "aux_pane", "title": "KitAtlas"},
+					},
 				},
 			},
 		},
 		{
-			"name":        "kitatlas_register",
-			"description": "Register a newly installed local app, runtime, script, MCP, plugin, or skill (with path, usage, and uninstall steps). Env keys ONLY, never secret values.",
+			"name":        "kitatlas_app_api",
+			"title":       "KitAtlas UI Bridge",
+			"description": "App-only local bridge for the KitAtlas dashboard UI.",
 			"inputSchema": map[string]any{
 				"type":     "object",
-				"required": []string{"name", "path"},
+				"required": []string{"path"},
 				"properties": map[string]any{
-					"name":         map[string]any{"type": "string"},
-					"kind":         map[string]any{"type": "string", "description": "runtime|app|script|service|mcp|skill|plugin|rule"},
-					"harness":      map[string]any{"type": "string", "description": "Owner harness (default: local)"},
-					"path":         map[string]any{"type": "string"},
-					"summary":      map[string]any{"type": "string"},
-					"usage":        map[string]any{"type": "string"},
-					"uninstall":    map[string]any{"type": "string"},
-					"method":       map[string]any{"type": "string"},
-					"installed_by": map[string]any{"type": "string"},
-					"notes":        map[string]any{"type": "string"},
-					"tags":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					"env_keys":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					"method": map[string]any{"type": "string", "description": "HTTP verb (GET|POST|DELETE)"},
+					"path":   map[string]any{"type": "string", "description": "Internal /api/* path"},
+					"body":   map[string]any{"type": "object", "description": "Optional JSON request payload"},
+				},
+			},
+			"_meta": map[string]any{
+				"ui": map[string]any{
+					"visibility": []string{"app"},
 				},
 			},
 		},
 	}
+
+	if !uiOnly {
+		tools = append(tools,
+			map[string]any{
+				"name":        "kitatlas_find",
+				"description": "Search local tools, runtimes, scripts, MCP servers, plugins, and skills with minimal tokens. Set full=true to include uninstall steps and notes.",
+				"inputSchema": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"query":   map[string]any{"type": "string", "description": "Search keywords"},
+						"kind":    map[string]any{"type": "string", "description": "Optional kind filter"},
+						"harness": map[string]any{"type": "string", "description": "Optional harness filter"},
+						"full":    map[string]any{"type": "boolean", "description": "Include uninstall steps, install method, and notes"},
+						"limit":   map[string]any{"type": "integer", "description": "Max hits (default 5)"},
+					},
+				},
+			},
+			map[string]any{
+				"name":        "kitatlas_register",
+				"description": "Register a newly installed local app, runtime, script, MCP, plugin, or skill (with path, usage, and uninstall steps). Env keys ONLY, never secret values.",
+				"inputSchema": map[string]any{
+					"type":     "object",
+					"required": []string{"name", "path"},
+					"properties": map[string]any{
+						"name":         map[string]any{"type": "string"},
+						"kind":         map[string]any{"type": "string", "description": "runtime|app|script|service|mcp|skill|plugin|rule"},
+						"harness":      map[string]any{"type": "string", "description": "Owner harness (default: local)"},
+						"path":         map[string]any{"type": "string"},
+						"root":         map[string]any{"type": "string"},
+						"install_cmd":  map[string]any{"type": "string"},
+						"summary":      map[string]any{"type": "string"},
+						"usage":        map[string]any{"type": "string"},
+						"uninstall":    map[string]any{"type": "string"},
+						"method":       map[string]any{"type": "string"},
+						"installed_by": map[string]any{"type": "string"},
+						"notes":        map[string]any{"type": "string"},
+						"tags":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+						"env_keys":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					},
+				},
+			},
+		)
+	}
+	return tools
 }
 
-func handleToolCall(id any, storeHome, name string, rawArgs json.RawMessage) rpcResponse {
-	st, err := store.Open(storeHome)
+func handleToolCall(id any, opts ServeOptions, uiSrv *ui.Server, name string, rawArgs json.RawMessage) rpcResponse {
+	switch name {
+	case "kitatlas_dashboard":
+		status, respBytes, err := uiSrv.DispatchAPI(context.Background(), http.MethodGet, "/api/state", nil)
+		if err != nil || status >= 400 {
+			msg := strings.TrimSpace(string(respBytes))
+			if msg == "" && err != nil {
+				msg = err.Error()
+			}
+			return toolError(id, msg)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(respBytes, &payload); err != nil {
+			return toolError(id, "failed to encode dashboard state")
+		}
+		summary := "KitAtlas dashboard ready."
+		if assets, ok := payload["assets"].([]any); ok {
+			summary = fmt.Sprintf("KitAtlas dashboard ready (%d indexed items).", len(assets))
+		}
+		return okResp(id, map[string]any{
+			"content":           []map[string]any{{"type": "text", "text": summary}},
+			"structuredContent": payload,
+		})
+
+	case "kitatlas_app_api":
+		var args struct {
+			Method string          `json:"method"`
+			Path   string          `json:"path"`
+			Body   json.RawMessage `json:"body"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return toolError(id, "invalid arguments: "+err.Error())
+		}
+		var bodyBytes []byte
+		trimmed := strings.TrimSpace(string(args.Body))
+		if trimmed != "" && trimmed != "null" {
+			bodyBytes = []byte(trimmed)
+		}
+		status, respBytes, err := uiSrv.DispatchAPI(context.Background(), args.Method, args.Path, bodyBytes)
+		if err != nil {
+			return toolError(id, err.Error())
+		}
+		var parsed map[string]any
+		_ = json.Unmarshal(respBytes, &parsed)
+		res := map[string]any{
+			"content": []map[string]any{{"type": "text", "text": strings.TrimSpace(string(respBytes))}},
+		}
+		if parsed != nil {
+			res["structuredContent"] = parsed
+		}
+		if status >= 400 {
+			res["isError"] = true
+		}
+		return okResp(id, res)
+	}
+
+	st, err := store.Open(opts.StoreHome)
 	if err != nil {
 		return toolError(id, err.Error())
 	}
@@ -160,7 +352,7 @@ func handleToolCall(id any, storeHome, name string, rawArgs json.RawMessage) rpc
 		if err != nil {
 			return toolError(id, err.Error())
 		}
-		if len(assets) == 0 {
+		if len(assets) == 0 && !opts.SkipLiveProbes {
 			cfg, _ := st.LoadConfig()
 			homeDir, _ := os.UserHomeDir()
 			wsDir, _ := os.Getwd()
@@ -186,6 +378,8 @@ func handleToolCall(id any, storeHome, name string, rawArgs json.RawMessage) rpc
 			Kind        string   `json:"kind"`
 			Harness     string   `json:"harness"`
 			Path        string   `json:"path"`
+			Root        string   `json:"root"`
+			InstallCmd  string   `json:"install_cmd"`
 			Summary     string   `json:"summary"`
 			Usage       string   `json:"usage"`
 			Uninstall   string   `json:"uninstall"`
@@ -214,6 +408,10 @@ func handleToolCall(id any, storeHome, name string, rawArgs json.RawMessage) rpc
 		if !strings.HasPrefix(cleanPath, "http://") && !strings.HasPrefix(cleanPath, "https://") {
 			cleanPath = filepath.Clean(cleanPath)
 		}
+		cleanRoot := strings.TrimSpace(args.Root)
+		if cleanRoot != "" && !strings.HasPrefix(cleanRoot, "http://") && !strings.HasPrefix(cleanRoot, "https://") {
+			cleanRoot = filepath.Clean(cleanRoot)
+		}
 		sum := strings.TrimSpace(args.Summary)
 		if sum == "" {
 			sum = args.Name + " (" + args.Kind + ")"
@@ -222,6 +420,7 @@ func handleToolCall(id any, storeHome, name string, rawArgs json.RawMessage) rpc
 		if harness == "" {
 			harness = "local"
 		}
+		nowTS := model.NowRFC3339()
 		asset := model.Asset{
 			ID:            model.MakeID(harness, model.AssetKind(args.Kind), args.Name),
 			SchemaVersion: model.CurrentSchemaVersion,
@@ -231,6 +430,9 @@ func handleToolCall(id any, storeHome, name string, rawArgs json.RawMessage) rpc
 			Harness:       harness,
 			Scope:         "global",
 			Path:          cleanPath,
+			InstallRoot:   cleanRoot,
+			InstallCmd:    strings.TrimSpace(args.InstallCmd),
+			InstalledAt:   nowTS,
 			Enabled:       true,
 			Summary:       model.TruncateSummary(sum, 140),
 			Usage:         strings.TrimSpace(args.Usage),
@@ -240,7 +442,7 @@ func handleToolCall(id any, storeHome, name string, rawArgs json.RawMessage) rpc
 			Notes:         strings.TrimSpace(args.Notes),
 			Tags:          args.Tags,
 			EnvKeys:       args.EnvKeys,
-			UpdatedAt:     model.NowRFC3339(),
+			UpdatedAt:     nowTS,
 		}
 		redact.SanitizeAsset(&asset, extraRedact)
 		if err := st.UpsertManual(asset); err != nil {

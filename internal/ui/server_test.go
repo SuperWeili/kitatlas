@@ -68,8 +68,8 @@ func TestEmbeddedHTMLSizeAndOfflinePolicy(t *testing.T) {
 	if len(indexHTML) == 0 {
 		t.Fatal("embedded index.html is empty")
 	}
-	if len(indexHTML) > 48*1024 {
-		t.Fatalf("index.html too large: %d bytes (budget <= 48 KB)", len(indexHTML))
+	if len(indexHTML) > 56*1024 {
+		t.Fatalf("index.html too large: %d bytes (budget <= 56 KB)", len(indexHTML))
 	}
 	content := string(indexHTML)
 	if strings.Contains(content, "<link ") || strings.Contains(content, "cdn.") || strings.Contains(content, "fonts.googleapis") {
@@ -403,5 +403,14 @@ func TestV04OverviewActionsAndCleanupAPIs(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(baseDir, ".codex", "skills", "kitatlas", "SKILL.md")); err != nil {
 		t.Fatalf("expected codex SKILL.md plugged: %v", err)
+	}
+
+	// 5. In-memory DispatchAPI works for /api/* and blocks non-API routes.
+	status, raw, err := srv.DispatchAPI(context.Background(), http.MethodGet, "/api/state", nil)
+	if err != nil || status != http.StatusOK || !strings.Contains(string(raw), `"overview"`) {
+		t.Fatalf("DispatchAPI /api/state failed: status=%d err=%v", status, err)
+	}
+	if badStatus, _, badErr := srv.DispatchAPI(context.Background(), http.MethodGet, "/etc/passwd", nil); badErr == nil || badStatus != http.StatusBadRequest {
+		t.Fatalf("DispatchAPI must reject non-/api/ path, got status=%d err=%v", badStatus, badErr)
 	}
 }

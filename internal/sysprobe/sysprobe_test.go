@@ -106,10 +106,13 @@ func TestProtectedAndSharedRoots(t *testing.T) {
 			t.Errorf("expected %q to be IsSharedToolRoot=false", safe)
 		}
 	}
-	for _, prot := range []string{`C:\`, `D:\`, `C:\Windows`, `C:\Program Files`, home, filepath.Join(home, "Downloads"), storeHome} {
+	for _, prot := range []string{`C:\`, `D:\`, `C:\Windows`, `C:\Program Files`, home, filepath.Join(home, "Downloads"), storeHome, `/var`, `/var/log/system.log`} {
 		if !IsProtectedPath(prot, home, storeHome) {
 			t.Errorf("expected %q to be IsProtectedPath=true", prot)
 		}
+	}
+	if IsProtectedPath("/var/folders/q2/abc123/T/test/Tools/gh", "/Users/tester", "/Users/tester/.kitatlas") {
+		t.Errorf("macOS /var/folders temp path must not be falsely flagged as protected")
 	}
 }
 

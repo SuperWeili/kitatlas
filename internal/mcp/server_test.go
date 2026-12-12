@@ -10,7 +10,7 @@ import (
 func TestMCPServeRegisterAndFind(t *testing.T) {
 	storeHome := t.TempDir()
 	input := strings.Join([]string{
-		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"kitatlas_register","arguments":{"name":"FFmpeg","kind":"app","harness":"local","path":"D:\\Tools\\ffmpeg","usage":"ffmpeg -i in.mp4 --token=sk-proj-secret1234567890 out.mp4","uninstall":"Remove D:\\Tools\\ffmpeg","method":"zip-extract","installed_by":"antigravity","tags":["video","ffmpeg"]}}}`,
@@ -19,7 +19,7 @@ func TestMCPServeRegisterAndFind(t *testing.T) {
 	}, "\n") + "\n"
 
 	var out bytes.Buffer
-	if err := Serve(storeHome, "0.2.0", strings.NewReader(input), &out); err != nil {
+	if err := ServeWithOptions(ServeOptions{StoreHome: storeHome, Version: "0.4.1", UIOnly: false, SkipLiveProbes: true}, strings.NewReader(input), &out); err != nil {
 		t.Fatalf("Serve error: %v", err)
 	}
 
@@ -28,14 +28,19 @@ func TestMCPServeRegisterAndFind(t *testing.T) {
 		t.Fatalf("expected 5 JSON-RPC responses (notification skipped), got %d:\n%s", len(lines), out.String())
 	}
 
-	// Verify tools/list exposes exactly 2 lean tools.
+	// Verify initialize declares both tools and resources capabilities.
+	if !strings.Contains(lines[0], `"resources"`) || !strings.Contains(lines[0], `"tools"`) {
+		t.Fatalf("initialize missing capabilities: %s", lines[0])
+	}
+
+	// Full mode exposes 4 tools: kitatlas_dashboard, kitatlas_app_api (app-only), kitatlas_find, kitatlas_register.
 	var listResp struct {
 		Result struct {
 			Tools []map[string]any `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 2 {
-		t.Fatalf("expected 2 tools, got: %s", lines[1])
+	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil || len(listResp.Result.Tools) != 4 {
+		t.Fatalf("expected 4 tools in full mode, got: %s", lines[1])
 	}
 
 	// Verify secret scrubbed and full=false omits uninstall while full=true includes it.
@@ -47,5 +52,56 @@ func TestMCPServeRegisterAndFind(t *testing.T) {
 	}
 	if !strings.Contains(lines[4], "Remove D:") || !strings.Contains(lines[4], "zip-extract") {
 		t.Fatalf("full=true should include uninstall & method: %s", lines[4])
+	}
+}
+
+func TestMCPAppUIOnlyResourcesAndEntrypoints(t *testing.T) {
+	storeHome := t.TempDir()
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"resources/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"ui://kitatlas/dashboard.html"}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"kitatlas_dashboard","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"kitatlas_app_api","arguments":{"method":"GET","path":"/api/state"}}}`,
+	}, "\n") + "\n"
+
+	var out bytes.Buffer
+	if err := ServeWithOptions(ServeOptions{StoreHome: storeHome, Version: "0.4.1", UIOnly: true, SkipLiveProbes: true}, strings.NewReader(input), &out); err != nil {
+		t.Fatalf("ServeWithOptions error: %v", err)
+	}
+
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 6 {
+		t.Fatalf("expected 6 responses, got %d:\n%s", len(lines), out.String())
+	}
+
+	// 1. resources/list & resources/read serve text/html;profile=mcp-app
+	if !strings.Contains(lines[1], `"ui://kitatlas/dashboard.html"`) || !strings.Contains(lines[1], `"text/html;profile=mcp-app"`) {
+		t.Fatalf("unexpected resources/list: %s", lines[1])
+	}
+	if !strings.Contains(lines[2], `"text/html;profile=mcp-app"`) || !strings.Contains(lines[2], "<!doctype html>") {
+		t.Fatalf("unexpected resources/read: %s", lines[2])
+	}
+
+	// 2. UIOnly mode exposes exactly 2 tools: kitatlas_dashboard (global + aux_pane) and kitatlas_app_api (visibility: ["app"])
+	var listResp struct {
+		Result struct {
+			Tools []map[string]any `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(lines[3]), &listResp); err != nil || len(listResp.Result.Tools) != 2 {
+		t.Fatalf("expected 2 tools in ui-only mode, got: %s", lines[3])
+	}
+	if !strings.Contains(lines[3], `"type":"global"`) || !strings.Contains(lines[3], `"type":"aux_pane"`) || !strings.Contains(lines[3], `"visibility":["app"]`) {
+		t.Fatalf("missing Antigravity entrypoints or app-only visibility: %s", lines[3])
+	}
+
+	// 3. tools/call kitatlas_dashboard and kitatlas_app_api both return structuredContent with overview
+	if !strings.Contains(lines[4], `"structuredContent"`) || !strings.Contains(lines[4], `"overview"`) {
+		t.Fatalf("kitatlas_dashboard missing structuredContent: %s", lines[4])
+	}
+	if !strings.Contains(lines[5], `"structuredContent"`) || !strings.Contains(lines[5], `"overview"`) {
+		t.Fatalf("kitatlas_app_api /api/state missing structuredContent: %s", lines[5])
 	}
 }

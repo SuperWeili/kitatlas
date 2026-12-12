@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 )
 
@@ -25,12 +26,25 @@ func (antigravityAdapter) Plug(opts PlugOptions) ([]Action, error) {
 		"name":        "kitatlas",
 		"displayName": "KitAtlas",
 		"version":     opts.versionOrDefault(),
-		"description": "Local-First AI and Dev Asset Atlas - low-token tool lookup and automatic post-install tracking.",
+		"description": "Local-First AI install manager & asset atlas — auto-record every AI software/MCP/skill install, inspect disk & usage receipts, and one-click deep uninstall.",
+		"logo":        "assets/logo.svg",
 		"repository":  "https://github.com/SuperWeili/kitatlas",
+		"suggestedPrompts": []string{
+			"打开 KitAtlas 安装管理看板",
+			"查看本机通过 AI 安装了哪些软件和工具，以及各占多少硬盘空间",
+			"检查本机重复或失效的 MCP 和 Skill 并给出清理建议",
+		},
 	}
 	mBytes, _ := json.MarshalIndent(manifest, "", "  ")
 	mBytes = append(mBytes, '\n')
-	a, err := writeOwnedFile(filepath.Join(dir, "plugin.json"), mBytes, opts.DryRun, "Write Antigravity plugin manifest")
+	a, err := writeOwnedFile(filepath.Join(dir, "plugin.json"), mBytes, opts.DryRun, "Write Antigravity plugin manifest (with logo & starter prompts)")
+	if err != nil {
+		return nil, err
+	}
+	actions = append(actions, a)
+
+	// 1b. assets/logo.svg (dual-theme square icon for Antigravity Plugins UI)
+	a, err = writeOwnedFile(filepath.Join(dir, "assets", "logo.svg"), []byte(kitAtlasLogoSVG), opts.DryRun, "Write KitAtlas plugin SVG logo")
 	if err != nil {
 		return nil, err
 	}
@@ -82,57 +96,46 @@ func (antigravityAdapter) Plug(opts PlugOptions) ([]Action, error) {
 	}
 	actions = append(actions, a)
 
-	// 5. Optional mcp_config.json (only created when --with-mcp is explicitly requested)
+	// 5. Native Antigravity MCP App (provides official left-sidebar "global" + side-pane "aux_pane" entrypoints).
+	// Global install enables --ui-only MCP App by default (~35 tokens to model, 0 tokens for app-only UI bridge);
+	// passing --with-mcp also exposes kitatlas_find & kitatlas_register to the model.
+	// Skipped for --workspace plugins or when --no-sidecar is passed without --with-mcp.
 	mcpPath := filepath.Join(dir, "mcp_config.json")
 	if opts.WithMCP {
-		mcpActs, err := upsertMCPServerJSON(mcpPath, opts)
+		mcpActs, err := upsertMCPServerJSONMode(mcpPath, opts, false, "Register KitAtlas MCP App + CLI lookup tools (left sidebar + side pane)")
 		if err != nil {
 			return nil, err
 		}
 		actions = append(actions, mcpActs...)
-	} else if rem, err := removePathSafe(mcpPath, opts.DryRun, "Remove unused optional MCP config"); err != nil {
+	} else if opts.WorkspaceDir == "" && !opts.NoSidecar {
+		mcpActs, err := upsertMCPServerJSONMode(mcpPath, opts, true, "Register KitAtlas native MCP App (left sidebar global + side pane, ~35 tokens)")
+		if err != nil {
+			return nil, err
+		}
+		actions = append(actions, mcpActs...)
+	} else if rem, err := removePathSafe(mcpPath, opts.DryRun, "Remove disabled KitAtlas MCP App config"); err != nil {
 		return nil, err
 	} else if rem != nil {
 		actions = append(actions, *rem)
 	}
 
-	// 6. Native Antigravity Auxiliary Sidecar Panel (global install only; 0 LLM tokens, ~6 MB idle RAM).
-	// Skipped for --workspace plugins so shared Git repos never auto-spawn local background servers.
-	sidecarDir := filepath.Join(dir, "sidecars", "kitatlas")
-	if opts.WorkspaceDir == "" && !opts.NoSidecar {
-		sidecar := map[string]any{
-			"command":        opts.effectiveBin(),
-			"args":           formatSidecarArgs(opts),
-			"restart_policy": "always",
-			"display_name":   "KitAtlas",
-			"description":    "Local-First AI and Dev Asset Atlas - visual dashboard for Skills, MCPs, Runtimes, token bloat audit, and safe uninstall guides.",
-			"has_web_ui":     true,
-			"agent_permissions": map[string]any{
-				"allows_user_interactions": false,
-			},
-			"ui_config": map[string]any{
-				"display_name": "KitAtlas",
-				"views": []map[string]any{
-					{
-						"path":       "/",
-						"entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
-						"title":      "KitAtlas",
-					},
-				},
-			},
-		}
-		sBytes, _ := json.MarshalIndent(sidecar, "", "  ")
-		sBytes = append(sBytes, '\n')
-		a, err := writeOwnedFile(filepath.Join(sidecarDir, "sidecar.json"), sBytes, opts.DryRun, "Write Antigravity native Web UI sidecar manifest (0 LLM tokens)")
-		if err != nil {
-			return nil, err
-		}
-		actions = append(actions, a)
-	} else if opts.WorkspaceDir == "" && opts.NoSidecar {
-		if rem, err := removePathSafe(sidecarDir, opts.DryRun, "Remove disabled Antigravity sidecar directory"); err != nil {
-			return nil, err
-		} else if rem != nil {
-			actions = append(actions, *rem)
+	// 6. Clean up legacy sidecars/kitatlas directory (superseded by official MCP App global + aux_pane entrypoints)
+	// so Antigravity never shows duplicate "KitAtlas" entries or runs two background processes.
+	// Delete sidecar.json first so Windows doesn't fail the upgrade if the exiting sidecar still holds the folder CWD.
+	legacySidecarDir := filepath.Join(dir, "sidecars")
+	legacySidecarJSON := filepath.Join(legacySidecarDir, "kitatlas", "sidecar.json")
+	if rem, err := removePathSafe(legacySidecarJSON, opts.DryRun, "Remove superseded legacy sidecar.json (replaced by MCP App)"); err != nil {
+		return nil, err
+	} else if rem != nil {
+		actions = append(actions, *rem)
+	}
+	if _, err := os.Stat(legacySidecarDir); err == nil {
+		if opts.DryRun {
+			actions = append(actions, Action{Op: "delete", Path: legacySidecarDir, Summary: "Remove superseded legacy sidecar directory"})
+		} else if rerr := os.RemoveAll(legacySidecarDir); rerr == nil {
+			actions = append(actions, Action{Op: "delete", Path: legacySidecarDir, Summary: "Remove superseded legacy sidecar directory"})
+		} else {
+			actions = append(actions, Action{Op: "note", Path: legacySidecarDir, Summary: "Legacy sidecar.json removed; empty sidecars folder will unlock after Antigravity reloads"})
 		}
 	}
 

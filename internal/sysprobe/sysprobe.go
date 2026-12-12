@@ -272,10 +272,17 @@ func IsProtectedPath(target, homeDir, storeHome string) bool {
 		return true
 	}
 
+	// Allow macOS user temporary directories (/var/folders/... and /private/var/folders/...)
+	// while still strictly blocking /var itself and system trees (/var/db, /var/log, /var/root, etc.).
+	isMacTemp := strings.HasPrefix(slLower, "/var/folders/") || strings.HasPrefix(slLower, "/private/var/folders/")
+
 	for _, prefix := range []string{
 		"c:/windows", "c:/program files", "c:/program files (x86)", "c:/programdata",
 		"/system", "/library", "/bin", "/sbin", "/usr", "/etc", "/var",
 	} {
+		if prefix == "/var" && isMacTemp {
+			continue
+		}
 		if slLower == prefix || strings.HasPrefix(slLower, prefix+"/") {
 			return true
 		}
