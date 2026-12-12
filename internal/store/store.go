@@ -111,12 +111,40 @@ func (s *Store) UpsertManual(asset model.Asset) error {
 	replaced := false
 	inPath := normPath(asset.Path)
 	inRoot := normPath(asset.InstallRoot)
+	inIsAuto := isAutoCapturedDraft(asset)
 	for i := range assets {
 		sameID := assets[i].ID == asset.ID
 		samePath := inPath != "" && normPath(assets[i].Path) == inPath && assets[i].Kind == asset.Kind
+		sameRoot := inRoot != "" && normPath(assets[i].InstallRoot) == inRoot && assets[i].Kind == asset.Kind
 		sameRootDraft := inRoot != "" && isAutoCapturedDraft(assets[i]) && normPath(assets[i].InstallRoot) == inRoot
 		sameNameDraft := isAutoCapturedDraft(assets[i]) && strings.EqualFold(strings.TrimSpace(assets[i].Name), strings.TrimSpace(asset.Name))
-		if sameID || samePath || sameRootDraft || sameNameDraft {
+		if sameID || samePath || (inIsAuto && sameRoot) || sameRootDraft || sameNameDraft {
+			// Anti-degrade guard: automatic PostToolUse captures must NEVER overwrite an existing
+			// curated/manual record's Name, Summary, Usage, or InstalledAt — only backfill empty fields.
+			if inIsAuto && !isAutoCapturedDraft(assets[i]) {
+				existing := assets[i]
+				if existing.InstallRoot == "" && asset.InstallRoot != "" {
+					existing.InstallRoot = asset.InstallRoot
+				}
+				if existing.InstallCmd == "" && asset.InstallCmd != "" {
+					existing.InstallCmd = asset.InstallCmd
+				}
+				if existing.Uninstall == "" && asset.Uninstall != "" {
+					existing.Uninstall = asset.Uninstall
+				}
+				if existing.InstallMethod == "" && asset.InstallMethod != "" {
+					existing.InstallMethod = asset.InstallMethod
+				}
+				if existing.InstalledBy == "" && asset.InstalledBy != "" {
+					existing.InstalledBy = asset.InstalledBy
+				}
+				assets[i] = existing
+				replaced = true
+				break
+			}
+			if inIsAuto && isAutoCapturedDraft(assets[i]) && assets[i].InstalledAt != "" {
+				asset.InstalledAt = assets[i].InstalledAt
+			}
 			if asset.InstalledAt == "" {
 				if assets[i].InstalledAt != "" {
 					asset.InstalledAt = assets[i].InstalledAt

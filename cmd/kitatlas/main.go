@@ -26,7 +26,7 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/updater"
 )
 
-var version = "0.5.1-dev"
+var version = "0.5.2-dev"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -352,6 +352,10 @@ func cmdAdd(homeOverride string, args []string) int {
 	harness := fs.String("harness", "local", "Owner harness (default: local)")
 	id := fs.String("id", "", "Optional custom stable ID")
 	if err := fs.Parse(reorderFlags(args, nil)); err != nil {
+		return 2
+	}
+	if extra := fs.Args(); len(extra) > 0 {
+		fmt.Fprintf(os.Stderr, "error: unexpected extra arguments %q — wrap paths or values containing spaces in quotes (e.g. --uninstall \"C:\\Program Files\\...\\uninstall.exe\")\n", strings.Join(extra, " "))
 		return 2
 	}
 

@@ -174,6 +174,12 @@ func TestCLIEndToEndLifecycle(t *testing.T) {
 	if code, _ := captureStdout(t, func() int { return run([]string{"ui", "--sidecar", "--home", storeHome}) }); code != 1 {
 		t.Fatalf("expected exit code 1 when sidecar env vars missing, got %d", code)
 	}
+	// Unquoted space-split path fragments must fail fast (exit 2) instead of storing truncated paths like "C:\Program".
+	if code, _ := captureStdout(t, func() int {
+		return run([]string{"add", "--home", storeHome, "--name", "BrokenApp", "--path", toolDir, "--uninstall", `C:\Program`, `Files\Google\uninstall.exe`})
+	}); code != 2 {
+		t.Fatalf("expected exit code 2 for stray unquoted path fragments, got %d", code)
+	}
 	// Plug --no-sidecar --dry-run succeeds without planning sidecar.json.
 	if code, out := captureStdout(t, func() int {
 		return run([]string{"plug", "antigravity", "--no-sidecar", "--dry-run", "--home", storeHome})

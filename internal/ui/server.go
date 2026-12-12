@@ -117,6 +117,7 @@ type AssetView struct {
 	Drive           string `json:"drive,omitempty"`
 	LocationBucket  string `json:"location_bucket,omitempty"`
 	EffectiveTime   string `json:"effective_time,omitempty"`
+	TimeKind        string `json:"time_kind,omitempty"`
 	CanUninstall    bool   `json:"can_uninstall"`
 	UninstallAction string `json:"uninstall_action,omitempty"`
 	BlockReason     string `json:"block_reason,omitempty"`
@@ -235,7 +236,7 @@ func NewServer(opts Options) (*Server, error) {
 		}
 	}
 	if strings.TrimSpace(opts.Version) == "" {
-		opts.Version = "0.5.1"
+		opts.Version = "0.5.2"
 	}
 	if opts.Stdout == nil {
 		opts.Stdout = os.Stdout
@@ -1491,6 +1492,10 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 		drive := sysprobe.ExtractDrive(rootStr)
 		bucket := sysprobe.ExtractLocationBucket(rootStr, s.homeDir)
 		effTime := a.InstalledAt
+		timeKind := "discovered"
+		if effTime != "" || a.Source == "manual" {
+			timeKind = "installed"
+		}
 		if effTime == "" {
 			effTime = a.UpdatedAt
 		}
@@ -1606,6 +1611,7 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 			Drive:           drive,
 			LocationBucket:  bucket,
 			EffectiveTime:   effTime,
+			TimeKind:        timeKind,
 			CanUninstall:    plan.CanUninstall,
 			UninstallAction: string(plan.Action),
 			BlockReason:     plan.BlockReason,
@@ -1691,6 +1697,19 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 	}
 
 	histList, _ := uninstaller.LoadHistory(s.store.HomeDir)
+	plugStatus := adapter.InspectStatus(s.homeDir)
+	sort.SliceStable(plugStatus, func(i, j int) bool {
+		rank := func(p adapter.HarnessPlugStatus) int {
+			if p.Plugged {
+				return 0
+			}
+			if p.Detected {
+				return 1
+			}
+			return 2
+		}
+		return rank(plugStatus[i]) < rank(plugStatus[j])
+	})
 
 	return StatePayload{
 		Version:           s.opts.Version,
@@ -1704,7 +1723,7 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 		SnapshotUpdatedAt: snapUpdated,
 		Harnesses:         harnesses,
 		Overview:          overview,
-		PlugStatus:        adapter.InspectStatus(s.homeDir),
+		PlugStatus:        plugStatus,
 		Assets:            views,
 		Audit:             auditRep,
 		Doctor:            docRep,

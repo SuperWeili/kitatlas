@@ -2,6 +2,7 @@ package hook
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,7 +10,9 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/SuperWeili/kitatlas/internal/model"
 	"github.com/SuperWeili/kitatlas/internal/store"
+	"github.com/SuperWeili/kitatlas/internal/sysprobe"
 )
 
 func TestClassifyCommandPrecision(t *testing.T) {
@@ -283,5 +286,130 @@ func TestSilentAutoCaptureZeroPerception(t *testing.T) {
 		strings.NewReader(`{"conversationId":"conv-silent-3","terminationReason":"NO_TOOL_CALL"}`), &out)
 	if strings.TrimSpace(out.String()) != "{}" {
 		t.Fatalf("auto-removed uninstall should not nag Stop, got %q", out.String())
+	}
+}
+
+func TestClassifyCommandExtractsMatchedSubcommandOnly(t *testing.T) {
+	det := ClassifyCommand(`Set-Location D:\ideaRep\kitatlas; go test ./...; winget install GitHub.cli --silent`)
+	if det.Kind != EventInstall || det.Method != "winget" {
+		t.Fatalf("unexpected detection: %+v", det)
+	}
+	if strings.Contains(det.Command, "Set-Location") || strings.Contains(det.Command, "go test") {
+		t.Fatalf("expected only matched install subcommand, got %q", det.Command)
+	}
+	if det.Command != "winget install GitHub.cli --silent" {
+		t.Fatalf("got command %q, want %q", det.Command, "winget install GitHub.cli --silent")
+	}
+}
+
+func TestAutoCaptureNeverDegradesCuratedAsset(t *testing.T) {
+	storeHome := t.TempDir()
+	binDir := filepath.Join(t.TempDir(), "gh", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	binName := "gh"
+	if os.PathSeparator == '\\' {
+		binName = "gh.exe"
+	}
+	binPath := filepath.Join(binDir, binName)
+	if err := os.WriteFile(binPath, []byte("bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	st, err := store.Open(storeHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origTime := "2026-12-07T14:25:16Z"
+	curated := model.Asset{
+		ID:          "local:app:github-cli-gh",
+		Name:        "GitHub CLI (gh)",
+		Kind:        model.KindApp,
+		Source:      "manual",
+		Harness:     "local",
+		Path:        binPath,
+		InstalledAt: origTime,
+		UpdatedAt:   origTime,
+		Summary:     "Official GitHub command-line tool",
+		Usage:       "gh status | gh repo list",
+		InstalledBy: "antigravity",
+		Tags:        []string{"github", "cli"},
+	}
+	if err := st.UpsertManual(curated); err != nil {
+		t.Fatal(err)
+	}
+
+	det := ClassifyCommand("winget install GitHub.cli")
+	if _, err := TryAutoCapture(HandleOptions{Harness: "antigravity", StoreHome: storeHome}, det); err != nil {
+		t.Fatalf("TryAutoCapture failed: %v", err)
+	}
+
+	reg, err := st.LoadRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reg) != 1 {
+		t.Fatalf("expected 1 merged asset, got %d: %+v", len(reg), reg)
+	}
+	got := reg[0]
+	if got.Name != "GitHub CLI (gh)" {
+		t.Fatalf("curated Name was overwritten: got %q", got.Name)
+	}
+	if got.Summary != "Official GitHub command-line tool" {
+		t.Fatalf("curated Summary was overwritten: got %q", got.Summary)
+	}
+	if got.InstalledAt != origTime {
+		t.Fatalf("curated InstalledAt was overwritten: got %q, want %q", got.InstalledAt, origTime)
+	}
+	if got.Uninstall == "" {
+		t.Fatalf("expected missing Uninstall field to be backfilled")
+	}
+}
+
+func TestAutoCaptureEnrichesGUIInstallerFromWindowsRegistry(t *testing.T) {
+	origFn := queryInstalledAppsFn
+	defer func() { queryInstalledAppsFn = origFn }()
+	queryInstalledAppsFn = func(ctx context.Context) []sysprobe.InstalledAppEntry {
+		return []sysprobe.InstalledAppEntry{
+			{
+				DisplayName:     "Google Drive",
+				DisplayVersion:  "134.0.1.0",
+				InstallLocation: `C:\Program Files\Google\Drive File Stream\134.0.1.0\GoogleDriveFS.exe`,
+				UninstallString: `C:\Program Files\Google\Drive File Stream\134.0.1.0\uninstall.exe`,
+			},
+		}
+	}
+
+	storeHome := t.TempDir()
+	det := ClassifyCommand(`D:\Downloads\GoogleDriveSetup.exe --silent`)
+	if det.Kind != EventInstall || det.Method != "installer" {
+		t.Fatalf("unexpected detection: %+v", det)
+	}
+	outcome, err := TryAutoCapture(HandleOptions{Harness: "antigravity", StoreHome: storeHome}, det)
+	if err != nil {
+		t.Fatalf("TryAutoCapture failed: %v", err)
+	}
+	if !outcome.Resolved {
+		t.Fatalf("expected GUI installer to be resolved via registry, got %+v", outcome)
+	}
+
+	st, err := store.Open(storeHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := st.LoadRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reg) != 1 {
+		t.Fatalf("expected 1 asset, got %d", len(reg))
+	}
+	if reg[0].Name != "Google Drive" {
+		t.Fatalf("expected DisplayName 'Google Drive', got %q", reg[0].Name)
+	}
+	if reg[0].Uninstall != `C:\Program Files\Google\Drive File Stream\134.0.1.0\uninstall.exe` {
+		t.Fatalf("unexpected UninstallString: %q", reg[0].Uninstall)
 	}
 }

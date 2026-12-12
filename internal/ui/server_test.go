@@ -572,4 +572,7 @@ func TestV05MCPToggleAndHistoryAPI(t *testing.T) {
 	if recChanged.Code != http.StatusOK || strings.Contains(recChanged.Body.String(), `"unchanged":true`) || !strings.Contains(recChanged.Body.String(), `"NewApp"`) {
 		t.Fatalf("expected fresh full state after registry mutation, got %d %s", recChanged.Code, recChanged.Body.String())
 	}
+	if !strings.Contains(recChanged.Body.String(), `"time_kind":"installed"`) {
+		t.Fatalf("expected time_kind=installed for manual asset, got %s", recChanged.Body.String())
+	}
 }

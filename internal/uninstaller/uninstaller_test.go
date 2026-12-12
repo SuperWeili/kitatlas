@@ -389,6 +389,63 @@ func TestUninstallHistoryZeroSecret(t *testing.T) {
 	}
 }
 
+func TestExecutePlanRunsRegistryUninstallerCommand(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "DemoApp")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	asset := model.Asset{ID: "local:app:demo", Name: "DemoApp", Kind: model.KindApp, Path: root, InstallRoot: root}
+	plan := Plan{
+		AssetID:      asset.ID,
+		AssetName:    asset.Name,
+		CanUninstall: true,
+		Action:       ActionTrashDir,
+		TargetPath:   root,
+		Items: []CleanupItem{
+			{
+				ID:         "uninstaller:registry",
+				Category:   CatUninstaller,
+				Label:      "运行官方卸载程序：DemoApp",
+				TargetPath: `C:\Program Files\DemoApp\uninstall.exe`,
+				Command:    []string{`C:\Program Files\DemoApp\uninstall.exe`, "/S"},
+				Checked:    true,
+			},
+			{
+				ID:         "root",
+				Category:   CatFiles,
+				Label:      "整目录移入回收站",
+				TargetPath: root,
+				Checked:    true,
+			},
+		},
+	}
+
+	var gotName string
+	var gotArgs []string
+	var trashed string
+	res, err := executePlan(context.Background(), asset, plan, nil, Options{
+		StoreHome: t.TempDir(),
+		ExecFn: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			gotName = name
+			gotArgs = args
+			return []byte("ok"), nil
+		},
+		TrashFn: func(p string) error {
+			trashed = p
+			return os.RemoveAll(p)
+		},
+	})
+	if err != nil {
+		t.Fatalf("ExecutePlan failed: %v", err)
+	}
+	if gotName != `C:\Program Files\DemoApp\uninstall.exe` || len(gotArgs) != 1 || gotArgs[0] != "/S" {
+		t.Fatalf("unexpected uninstaller invocation: name=%q args=%v", gotName, gotArgs)
+	}
+	if trashed != root || len(res.Steps) != 2 {
+		t.Fatalf("unexpected trash/steps: trashed=%q steps=%+v", trashed, res.Steps)
+	}
+}
+
 func mustMkWrite(t *testing.T, p, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {

@@ -71,6 +71,7 @@ func inspectOSFootprint(ctx context.Context, a model.Asset, installRoot string, 
 	}
 
 	// 2. Check for official unins*.exe inside installRoot (shallow)
+	foundLocalUninstaller := false
 	if entries, err := os.ReadDir(installRoot); err == nil {
 		for _, e := range entries {
 			if e.IsDir() {
@@ -89,6 +90,7 @@ func inspectOSFootprint(ctx context.Context, a model.Asset, installRoot string, 
 					Checked:    false,
 					Reversible: false,
 				})
+				foundLocalUninstaller = true
 				break
 			}
 		}
@@ -96,6 +98,36 @@ func inspectOSFootprint(ctx context.Context, a model.Asset, installRoot string, 
 
 	if opts.SkipOSInspect {
 		return items
+	}
+
+	// 2b. Fallback: query Windows Uninstall Registry for GUI/MSI installers (e.g. Program Files apps or cross-drive cache roots)
+	if !foundLocalUninstaller {
+		queryFn := opts.QueryInstalledAppsFn
+		if queryFn == nil {
+			queryFn = sysprobe.QueryInstalledApps
+		}
+		if regEntries := queryFn(ctx); len(regEntries) > 0 {
+			if matched, ok := sysprobe.MatchInstalledApp(regEntries, a.Name, a.Path, installRoot); ok {
+				rawCmd := matched.PreferredUninstallString()
+				if cmdArgs, ok := sysprobe.ParseUninstallCommand(rawCmd); ok && len(cmdArgs) > 0 {
+					disp := strings.TrimSpace(matched.DisplayName)
+					if ver := strings.TrimSpace(matched.DisplayVersion); ver != "" && !strings.Contains(disp, ver) {
+						disp += " (" + ver + ")"
+					}
+					items = append(items, CleanupItem{
+						ID:         "uninstaller:registry",
+						Category:   CatUninstaller,
+						Label:      fmt.Sprintf("运行官方卸载程序：%s", disp),
+						LabelEN:    fmt.Sprintf("Run official uninstaller: %s", disp),
+						Detail:     rawCmd,
+						TargetPath: cmdArgs[0],
+						Command:    cmdArgs,
+						Checked:    true,
+						Reversible: false,
+					})
+				}
+			}
+		}
 	}
 
 	// 3. Single PowerShell inspection for Shortcuts, HKCU Run, User PATH & Env Vars

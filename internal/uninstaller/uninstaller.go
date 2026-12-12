@@ -70,13 +70,14 @@ type StepResult struct {
 
 // Options controls path resolution and dependency injection for testing.
 type Options struct {
-	HomeDir          string
-	StoreHome        string
-	TrashFn          func(string) error
-	ExecFn           func(ctx context.Context, name string, args ...string) ([]byte, error)
-	StopProcFn       func(ctx context.Context, root string, pids []int) ([]int, error)
-	SkipOSInspect    bool
-	SkipProcessProbe bool
+	HomeDir              string
+	StoreHome            string
+	TrashFn              func(string) error
+	ExecFn               func(ctx context.Context, name string, args ...string) ([]byte, error)
+	StopProcFn           func(ctx context.Context, root string, pids []int) ([]int, error)
+	SkipOSInspect        bool
+	SkipProcessProbe     bool
+	QueryInstalledAppsFn func(context.Context) []sysprobe.InstalledAppEntry
 }
 
 // Plan describes the exact, transparent action(s) that will happen when the user confirms uninstall.
@@ -245,6 +246,10 @@ func Execute(ctx context.Context, a model.Asset, opts Options) (Result, error) {
 // ExecuteSelected runs ONLY the server-verified CleanupItems matching selectedIDs (or all default-checked items if selectedIDs is empty).
 func ExecuteSelected(ctx context.Context, a model.Asset, selectedIDs []string, opts Options) (Result, error) {
 	plan := BuildDeepPlan(ctx, a, opts)
+	return executePlan(ctx, a, plan, selectedIDs, opts)
+}
+
+func executePlan(ctx context.Context, a model.Asset, plan Plan, selectedIDs []string, opts Options) (Result, error) {
 	if !plan.CanUninstall {
 		reason := plan.BlockReasonEN
 		if reason == "" {
@@ -336,9 +341,17 @@ func ExecuteSelected(ctx context.Context, a model.Asset, selectedIDs []string, o
 				return res, errors.New(sr.Error)
 			}
 			res.Steps = append(res.Steps, sr)
-		} else if it.Category == CatUninstaller && it.TargetPath != "" {
+		} else if it.Category == CatUninstaller && (len(it.Command) > 0 || it.TargetPath != "") {
 			tctx, cancel := context.WithTimeout(ctx, 120*time.Second)
-			out, err := execFn(tctx, it.TargetPath, "/SILENT")
+			var (
+				out []byte
+				err error
+			)
+			if len(it.Command) > 0 {
+				out, err = execFn(tctx, it.Command[0], it.Command[1:]...)
+			} else {
+				out, err = execFn(tctx, it.TargetPath, "/SILENT")
+			}
 			cancel()
 			res.Output = strings.TrimSpace(string(out))
 			sr := StepResult{ID: it.ID, Category: it.Category, Label: it.Label, OK: err == nil}

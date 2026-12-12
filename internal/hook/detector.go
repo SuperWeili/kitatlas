@@ -83,8 +83,6 @@ func ClassifyCommand(rawCmd string) Detection {
 		return Detection{Kind: EventRecorded}
 	}
 
-	safeCmd := model.TruncateSummary(redact.ScrubText(cmd, nil), 200)
-
 	// 1. Uninstall commands
 	if m := reUninstall.FindStringSubmatch(cmd); len(m) > 0 {
 		// Group 5 = npm|pnpm|bun; require -g/--global either before (m[6]) or after (m[7]) subcommand.
@@ -103,14 +101,14 @@ func ClassifyCommand(rawCmd string) Detection {
 			Kind:    EventUninstall,
 			Method:  method,
 			Target:  target,
-			Command: safeCmd,
+			Command: sanitizeMatchedCmd(m[0]),
 		}
 	}
 
 	// 2. Global package manager installs
 	if m := reWingetInstall.FindStringSubmatch(cmd); len(m) > 1 {
 		pkg := extractPkgName(m[1])
-		det := installDet("winget", pkg, "winget uninstall "+pkg, safeCmd)
+		det := installDet("winget", pkg, "winget uninstall "+pkg, sanitizeMatchedCmd(m[0]))
 		if loc := extractLocationFlag(m[1]); loc != "" {
 			det.InstallRoot = loc
 		}
@@ -118,72 +116,72 @@ func ClassifyCommand(rawCmd string) Detection {
 	}
 	if m := reScoopInstall.FindStringSubmatch(cmd); len(m) > 1 {
 		pkg := extractPkgName(m[1])
-		return installDet("scoop", pkg, "scoop uninstall "+pkg, safeCmd)
+		return installDet("scoop", pkg, "scoop uninstall "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 	if m := reChocoInstall.FindStringSubmatch(cmd); len(m) > 1 {
 		pkg := extractPkgName(m[1])
-		return installDet("choco", pkg, "choco uninstall "+pkg, safeCmd)
+		return installDet("choco", pkg, "choco uninstall "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 	if m := reBrewInstall.FindStringSubmatch(cmd); len(m) > 1 {
 		pkg := extractPkgName(m[1])
-		return installDet("brew", pkg, "brew uninstall "+pkg, safeCmd)
+		return installDet("brew", pkg, "brew uninstall "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 	if m := reNPMGlobal.FindStringSubmatch(cmd); len(m) > 2 && (m[1] != "" || hasGlobalFlag(m[2])) {
 		pkg := extractPkgName(m[2])
-		return installDet("npm-global", pkg, "npm uninstall -g "+pkg, safeCmd)
+		return installDet("npm-global", pkg, "npm uninstall -g "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 	if m := rePNPMGlobal.FindStringSubmatch(cmd); len(m) > 2 && (m[1] != "" || hasGlobalFlag(m[2])) {
 		pkg := extractPkgName(m[2])
-		return installDet("pnpm-global", pkg, "pnpm remove -g "+pkg, safeCmd)
+		return installDet("pnpm-global", pkg, "pnpm remove -g "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 	if m := reBunGlobal.FindStringSubmatch(cmd); len(m) > 2 && (m[1] != "" || hasGlobalFlag(m[2])) {
 		pkg := extractPkgName(m[2])
-		return installDet("bun-global", pkg, "bun remove -g "+pkg, safeCmd)
+		return installDet("bun-global", pkg, "bun remove -g "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 	if m := rePipxInstall.FindStringSubmatch(cmd); len(m) > 1 {
 		pkg := extractPkgName(m[1])
-		return installDet("pipx", pkg, "pipx uninstall "+pkg, safeCmd)
+		return installDet("pipx", pkg, "pipx uninstall "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 	if m := reUVToolInstall.FindStringSubmatch(cmd); len(m) > 1 {
 		pkg := extractPkgName(m[1])
-		return installDet("uv-tool", pkg, "uv tool uninstall "+pkg, safeCmd)
+		return installDet("uv-tool", pkg, "uv tool uninstall "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 	if m := reGoInstall.FindStringSubmatch(cmd); len(m) > 1 {
 		pkg := extractPkgName(m[1])
-		return installDet("go-install", pkg, "Remove binary installed by `go install` from GOPATH/bin", safeCmd)
+		return installDet("go-install", pkg, "Remove binary installed by `go install` from GOPATH/bin", sanitizeMatchedCmd(m[0]))
 	}
 	if m := reCargoInstall.FindStringSubmatch(cmd); len(m) > 1 {
 		pkg := extractPkgName(m[1])
-		return installDet("cargo-install", pkg, "cargo uninstall "+pkg, safeCmd)
+		return installDet("cargo-install", pkg, "cargo uninstall "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 
 	// 3. AI extensions / MCP / Skills
 	if m := reAGYPlugin.FindStringSubmatch(cmd); len(m) > 1 {
 		pkg := extractPkgName(m[1])
-		return installDet("agy-plugin", pkg, "agy plugin uninstall "+pkg, safeCmd)
+		return installDet("agy-plugin", pkg, "agy plugin uninstall "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 	if m := reClaudePlugin.FindStringSubmatch(cmd); len(m) > 1 {
 		pkg := extractPkgName(m[1])
-		return installDet("claude-plugin", pkg, "claude plugin uninstall "+pkg, safeCmd)
+		return installDet("claude-plugin", pkg, "claude plugin uninstall "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 	if m := reCodexMCP.FindStringSubmatch(cmd); len(m) > 1 {
 		pkg := extractPkgName(m[1])
-		return installDet("codex-mcp", pkg, "codex mcp remove "+pkg, safeCmd)
+		return installDet("codex-mcp", pkg, "codex mcp remove "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 	if m := reClaudeMCP.FindStringSubmatch(cmd); len(m) > 1 {
 		pkg := extractPkgName(m[1])
-		return installDet("claude-mcp", pkg, "claude mcp remove "+pkg, safeCmd)
+		return installDet("claude-mcp", pkg, "claude mcp remove "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 	if m := reSkillsAdd.FindStringSubmatch(cmd); len(m) > 1 {
 		pkg := extractPkgName(m[1])
-		return installDet("skill-install", pkg, "Remove installed skill folder from ~/.agents/skills or workspace .agents/skills", safeCmd)
+		return installDet("skill-install", pkg, "Remove installed skill folder from ~/.agents/skills or workspace .agents/skills", sanitizeMatchedCmd(m[0]))
 	}
 
 	// 4. Archive extraction to a durable (non-temp) destination path
 	if m := reArchiveDest.FindStringSubmatch(cmd); len(m) > 1 {
 		dest := extractArchiveDestination(cmd)
 		if isDurableDest(dest) {
-			det := installDet("zip-extract", dest, "Delete "+dest+" and revert any PATH/env changes", safeCmd)
+			det := installDet("zip-extract", dest, "Delete "+dest+" and revert any PATH/env changes", sanitizeMatchedCmd(m[0]))
 			det.InstallRoot = dest
 			return det
 		}
@@ -193,7 +191,7 @@ func ClassifyCommand(rawCmd string) Detection {
 	if m := reMsiExec.FindStringSubmatch(cmd); len(m) > 1 {
 		msi := strings.Trim(m[1], `"'`)
 		target := cleanInstallerBaseName(msi)
-		det := installDet("msi-install", target, "Uninstall via Windows Installed Apps or msiexec /x "+msi, safeCmd)
+		det := installDet("msi-install", target, "Uninstall via Windows Installed Apps or msiexec /x "+msi, sanitizeMatchedCmd(m[0]))
 		if len(m) > 2 {
 			if dir := extractInstallDirFlag(m[2]); dir != "" {
 				det.InstallRoot = dir
@@ -204,7 +202,7 @@ func ClassifyCommand(rawCmd string) Detection {
 	if m := reSetupExec.FindStringSubmatch(cmd); len(m) > 1 {
 		exe := strings.Trim(m[1], `"'`)
 		target := cleanInstallerBaseName(exe)
-		det := installDet("installer", target, "Run the application's uninstaller or remove via Windows Installed Apps", safeCmd)
+		det := installDet("installer", target, "Run the application's uninstaller or remove via Windows Installed Apps", sanitizeMatchedCmd(m[0]))
 		if len(m) > 2 {
 			if dir := extractInstallDirFlag(m[2]); dir != "" {
 				det.InstallRoot = dir
@@ -218,7 +216,7 @@ func ClassifyCommand(rawCmd string) Detection {
 		if om := reOutFileFlag.FindStringSubmatch(m[1]); len(om) > 1 {
 			outFile := strings.Trim(om[1], `"'`)
 			if strings.EqualFold(filepath.Ext(outFile), ".exe") && isDurableDest(outFile) {
-				det := installDet("direct-download", outFile, "Delete "+outFile, safeCmd)
+				det := installDet("direct-download", outFile, "Delete "+outFile, sanitizeMatchedCmd(m[0]))
 				det.ResolvedPath = outFile
 				det.InstallRoot = filepath.Dir(outFile)
 				return det
@@ -231,6 +229,13 @@ func ClassifyCommand(rawCmd string) Detection {
 
 // IsAIExtensionEvent reports whether a detection represents an AI Skill/MCP/Plugin install or removal
 // that warrants refreshing snapshot.auto.json so subsequent `find --ai` calls stay fresh.
+func sanitizeMatchedCmd(rawMatch string) string {
+	s := strings.TrimSpace(rawMatch)
+	s = strings.TrimLeft(s, ";&|\r\n \t")
+	s = strings.TrimSpace(s)
+	return model.TruncateSummary(redact.ScrubText(s, nil), 200)
+}
+
 func IsAIExtensionEvent(det Detection) bool {
 	switch det.Method {
 	case "agy-plugin", "claude-plugin", "codex-mcp", "claude-mcp", "skill-install", "ext-uninstall":

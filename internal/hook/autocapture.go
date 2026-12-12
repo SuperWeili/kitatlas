@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -13,6 +14,8 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/store"
 	"github.com/SuperWeili/kitatlas/internal/sysprobe"
 )
+
+var queryInstalledAppsFn = sysprobe.QueryInstalledApps
 
 // CaptureOutcome summarizes a silent PostToolUse auto-capture attempt.
 type CaptureOutcome struct {
@@ -41,6 +44,41 @@ func TryAutoCapture(opts HandleOptions, det Detection) (CaptureOutcome, error) {
 	name := deriveDisplayName(det)
 	resolvedPath, resolvedRoot := resolveCapturedPath(det, homeDir)
 	resolved := resolvedPath != ""
+	uninstallHint := det.SuggestedUninstall
+
+	// For Windows GUI/MSI/unresolved winget installs, query the Windows Uninstall Registry
+	// to obtain the authoritative DisplayName, install path/root, and official UninstallString.
+	if det.Method == "installer" || det.Method == "msi-install" || (!resolved && det.Method == "winget") {
+		if entries := queryInstalledAppsFn(context.Background()); len(entries) > 0 {
+			if matched, ok := sysprobe.MatchInstalledApp(entries, name, resolvedPath, resolvedRoot); ok {
+				if matched.DisplayName != "" && (det.Method == "installer" || det.Method == "msi-install" || isGenericPkgSuffix(name)) {
+					name = strings.TrimSpace(matched.DisplayName)
+				}
+				regExe, regRoot := sysprobe.ResolveRegistryPaths(matched)
+				if resolvedPath == "" {
+					if regExe != "" {
+						resolvedPath = regExe
+					} else if regRoot != "" {
+						if exe := findMainExecutableInDir(regRoot, name); exe != "" {
+							resolvedPath = exe
+						} else {
+							resolvedPath = regRoot
+						}
+					}
+				}
+				if resolvedRoot == "" && regRoot != "" {
+					resolvedRoot = regRoot
+				}
+				if u := matched.PreferredUninstallString(); u != "" {
+					uninstallHint = u
+				}
+				if resolvedPath != "" || resolvedRoot != "" {
+					resolved = true
+				}
+			}
+		}
+	}
+
 	if resolved && isGenericPkgSuffix(name) {
 		base := strings.TrimSuffix(filepath.Base(resolvedPath), filepath.Ext(resolvedPath))
 		if base != "" && !isGenericPkgSuffix(base) {
@@ -93,7 +131,7 @@ func TryAutoCapture(opts HandleOptions, det Detection) (CaptureOutcome, error) {
 		Enabled:       true,
 		Summary:       summary,
 		Usage:         usage,
-		Uninstall:     det.SuggestedUninstall,
+		Uninstall:     uninstallHint,
 		InstallMethod: det.Method,
 		InstalledBy:   harness,
 		Tags:          []string{det.Method, "auto-captured"},
