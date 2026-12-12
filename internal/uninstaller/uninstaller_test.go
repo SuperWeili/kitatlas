@@ -283,6 +283,110 @@ func TestBuildDeepPlanAndSelectedExecution(t *testing.T) {
 	if len(res.Steps) != 1 || !res.Steps[0].OK {
 		t.Fatalf("unexpected steps: %+v", res.Steps)
 	}
+
+	// Verify ExecuteSelected automatically recorded history.json with reclaimed bytes.
+	hist, err := LoadHistory(storeHome)
+	if err != nil || len(hist) != 1 || hist[0].AssetName != "PhoneBox" || hist[0].ReclaimedBytes != 4096 {
+		t.Fatalf("expected 1 history record for PhoneBox, got err=%v hist=%+v", err, hist)
+	}
+}
+
+func TestToggleMCPJSONAndTOML(t *testing.T) {
+	dir := t.TempDir()
+
+	// 1. JSON toggle preserves local env secret untouched and toggles "disabled" cleanly.
+	jsonCfg := filepath.Join(dir, "mcp_config.json")
+	mustMkWrite(t, jsonCfg, `{
+  "otherKey": 123,
+  "mcpServers": {
+    "demo": {
+      "command": "npx",
+      "args": ["-y", "demo-mcp"],
+      "env": {"API_KEY": "sk-local-only-keep-intact"}
+    },
+    "kitatlas": {
+      "command": "kitatlas"
+    }
+  }
+}`)
+	demo := model.Asset{ID: "antigravity:mcp:demo", Name: "demo", Kind: model.KindMCP, Path: jsonCfg}
+	if _, err := ToggleMCP(demo, false); err != nil {
+		t.Fatalf("disable JSON MCP failed: %v", err)
+	}
+	afterDisable := mustReadStr(t, jsonCfg)
+	if !strings.Contains(afterDisable, `"disabled": true`) || !strings.Contains(afterDisable, "sk-local-only-keep-intact") || !strings.Contains(afterDisable, `"otherKey": 123`) {
+		t.Fatalf("unexpected JSON after disable:\n%s", afterDisable)
+	}
+	if _, err := ToggleMCP(demo, true); err != nil {
+		t.Fatalf("enable JSON MCP failed: %v", err)
+	}
+	afterEnable := mustReadStr(t, jsonCfg)
+	if strings.Contains(afterEnable, `"disabled"`) || !strings.Contains(afterEnable, "sk-local-only-keep-intact") {
+		t.Fatalf("unexpected JSON after re-enable:\n%s", afterEnable)
+	}
+
+	// 2. Self-protection: KitAtlas MCP cannot be disabled from the dashboard.
+	self := model.Asset{ID: "antigravity:mcp:kitatlas", Name: "kitatlas", Kind: model.KindMCP, Path: jsonCfg}
+	if _, err := ToggleMCP(self, false); err == nil {
+		t.Fatal("expected error blocking disabling kitatlas MCP")
+	}
+
+	// 3. Codex TOML toggle preserves comments and sibling servers.
+	tomlCfg := filepath.Join(dir, "config.toml")
+	mustMkWrite(t, tomlCfg, `# Codex config
+[mcp_servers.alpha]
+command = "npx"
+args = ["-y", "alpha"]
+
+[mcp_servers.beta]
+command = "uvx"
+enabled = true
+`)
+	alpha := model.Asset{ID: "codex:mcp:alpha", Name: "alpha", Kind: model.KindMCP, Path: tomlCfg}
+	if _, err := ToggleMCP(alpha, false); err != nil {
+		t.Fatalf("disable TOML MCP failed: %v", err)
+	}
+	tomlDisabled := mustReadStr(t, tomlCfg)
+	if !strings.Contains(tomlDisabled, "enabled = false") || !strings.Contains(tomlDisabled, "# Codex config") || !strings.Contains(tomlDisabled, "[mcp_servers.beta]") {
+		t.Fatalf("unexpected TOML after disable:\n%s", tomlDisabled)
+	}
+	if _, err := ToggleMCP(alpha, true); err != nil {
+		t.Fatalf("enable TOML MCP failed: %v", err)
+	}
+	tomlEnabled := mustReadStr(t, tomlCfg)
+	if strings.Contains(tomlEnabled, "enabled = false") || !strings.Contains(tomlEnabled, "enabled = true") {
+		t.Fatalf("unexpected TOML after re-enable:\n%s", tomlEnabled)
+	}
+}
+
+func TestUninstallHistoryZeroSecret(t *testing.T) {
+	storeHome := t.TempDir()
+	err := AppendHistory(storeHome, UninstallRecord{
+		AssetName:   "DemoJDK",
+		Kind:        model.KindRuntime,
+		RemovedPath: []string{`D:\jdk17\bin`},
+		RemovedEnv: map[string]string{
+			"JAVA_HOME":      `D:\jdk17\jdk-17.0.12`,
+			"OPENAI_API_KEY": "sk-proj-secret12345678901234567890",
+			"CUSTOM_VAR":     "ghp_1234567890abcdefghijklmnopqrstuv",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := LoadHistory(storeHome)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("unexpected history: %v %+v", err, list)
+	}
+	if list[0].RemovedEnv["JAVA_HOME"] != `D:\jdk17\jdk-17.0.12` {
+		t.Fatalf("expected non-secret JAVA_HOME kept, got %+v", list[0].RemovedEnv)
+	}
+	if _, leaked := list[0].RemovedEnv["OPENAI_API_KEY"]; leaked {
+		t.Fatal("OPENAI_API_KEY must never be stored in history.json")
+	}
+	if _, leaked := list[0].RemovedEnv["CUSTOM_VAR"]; leaked {
+		t.Fatal("suspicious token value must never be stored in history.json")
+	}
 }
 
 func mustMkWrite(t *testing.T, p, content string) {

@@ -75,6 +75,9 @@ func (watchDirsScanner) Scan(ctx context.Context, opts Options) ([]model.Asset, 
 			if !isScript && !isApp {
 				return nil
 			}
+			if isApp && isNoiseExecutable(d.Name()) {
+				return nil
+			}
 			if kind == "" {
 				if isScript {
 					kind = model.KindScript
@@ -120,6 +123,16 @@ func (watchDirsScanner) Scan(ctx context.Context, opts Options) ([]model.Asset, 
 		})
 	}
 	return assets, nil
+}
+
+func isNoiseExecutable(name string) bool {
+	low := strings.ToLower(strings.TrimSpace(name))
+	for _, pref := range []string{"unins", "uninstall", "vc_redist", "crashpad", "elevate", "squirrel", "update"} {
+		if strings.HasPrefix(low, pref) {
+			return true
+		}
+	}
+	return strings.Contains(low, "uninstall") || strings.Contains(low, "crashreporter")
 }
 
 func relDepth(root, target string) int {

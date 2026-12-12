@@ -207,6 +207,7 @@ type StatePayload struct {
 	Audit             engine.AuditReport          `json:"audit"`
 	Doctor            engine.DoctorReport         `json:"doctor"`
 	Config            model.Config                `json:"config"`
+	HistoryCount      int                         `json:"history_count"`
 }
 
 // NewServer validates options, opens the store, and initializes the local UI server.
@@ -227,7 +228,7 @@ func NewServer(opts Options) (*Server, error) {
 		}
 	}
 	if strings.TrimSpace(opts.Version) == "" {
-		opts.Version = "0.4.2"
+		opts.Version = "0.5.0"
 	}
 	if opts.Stdout == nil {
 		opts.Stdout = os.Stdout
@@ -277,6 +278,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/harness/plug", s.requireAuth(s.handleHarnessPlug))
 	mux.HandleFunc("/api/uninstall/plan", s.requireAuth(s.handleUninstallPlan))
 	mux.HandleFunc("/api/uninstall", s.requireAuth(s.handleUninstall))
+	mux.HandleFunc("/api/history", s.requireAuth(s.handleHistory))
+	mux.HandleFunc("/api/history/restore-env", s.requireAuth(s.handleHistoryRestoreEnv))
+	mux.HandleFunc("/api/mcp/toggle", s.requireAuth(s.handleMCPToggle))
 	mux.HandleFunc("/api/config", s.requireAuth(s.handleConfig))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1104,6 +1108,95 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	list, err := uninstaller.LoadHistory(s.store.HomeDir)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"history": list})
+}
+
+func (s *Server) handleHistoryRestoreEnv(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	rec, err := uninstaller.RestoreEnvFromHistory(r.Context(), s.store.HomeDir, req.ID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	list, _ := uninstaller.LoadHistory(s.store.HomeDir)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"record":  rec,
+		"history": list,
+		"message": fmt.Sprintf("已为「%s」增量还原环境变量", rec.AssetName),
+	})
+}
+
+func (s *Server) handleMCPToggle(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	var req struct {
+		ID        string `json:"id"`
+		Enabled   bool   `json:"enabled"`
+		Workspace string `json:"workspace"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	asset, ok, err := s.findAssetByID(strings.TrimSpace(req.ID))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "asset not found"})
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	res, err := uninstaller.ToggleMCP(asset, req.Enabled)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	wsDir := s.resolveWorkspace(req.Workspace)
+	_, _ = s.runScanLocked(r.Context(), wsDir)
+	state, err := s.buildStateLocked(wsDir)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"result":  res,
+		"message": res.Message,
+		"state":   state,
+	})
+}
+
 func (s *Server) findAssetByID(id string) (model.Asset, bool, error) {
 	assets, err := s.store.LoadAll()
 	if err != nil {
@@ -1500,6 +1593,8 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 		snapUpdated = fi.ModTime().UTC().Format(time.RFC3339)
 	}
 
+	histList, _ := uninstaller.LoadHistory(s.store.HomeDir)
+
 	return StatePayload{
 		Version:           s.opts.Version,
 		StoreHome:         s.store.HomeDir,
@@ -1513,6 +1608,7 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 		Audit:             auditRep,
 		Doctor:            docRep,
 		Config:            cfg,
+		HistoryCount:      len(histList),
 	}, nil
 }
 

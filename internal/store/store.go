@@ -109,8 +109,14 @@ func (s *Store) UpsertManual(asset model.Asset) error {
 		asset.UpdatedAt = model.NowRFC3339()
 	}
 	replaced := false
+	inPath := normPath(asset.Path)
+	inRoot := normPath(asset.InstallRoot)
 	for i := range assets {
-		if assets[i].ID == asset.ID {
+		sameID := assets[i].ID == asset.ID
+		samePath := inPath != "" && normPath(assets[i].Path) == inPath && assets[i].Kind == asset.Kind
+		sameRootDraft := inRoot != "" && isAutoCapturedDraft(assets[i]) && normPath(assets[i].InstallRoot) == inRoot
+		sameNameDraft := isAutoCapturedDraft(assets[i]) && strings.EqualFold(strings.TrimSpace(assets[i].Name), strings.TrimSpace(asset.Name))
+		if sameID || samePath || sameRootDraft || sameNameDraft {
 			if asset.InstalledAt == "" {
 				if assets[i].InstalledAt != "" {
 					asset.InstalledAt = assets[i].InstalledAt
@@ -123,6 +129,12 @@ func (s *Store) UpsertManual(asset model.Asset) error {
 			}
 			if asset.InstallCmd == "" {
 				asset.InstallCmd = assets[i].InstallCmd
+			}
+			if asset.Uninstall == "" {
+				asset.Uninstall = assets[i].Uninstall
+			}
+			if asset.InstalledBy == "" {
+				asset.InstalledBy = assets[i].InstalledBy
 			}
 			assets[i] = asset
 			replaced = true
@@ -308,6 +320,15 @@ func saveEnvelope(path string, assets []model.Asset) error {
 	}
 	data = append(data, '\n')
 	return atomicWrite(path, data)
+}
+
+func isAutoCapturedDraft(a model.Asset) bool {
+	for _, t := range a.Tags {
+		if strings.EqualFold(strings.TrimSpace(t), "auto-captured") {
+			return true
+		}
+	}
+	return false
 }
 
 func atomicWrite(path string, data []byte) error {

@@ -25,6 +25,8 @@ type Detection struct {
 	Method             string    `json:"method,omitempty"`
 	Target             string    `json:"target,omitempty"`
 	InstallRoot        string    `json:"install_root,omitempty"`
+	ResolvedPath       string    `json:"resolved_path,omitempty"`
+	AutoCaptured       bool      `json:"auto_captured,omitempty"`
 	SuggestedUninstall string    `json:"suggested_uninstall,omitempty"`
 	Command            string    `json:"command,omitempty"`
 }
@@ -47,16 +49,22 @@ var (
 	reCargoInstall  = regexp.MustCompile(`(?i)\bcargo\s+install\b([^\n;&|]+)`)
 
 	// AI extension / plugin / MCP installs
-	reAGYPlugin   = regexp.MustCompile(`(?i)\bagy\s+plugin\s+install\b([^\n;&|]+)`)
-	reCodexMCP    = regexp.MustCompile(`(?i)\bcodex\s+mcp\s+add\b([^\n;&|]+)`)
-	reClaudeMCP   = regexp.MustCompile(`(?i)\bclaude\s+mcp\s+add\b([^\n;&|]+)`)
-	reSkillsAdd   = regexp.MustCompile(`(?i)\b(?:npx\s+skills|git\s+skill)\s+add\b([^\n;&|]+)`)
-	reArchiveDest = regexp.MustCompile(`(?i)(?:Expand-Archive|ExtractToDirectory|tar(?:\.exe)?\s+-[a-z]*x[a-z]*f)\b([^\n;&|]+)`)
+	reAGYPlugin    = regexp.MustCompile(`(?i)\bagy\s+plugin\s+install\b([^\n;&|]+)`)
+	reClaudePlugin = regexp.MustCompile(`(?i)\bclaude\s+plugin\s+install\b([^\n;&|]+)`)
+	reCodexMCP     = regexp.MustCompile(`(?i)\bcodex\s+mcp\s+add\b([^\n;&|]+)`)
+	reClaudeMCP    = regexp.MustCompile(`(?i)\bclaude\s+mcp\s+add\b([^\n;&|]+)`)
+	reSkillsAdd    = regexp.MustCompile(`(?i)\b(?:npx\s+skills|git\s+skill)\s+add\b([^\n;&|]+)`)
+	reArchiveDest  = regexp.MustCompile(`(?i)(?:Expand-Archive|ExtractToDirectory|tar(?:\.exe)?\s+-[a-z]*x[a-z]*f)\b([^\n;&|]+)`)
+	reMsiExec      = regexp.MustCompile(`(?i)\bmsiexec(?:\.exe)?\s+[^;&|\n]*?/i\s+("[^"]+"|'[^']+'|[^\s;&|]+)([^\n;&|]*)`)
+	reSetupExec    = regexp.MustCompile(`(?i)(?:^|[;&|]\s*|Start-Process\s+(?:-FilePath\s+)?)["']?([^\s"';&|]*(?:setup|installer)[^\s"';&|]*\.(?:exe|msi))["']?([^\n;&|]*)`)
+	reDirectExeDL  = regexp.MustCompile(`(?i)\b(?:Invoke-WebRequest|iwr|curl(?:\.exe)?)\b([^\n;&|]*)`)
 
 	// Uninstalls (mirrors every supported global install manager + AI extensions)
-	reUninstall = regexp.MustCompile(`(?i)\b(winget|scoop|choco|brew|pipx|cargo)\s+uninstall\b([^\n;&|]+)|\b(uv\s+tool)\s+uninstall\b([^\n;&|]+)|\b(npm|pnpm|bun)\s+(?:(-g|--global)\s+)?(?:uninstall|rm|remove)\b([^\n;&|]+)|\b(agy\s+plugin\s+uninstall|codex\s+mcp\s+remove|claude\s+mcp\s+remove)\b([^\n;&|]+)`)
+	reUninstall = regexp.MustCompile(`(?i)\b(winget|scoop|choco|brew|pipx|cargo)\s+uninstall\b([^\n;&|]+)|\b(uv\s+tool)\s+uninstall\b([^\n;&|]+)|\b(npm|pnpm|bun)\s+(?:(-g|--global)\s+)?(?:uninstall|rm|remove)\b([^\n;&|]+)|\b(agy\s+plugin\s+uninstall|claude\s+plugin\s+uninstall|codex\s+mcp\s+remove|claude\s+mcp\s+remove)\b([^\n;&|]+)`)
 
 	reDestFlag     = regexp.MustCompile(`(?i)(?:-DestinationPath|-C)\s+("[^"]+"|'[^']+'|[^\s;&|]+)`)
+	reOutFileFlag  = regexp.MustCompile(`(?i)(?:-OutFile|-o|--output)\s+("[^"]+"|'[^']+'|[^\s;&|]+)`)
+	reInstallDir   = regexp.MustCompile(`(?i)(?:INSTALLDIR|TARGETDIR|APPDIR|/DIR|/D)=("[^"]+"|'[^']+'|[^\s;&|]+)`)
 	reLocationFlag = regexp.MustCompile(`(?i)(?:--location|-l)(?:=|\s+)("[^"]+"|'[^']+'|[^\s;&|]+)`)
 	reExtractPair  = regexp.MustCompile(`(?i)ExtractToDirectory\s*\([^,]+,\s*("[^"]+"|'[^']+'|[^)\s]+)`)
 
@@ -154,6 +162,10 @@ func ClassifyCommand(rawCmd string) Detection {
 		pkg := extractPkgName(m[1])
 		return installDet("agy-plugin", pkg, "agy plugin uninstall "+pkg, safeCmd)
 	}
+	if m := reClaudePlugin.FindStringSubmatch(cmd); len(m) > 1 {
+		pkg := extractPkgName(m[1])
+		return installDet("claude-plugin", pkg, "claude plugin uninstall "+pkg, safeCmd)
+	}
 	if m := reCodexMCP.FindStringSubmatch(cmd); len(m) > 1 {
 		pkg := extractPkgName(m[1])
 		return installDet("codex-mcp", pkg, "codex mcp remove "+pkg, safeCmd)
@@ -170,14 +182,47 @@ func ClassifyCommand(rawCmd string) Detection {
 	// 4. Archive extraction to a durable (non-temp) destination path
 	if m := reArchiveDest.FindStringSubmatch(cmd); len(m) > 1 {
 		dest := extractArchiveDestination(cmd)
-		lowerDest := strings.ToLower(dest)
-		if dest != "" &&
-			!strings.Contains(lowerDest, `\tmp`) && !strings.Contains(lowerDest, `/tmp`) &&
-			!strings.Contains(lowerDest, `\temp`) && !strings.Contains(lowerDest, `/temp`) &&
-			!strings.Contains(lowerDest, `node_modules`) {
+		if isDurableDest(dest) {
 			det := installDet("zip-extract", dest, "Delete "+dest+" and revert any PATH/env changes", safeCmd)
 			det.InstallRoot = dest
 			return det
+		}
+	}
+
+	// 5. MSI / setup installer execution
+	if m := reMsiExec.FindStringSubmatch(cmd); len(m) > 1 {
+		msi := strings.Trim(m[1], `"'`)
+		target := cleanInstallerBaseName(msi)
+		det := installDet("msi-install", target, "Uninstall via Windows Installed Apps or msiexec /x "+msi, safeCmd)
+		if len(m) > 2 {
+			if dir := extractInstallDirFlag(m[2]); dir != "" {
+				det.InstallRoot = dir
+			}
+		}
+		return det
+	}
+	if m := reSetupExec.FindStringSubmatch(cmd); len(m) > 1 {
+		exe := strings.Trim(m[1], `"'`)
+		target := cleanInstallerBaseName(exe)
+		det := installDet("installer", target, "Run the application's uninstaller or remove via Windows Installed Apps", safeCmd)
+		if len(m) > 2 {
+			if dir := extractInstallDirFlag(m[2]); dir != "" {
+				det.InstallRoot = dir
+			}
+		}
+		return det
+	}
+
+	// 6. Direct binary download (.exe) into a durable (non-temp) folder
+	if m := reDirectExeDL.FindStringSubmatch(cmd); len(m) > 1 {
+		if om := reOutFileFlag.FindStringSubmatch(m[1]); len(om) > 1 {
+			outFile := strings.Trim(om[1], `"'`)
+			if strings.EqualFold(filepath.Ext(outFile), ".exe") && isDurableDest(outFile) {
+				det := installDet("direct-download", outFile, "Delete "+outFile, safeCmd)
+				det.ResolvedPath = outFile
+				det.InstallRoot = filepath.Dir(outFile)
+				return det
+			}
 		}
 	}
 
@@ -188,7 +233,7 @@ func ClassifyCommand(rawCmd string) Detection {
 // that warrants refreshing snapshot.auto.json so subsequent `find --ai` calls stay fresh.
 func IsAIExtensionEvent(det Detection) bool {
 	switch det.Method {
-	case "agy-plugin", "codex-mcp", "claude-mcp", "skill-install", "ext-uninstall":
+	case "agy-plugin", "claude-plugin", "codex-mcp", "claude-mcp", "skill-install", "ext-uninstall":
 		return true
 	default:
 		return false
@@ -237,6 +282,43 @@ func extractLocationFlag(argStr string) string {
 		return strings.Trim(m[1], `"'`)
 	}
 	return ""
+}
+
+func extractInstallDirFlag(argStr string) string {
+	if m := reInstallDir.FindStringSubmatch(argStr); len(m) > 1 {
+		return strings.Trim(m[1], `"'`)
+	}
+	return ""
+}
+
+func isDurableDest(dest string) bool {
+	d := strings.TrimSpace(dest)
+	if d == "" {
+		return false
+	}
+	low := strings.ToLower(strings.ReplaceAll(d, `\`, `/`))
+	for _, skip := range []string{"/tmp", "/temp", "node_modules", "/downloads/", "appdata/local/temp"} {
+		if strings.Contains(low, skip) {
+			return false
+		}
+	}
+	return true
+}
+
+func cleanInstallerBaseName(p string) string {
+	base := filepath.Base(strings.ReplaceAll(p, `\`, `/`))
+	base = strings.TrimSuffix(base, filepath.Ext(base))
+	for _, suffix := range []string{"-setup", "_setup", "setup", "-installer", "_installer", "installer", "-x64", "-amd64", "-win64"} {
+		low := strings.ToLower(base)
+		if strings.HasSuffix(low, suffix) && len(base) > len(suffix)+1 {
+			base = base[:len(base)-len(suffix)]
+		}
+	}
+	base = strings.Trim(base, "-_. ")
+	if base == "" {
+		return "installer"
+	}
+	return base
 }
 
 func installDet(method, target, uninstall, cmd string) Detection {

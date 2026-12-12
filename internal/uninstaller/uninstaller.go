@@ -449,6 +449,46 @@ func ExecuteSelected(ctx context.Context, a model.Asset, selectedIDs []string, o
 			res.MessageEN = fmt.Sprintf("Uninstalled %s (moved to Trash / Recycle Bin)", a.Name)
 		}
 	}
+	// Persist a zero-secret summary to history.json for transparent audit & 1-click env rollback.
+	if strings.TrimSpace(opts.StoreHome) != "" && okSteps > 0 {
+		rec := UninstallRecord{
+			AssetID:       a.ID,
+			AssetName:     a.Name,
+			Kind:          a.Kind,
+			TargetPath:    plan.TargetPath,
+			EnvBackupPath: res.EnvBackupPath,
+			RemovedAt:     model.NowRFC3339(),
+		}
+		okByID := make(map[string]bool, len(res.Steps))
+		for _, s := range res.Steps {
+			if s.OK {
+				okByID[s.ID] = true
+			}
+		}
+		for _, it := range chosen {
+			if !okByID[it.ID] {
+				continue
+			}
+			switch it.Category {
+			case CatFiles, CatAppData, CatShortcut:
+				if it.TargetPath != "" {
+					rec.TrashedPaths = append(rec.TrashedPaths, it.TargetPath)
+				}
+				rec.ReclaimedBytes += it.Bytes
+			case CatEnv:
+				if strings.EqualFold(it.EnvName, "Path") && strings.TrimSpace(it.EnvValue) != "" {
+					rec.RemovedPath = append(rec.RemovedPath, it.EnvValue)
+				} else if strings.TrimSpace(it.EnvName) != "" {
+					if rec.RemovedEnv == nil {
+						rec.RemovedEnv = make(map[string]string)
+					}
+					rec.RemovedEnv[it.EnvName] = it.EnvValue
+				}
+			}
+		}
+		_ = AppendHistory(opts.StoreHome, rec)
+	}
+
 	return res, nil
 }
 

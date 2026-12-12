@@ -12,12 +12,13 @@ import (
 
 // HandleOptions configures execution of the two-stage anti-forgetting Hook state machine.
 type HandleOptions struct {
-	Harness           string
-	Event             string
-	StoreHome         string
-	BinaryPath        string // Pinned executable path so Stop reminders match the exact installed binary.
-	PinHome           bool   // When true, include `--home <StoreHome>` in Stop nudge commands to prevent split-brain.
-	OnExtensionChange func() // Optional callback invoked only on AI extension install/uninstall to keep snapshot fresh.
+	Harness            string
+	Event              string
+	StoreHome          string
+	BinaryPath         string // Pinned executable path so Stop reminders match the exact installed binary.
+	PinHome            bool   // When true, include `--home <StoreHome>` in Stop nudge commands to prevent split-brain.
+	DisableAutoCapture bool   // For testing pure Stop-nudge flows without direct registry auto-capture.
+	OnExtensionChange  func() // Optional callback invoked only on AI extension install/uninstall to keep snapshot fresh.
 }
 
 // IncomingPayload is a unified superset of Antigravity, Claude Code, and Codex CLI hook stdin JSON.
@@ -98,26 +99,56 @@ func handlePostTool(opts HandleOptions, convID string, p IncomingPayload, pendin
 	case EventRecorded:
 		settlePendingDebt(cmd, convID, pendingDir, statePath)
 		return
-	case EventInstall, EventUninstall:
-		pruneStalePending(pendingDir, 24*time.Hour)
-		st := loadPending(statePath, convID)
-		dup := false
-		for _, existing := range st.Items {
-			if existing.Kind == det.Kind && existing.Method == det.Method && existing.Target == det.Target {
-				dup = true
-				break
+	case EventInstall:
+		if IsAIExtensionEvent(det) {
+			if opts.OnExtensionChange != nil {
+				opts.OnExtensionChange()
+				if !opts.DisableAutoCapture {
+					// Extension snapshot was refreshed directly; zero extra AI turns needed!
+					return
+				}
+			}
+		} else if !opts.DisableAutoCapture {
+			if capRes, err := TryAutoCapture(opts, det); err == nil {
+				det.AutoCaptured = true
+				if capRes.Resolved {
+					det.ResolvedPath = capRes.Path
+					if capRes.Root != "" {
+						det.InstallRoot = capRes.Root
+					}
+					// Deterministic path/root resolved & persisted silently: zero-perception complete!
+					return
+				}
 			}
 		}
-		if !dup {
-			st.Items = append(st.Items, det)
-			st.Nudged = false
-			st.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-			_ = savePendingAtomic(pendingDir, statePath, st)
-		}
+		queuePending(pendingDir, statePath, convID, det)
+
+	case EventUninstall:
 		if IsAIExtensionEvent(det) && opts.OnExtensionChange != nil {
 			opts.OnExtensionChange()
+			if !opts.DisableAutoCapture {
+				return
+			}
+		}
+		if !opts.DisableAutoCapture && TryAutoRemove(opts, det) {
+			return
+		}
+		queuePending(pendingDir, statePath, convID, det)
+	}
+}
+
+func queuePending(pendingDir, statePath, convID string, det Detection) {
+	pruneStalePending(pendingDir, 24*time.Hour)
+	st := loadPending(statePath, convID)
+	for _, existing := range st.Items {
+		if existing.Kind == det.Kind && existing.Method == det.Method && existing.Target == det.Target {
+			return
 		}
 	}
+	st.Items = append(st.Items, det)
+	st.Nudged = false
+	st.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	_ = savePendingAtomic(pendingDir, statePath, st)
 }
 
 // settlePendingDebt removes ONLY pending entries matched by the `kitatlas add`/`rm` command.

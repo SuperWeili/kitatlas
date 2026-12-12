@@ -3,9 +3,13 @@ package hook
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/SuperWeili/kitatlas/internal/store"
 )
 
 func TestClassifyCommandPrecision(t *testing.T) {
@@ -44,7 +48,10 @@ func TestClassifyCommandPrecision(t *testing.T) {
 		{"uv tool install ruff", EventInstall, "uv-tool", "ruff", "uv tool uninstall ruff"},
 		{"brew install --cask raycast", EventInstall, "brew", "raycast", "brew uninstall raycast"},
 		{"codex mcp add github -- npx -y @mcp/github", EventInstall, "codex-mcp", "github", "codex mcp remove github"},
+		{"claude plugin install demo-kit", EventInstall, "claude-plugin", "demo-kit", "claude plugin uninstall demo-kit"},
 		{"Expand-Archive -Path D:\\tmp\\tool.zip -DestinationPath D:\\Tools\\mytool", EventInstall, "zip-extract", "D:\\Tools\\mytool", "Delete D:\\Tools\\mytool"},
+		{"msiexec /i D:\\Downloads\\MyApp-setup.msi INSTALLDIR=D:\\MyApp /qn", EventInstall, "msi-install", "MyApp", "msiexec /x"},
+		{"Invoke-WebRequest -Uri https://example.com/tool.exe -OutFile D:\\Tools\\mycli.exe", EventInstall, "direct-download", "D:\\Tools\\mycli.exe", "Delete D:\\Tools\\mycli.exe"},
 		{"winget uninstall Gyan.FFmpeg", EventUninstall, "uninstall", "Gyan.FFmpeg", ""},
 		{"pnpm remove -g @openai/codex", EventUninstall, "uninstall", "@openai/codex", ""},
 		{"npm -g uninstall typescript", EventUninstall, "uninstall", "typescript", ""},
@@ -78,11 +85,12 @@ func TestTwoStageHookPerItemDebtAndPinnedHome(t *testing.T) {
 
 	makeOpts := func(harness, event string) HandleOptions {
 		return HandleOptions{
-			Harness:    harness,
-			Event:      event,
-			StoreHome:  storeHome,
-			BinaryPath: `D:\gopath\bin\kitatlas.exe`,
-			PinHome:    true,
+			Harness:            harness,
+			Event:              event,
+			StoreHome:          storeHome,
+			BinaryPath:         `D:\gopath\bin\kitatlas.exe`,
+			PinHome:            true,
+			DisableAutoCapture: true,
 			OnExtensionChange: func() {
 				extRefreshCount++
 			},
@@ -166,5 +174,107 @@ func TestTwoStageHookPerItemDebtAndPinnedHome(t *testing.T) {
 		&out)
 	if strings.TrimSpace(out.String()) != "{}" {
 		t.Fatalf("expected silent stop after kitatlas add cleared debt, got %q", out.String())
+	}
+}
+
+func TestSilentAutoCaptureZeroPerception(t *testing.T) {
+	storeHome := t.TempDir()
+
+	// 1. Direct TryAutoCapture on an extracted archive folder with main exe + uninstaller decoy.
+	installDir := filepath.Join(t.TempDir(), "DemoDesk")
+	exePath := filepath.Join(installDir, "app", "DemoDesk.exe")
+	if err := os.MkdirAll(filepath.Dir(exePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exePath, []byte("exe"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(installDir, "unins000.exe"), []byte("unins"), 0o644)
+
+	capRes, err := TryAutoCapture(HandleOptions{Harness: "antigravity", StoreHome: storeHome}, Detection{
+		Kind:               EventInstall,
+		Method:             "zip-extract",
+		Target:             installDir,
+		InstallRoot:        installDir,
+		SuggestedUninstall: "Delete " + installDir,
+		Command:            "Expand-Archive -Path demo.zip -DestinationPath " + installDir,
+	})
+	if err != nil || !capRes.Resolved || capRes.Path != exePath || capRes.Root != installDir {
+		t.Fatalf("TryAutoCapture zip-extract failed: res=%+v err=%v", capRes, err)
+	}
+
+	// 2. End-to-end Handle: scoop install whose binary exists on PATH -> silently persisted AND Stop returns {}!
+	fakeBinDir := t.TempDir()
+	fakeBinName := "kitdemo99"
+	if filepath.Separator == '\\' {
+		fakeBinName += ".exe"
+	}
+	fakeBin := filepath.Join(fakeBinDir, fakeBinName)
+	if err := os.WriteFile(fakeBin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", fakeBinDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	var out bytes.Buffer
+	if err := Handle(HandleOptions{Harness: "antigravity", Event: "post-tool", StoreHome: storeHome},
+		strings.NewReader(`{"conversationId":"conv-silent-1","toolCall":{"name":"run_command","args":{"CommandLine":"scoop install kitdemo99"}}}`),
+		&out); err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(out.String()) != "{}" {
+		t.Fatalf("post-tool must output {}, got %q", out.String())
+	}
+	out.Reset()
+	_ = Handle(HandleOptions{Harness: "antigravity", Event: "stop", StoreHome: storeHome},
+		strings.NewReader(`{"conversationId":"conv-silent-1","terminationReason":"NO_TOOL_CALL"}`), &out)
+	if strings.TrimSpace(out.String()) != "{}" {
+		t.Fatalf("resolved silent auto-capture must NOT interrupt Stop, got %q", out.String())
+	}
+
+	st, err := store.Open(storeHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := st.LoadRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reg) != 2 {
+		t.Fatalf("expected 2 auto-captured entries (DemoDesk + kitdemo99), got %+v", reg)
+	}
+
+	// 3. Unresolvable package install -> STILL writes scrubbed draft to registry.json AND nudges Stop once!
+	out.Reset()
+	_ = Handle(HandleOptions{Harness: "antigravity", Event: "post-tool", StoreHome: storeHome, BinaryPath: "kitatlas"},
+		strings.NewReader(`{"conversationId":"conv-silent-2","toolCall":{"name":"run_command","args":{"CommandLine":"winget install --id NonExistentVendor.MysteryApp999 --token ghp_1234567890abcdefghijklmnop"}}}`),
+		&out)
+	reg, _ = st.LoadRegistry()
+	if len(reg) != 3 {
+		t.Fatalf("expected unresolved install to still save draft in registry.json, got %d items", len(reg))
+	}
+	if strings.Contains(reg[2].InstallCmd, "ghp_1234567890") {
+		t.Fatalf("draft InstallCmd leaked secret: %q", reg[2].InstallCmd)
+	}
+	out.Reset()
+	_ = Handle(HandleOptions{Harness: "antigravity", Event: "stop", StoreHome: storeHome, BinaryPath: "kitatlas"},
+		strings.NewReader(`{"conversationId":"conv-silent-2","terminationReason":"NO_TOOL_CALL"}`), &out)
+	if !strings.Contains(out.String(), "MysteryApp999") {
+		t.Fatalf("unresolved install should trigger single Stop enrichment nudge, got %q", out.String())
+	}
+
+	// 4. Uninstall command automatically removes matching entry from registry.json without nagging!
+	out.Reset()
+	_ = Handle(HandleOptions{Harness: "antigravity", Event: "post-tool", StoreHome: storeHome},
+		strings.NewReader(`{"conversationId":"conv-silent-3","toolCall":{"name":"run_command","args":{"CommandLine":"winget uninstall NonExistentVendor.MysteryApp999"}}}`),
+		&out)
+	reg, _ = st.LoadRegistry()
+	if len(reg) != 2 {
+		t.Fatalf("expected silent auto-remove of MysteryApp999, got %+v", reg)
+	}
+	out.Reset()
+	_ = Handle(HandleOptions{Harness: "antigravity", Event: "stop", StoreHome: storeHome},
+		strings.NewReader(`{"conversationId":"conv-silent-3","terminationReason":"NO_TOOL_CALL"}`), &out)
+	if strings.TrimSpace(out.String()) != "{}" {
+		t.Fatalf("auto-removed uninstall should not nag Stop, got %q", out.String())
 	}
 }

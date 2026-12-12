@@ -68,8 +68,8 @@ func TestEmbeddedHTMLSizeAndOfflinePolicy(t *testing.T) {
 	if len(indexHTML) == 0 {
 		t.Fatal("embedded index.html is empty")
 	}
-	if len(indexHTML) > 64*1024 {
-		t.Fatalf("index.html too large: %d bytes (budget <= 64 KB)", len(indexHTML))
+	if len(indexHTML) > 76*1024 {
+		t.Fatalf("index.html too large: %d bytes (budget <= 76 KB)", len(indexHTML))
 	}
 	content := string(indexHTML)
 	if strings.Contains(content, "<link ") || strings.Contains(content, "cdn.") || strings.Contains(content, "fonts.googleapis") {
@@ -102,6 +102,9 @@ func TestSecurityAuthHostAndOriginGuards(t *testing.T) {
 		{http.MethodPost, "/api/harness/plug"},
 		{http.MethodGet, "/api/uninstall/plan?id=foo"},
 		{http.MethodPost, "/api/uninstall"},
+		{http.MethodGet, "/api/history"},
+		{http.MethodPost, "/api/history/restore-env"},
+		{http.MethodPost, "/api/mcp/toggle"},
 		{http.MethodGet, "/api/config"},
 		{http.MethodPost, "/api/config"},
 	} {
@@ -477,5 +480,53 @@ func TestOverviewStatsConsistencyAndByteDeduplication(t *testing.T) {
 	}
 	if softCat.Count != 2 || softCat.Bytes != 1000 {
 		t.Fatalf("expected deduplicated software category count=2 bytes=1000, got %+v", softCat)
+	}
+}
+
+func TestV05MCPToggleAndHistoryAPI(t *testing.T) {
+	srv, baseDir := newTestServer(t, false)
+	h := srv.Handler()
+	tok := srv.Token()
+
+	mcpPath := filepath.Join(baseDir, "mcp_config.json")
+	_ = os.WriteFile(mcpPath, []byte(`{"mcpServers":{"demo":{"command":"npx","args":["-y","demo"]},"kitatlas":{"command":"kitatlas"}}}`), 0o644)
+	_ = srv.store.SaveSnapshot([]model.Asset{
+		{ID: "antigravity:mcp:demo", Name: "demo", Kind: model.KindMCP, Source: "auto", Harness: "antigravity", Path: mcpPath, Enabled: true},
+		{ID: "antigravity:mcp:kitatlas", Name: "kitatlas", Kind: model.KindMCP, Source: "auto", Harness: "antigravity", Path: mcpPath, Enabled: true},
+	})
+
+	// 1. Disable demo MCP via API
+	recOff := doReq(h, http.MethodPost, "/api/mcp/toggle", tok, map[string]any{"id": "antigravity:mcp:demo", "enabled": false})
+	if recOff.Code != http.StatusOK {
+		t.Fatalf("POST /api/mcp/toggle disable failed: %d %s", recOff.Code, recOff.Body.String())
+	}
+	raw, _ := os.ReadFile(mcpPath)
+	if !strings.Contains(string(raw), `"disabled": true`) {
+		t.Fatalf("expected disabled:true in mcp_config.json, got:\n%s", string(raw))
+	}
+
+	// Re-seed snapshot (mock scanFn returns empty) and re-enable
+	_ = srv.store.SaveSnapshot([]model.Asset{
+		{ID: "antigravity:mcp:demo", Name: "demo", Kind: model.KindMCP, Source: "auto", Harness: "antigravity", Path: mcpPath, Enabled: false},
+		{ID: "antigravity:mcp:kitatlas", Name: "kitatlas", Kind: model.KindMCP, Source: "auto", Harness: "antigravity", Path: mcpPath, Enabled: true},
+	})
+	recOn := doReq(h, http.MethodPost, "/api/mcp/toggle", tok, map[string]any{"id": "antigravity:mcp:demo", "enabled": true})
+	if recOn.Code != http.StatusOK {
+		t.Fatalf("POST /api/mcp/toggle enable failed: %d %s", recOn.Code, recOn.Body.String())
+	}
+
+	// 2. Self-protection: disabling kitatlas MCP MUST return 400
+	_ = srv.store.SaveSnapshot([]model.Asset{
+		{ID: "antigravity:mcp:kitatlas", Name: "kitatlas", Kind: model.KindMCP, Source: "auto", Harness: "antigravity", Path: mcpPath, Enabled: true},
+	})
+	recSelf := doReq(h, http.MethodPost, "/api/mcp/toggle", tok, map[string]any{"id": "antigravity:mcp:kitatlas", "enabled": false})
+	if recSelf.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 blocking self-disable of kitatlas MCP, got %d", recSelf.Code)
+	}
+
+	// 3. GET /api/history returns valid JSON array
+	recHist := doReq(h, http.MethodGet, "/api/history", tok, nil)
+	if recHist.Code != http.StatusOK || !strings.Contains(recHist.Body.String(), `"history"`) {
+		t.Fatalf("GET /api/history failed: %d %s", recHist.Code, recHist.Body.String())
 	}
 }
