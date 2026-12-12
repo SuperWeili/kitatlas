@@ -7,14 +7,15 @@
 **让 AI 装过的所有东西，从此都有一本清清楚楚的账。**
 
 *专为 AI 编程助手（**Antigravity**、**Claude Code**、**Codex CLI**、**Cursor**）打造的本地优先单文件 Go 资产图谱与安装管家。*  
-*无感知静默记录 · 原生可视化看板 · 一键多步彻底卸载 · 超低 Token 跨会话共享记忆。*
+*无感知静默记录 · `< 50 ms` 原生可视化看板 · 一键多步彻底卸载 · 超低 Token 跨会话共享安装台账。*
 
 [![CI](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/SuperWeili/kitatlas?color=3b82f6)](https://github.com/SuperWeili/kitatlas/releases)
 [![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Zero Secrets](https://img.shields.io/badge/Security-100%25%20Zero--Secret-10b981)](#安全与隐私承诺)
 
-[English](./README.md) | **简体中文**
+[English](./README.md) | **简体中文** | [更新日志](./CHANGELOG.md)
 
 </div>
 
@@ -38,27 +39,28 @@
 - **每次换对话都在白烧 Token**：切了新目录、开了新对话，或者从 Antigravity 换到 Codex / Cursor，AI 不知道电脑里已经装过某个工具，只能全局瞎翻（白耗 `1,500–5,000+` Token），甚至干脆给你重装一遍。
 - **想清理时不敢删、删不干净**：绿色软件、运行中进程、桌面快捷方式、自启项、`PATH` 环境变量、还有闲置却天天吃上下文 Token 的 MCP 服务，手动打理非常痛苦。
 
-**KitAtlas 用一个仅 `~7 MB` 的纯 Go 原生二进制（零 `node_modules`、零数据库、零联网遥测）一次性闭环解决这些问题：**
+**KitAtlas 用一个纯 Go 原生单文件二进制（`~9 MB`、`< 50 ms` 冷启秒开看板、`~15 MB` 闲置内存、零 `node_modules`、零数据库、零联网遥测）一次性闭环解决这些问题：**
 
 ---
 
 ## 核心能力
 
 ### 1. 真·无感知自动记录（`~50 ms`，零额外 AI 回合）
-当 AI 在对话中执行安装命令（`winget`、`scoop`、`choco`、`brew`、`npm/pnpm/bun -g`、`pipx`、`uv tool`、`go install`、`cargo install`、`msiexec`、`setup.exe`、压缩包解压、直下 `.exe` 到持久目录，或 MCP / Skill / 插件安装），`PostToolUse` 钩子会在毫秒内自动解析真实入口文件与安装根目录、脱敏原始命令并直接写入 `registry.json`——**不打断对话、不额外耗费 AI 回合、绝不漏记**。
-- 严格忽略项目内的局部依赖安装（`npm install`、`pip install -r`、`go get`、`cargo build`），绝不刷屏。
+当 AI 在对话中执行安装命令（`winget`、`scoop`、`choco`、`brew`、`npm/pnpm/bun -g`、`pipx`、`uv tool`、`go install`、`cargo install`、`msiexec`、`setup.exe`、压缩包解压、直下 `.exe` 到持久目录，或 MCP / Skill / 插件安装），`PostToolUse` 钩子会在毫秒内自动解析真实入口文件与安装根目录（Windows 下自动联动原生卸载注册表识别 GUI/MSI 安装包）、脱敏原始命令并直接写入 `registry.json`——**不打断对话、不额外耗费 AI 回合、绝不漏记**。
+- **防降级与参数防呆**：自动捕获绝不覆写已有完整档案的名称、简介与首次安装时间；严格忽略项目内局部依赖（`npm install`、`pip install -r`、`go get`、`cargo build`）；`kitatlas add` 自动拦截未加引号导致空格截断的残缺路径。
 - 可通过面板「监控目录」把 `D:\Tools` 等绿色软件目录加入自动发现，自动过滤 `unins*.exe` 等卸载程序噪声。
 
-### 2. 原生清爽看板 + Antigravity 官方左侧栏 MCP App
-- **一屏看清全局**：3 张大号 KPI 卡、纯内联 SVG **空间与资产环形图**（支持 `按盘符` / `按类别` 切换）、**硬盘占用 Top 5**（`C:` 盘暖琥珀色预警、`D:/E:` 盘蓝色）、最近安装时间线、AI 客户端接入状态与目录分布筛选。
-- **零魔改官方接入 Antigravity 左侧栏**：基于官方 **SEP-1865 MCP App** 协议（`kitatlas mcp --ui-only`），直接常驻 Antigravity 左侧栏（`global`）与右侧栏（`aux_pane`），仅占 **~35 模型 Token**，自动同步宿主浅色/深色主题。
-- **独立浏览器随时打开**：运行 `kitatlas ui` 即可在本机 `127.0.0.1` 打开完全一致的内嵌单页看板（`< 76 KB`，零外部 CDN）。
+### 2. 原生清爽看板 + Antigravity 官方左侧栏 MCP App（`< 50 ms` 秒开）
+- **一屏看清全局**：3 张大号 KPI 卡、纯内联 SVG **空间与资产环形图**（支持 `按盘符` / `按类别` 切换）、**硬盘占用 Top 5**（`C:` 盘暖琥珀色预警、`D:/E:` 盘蓝色）、最近安装时间线（**24 小时绿色 `新装` 标签** + 明确 `安装于 / 发现于` 精确悬停时间）、AI 客户端接入状态与目录分布筛选。
+- **零魔改官方接入 Antigravity 左侧栏**：基于官方 **SEP-1865 MCP App** 协议（`kitatlas mcp --ui-only`），直接常驻 Antigravity 左侧栏（`global`）与右侧栏（`aux_pane`），仅占 **~35 模型 Token**，自动同步宿主浅色/深色主题，并在 AI 装完新软件后通过 `< 0.2 ms` 文件指纹热同步自动浮现。
+- **极致原生性能与零硬件负担**：Windows 端采用原生 Win32 API（`kernel32.dll` 进程枚举 `~13 ms` + `advapi32.dll` 注册表读取 `~18 ms`，零 PowerShell 拉起）、持久化 `sizecache.json` 缓存 + 后台低载刷新、MCP 并发分发不阻塞渲染、常驻内存仅 **`~15–17 MB`**、隐藏/切走时 **`0%` CPU 与磁盘占用**。
+- **独立浏览器随时打开**：运行 `kitatlas ui` 即可在本机 `127.0.0.1` 打开完全一致的内嵌单页看板（`< 80 KB`，零外部 CDN）。
 - **高频直达操作**：一键启动 / 停止进程、打开本地 Web 界面、在目录打开终端、打开所在目录、展开只读「安装档案」复制启动命令、`Ctrl+K` 全局秒搜。
 
 ### 3. Geek 级一键多步彻底卸载 + 环境变量安全回滚
 绝不是只把单个 `.exe` 扔进回收站了事。点击 **卸载** 后自动扫描并按安全顺序分步勾选清理：
 1. 精准终止安装根目录内的运行中进程
-2. 优先调用官方卸载器或对应包管理器
+2. 优先调用经路径核验的官方卸载程序（自动识别本地 `unins*.exe` 与 Windows 卸载注册表）或对应包管理器
 3. 将**整个安装根目录**移入系统回收站（可随时还原；严格拦截系统目录与 `D:\Tools` / `D:\nvm` 等共享父目录防误删）
 4. 清理桌面与开始菜单 `.lnk` 快捷方式、`HKCU\...\Run` 开机自启项
 5. 清理关联用户 `PATH` 片段与工具环境变量——并在「卸载与回滚」弹窗提供**一键增量还原环境变量**（只补回缺失项，绝不覆盖后续新增配置）
@@ -205,6 +207,7 @@ $KITATLAS_HOME/          # 默认：~/.kitatlas
 ├── config.yaml          # 监控目录、忽略规则、自定义脱敏正则
 ├── registry.json        # 自动捕获与登记的安装档案（零密钥、可直接 Git 备份）
 ├── snapshot.auto.json   # 自动扫描缓存（可随时由 kitatlas scan 重建）
+├── sizecache.json       # 持久化目录体积缓存（15 分钟 TTL + 目录 mtime 校验，零密钥）
 ├── history.json         # 最近卸载明细与非密钥环境变量回滚记录（最多 50 条）
 └── backups/             # 修改用户环境变量前的自动快照备份
 ```
@@ -229,7 +232,8 @@ $KITATLAS_HOME/          # 默认：~/.kitatlas
 - [x] **v0.2.0 — 多客户端原生插件与钩子**：`plug`/`unplug`、资产档案卡、双阶段防遗忘 Hook、轻量 stdio MCP
 - [x] **v0.3.0 — 内嵌零依赖看板与发布体系**：单页内嵌 UI（`//go:embed`）+ 6 平台 Release 构建 + `npx` 校验启动器
 - [x] **v0.4.0–v0.4.2 — AI 安装管家与官方左侧栏**：安装根目录与体积引擎、Geek 级多步彻底卸载、Antigravity 官方 SEP-1865 左侧栏 MCP App、纯 SVG 环形图与浅/深色精修
-- [x] **v0.5.0 — 无感知闭环与日常打理**：`~50 ms` `PostToolUse` 静默直写、监控目录配置与噪声过滤、卸载历史与增量环境变量一键回滚、MCP 原地零密钥启停
+- [x] **v0.5.0–v0.5.1 — 无感知闭环、热同步与自更新**：`~50 ms` `PostToolUse` 静默直写、监控目录配置与噪声过滤、卸载历史与增量环境变量一键回滚、MCP 原地零密钥启停、SHA-256 校验自更新与 `< 0.2 ms` `if_rev` 自动热同步
+- [x] **v0.5.2–v0.5.3 — 极致原生性能与 Windows 注册表联动**：原生 Win32 进程与注册表 API（`< 50 ms` 冷启看板、`~15 MB` 常驻内存、隐藏零负担）、持久化 `sizecache.json` 后台低载刷新、MCP 并发分发、防误匹配官方卸载器、防降级自动捕获与 24 小时 `新装` 标签，详见 [CHANGELOG.md](./CHANGELOG.md)
 
 ---
 

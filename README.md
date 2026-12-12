@@ -10,11 +10,12 @@
 *Silent zero-perception install tracking · Native visual dashboard · One-click deep uninstall · Ultra-low-token AI memory.*
 
 [![CI](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/SuperWeili/kitatlas?color=3b82f6)](https://github.com/SuperWeili/kitatlas/releases)
 [![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Zero Secrets](https://img.shields.io/badge/Security-100%25%20Zero--Secret-10b981)](#security--privacy-guarantees)
 
-**English** | [简体中文](./README_zh.md)
+**English** | [简体中文](./README_zh.md) | [Changelog](./CHANGELOG.md)
 
 </div>
 
@@ -38,27 +39,28 @@ If you work with AI coding agents every day, software and extensions pile up fas
 - **Wasted tokens on every new session**: Switching directories, starting a fresh chat, or moving from Antigravity to Codex/Cursor forces the agent to blindly search your disk (`1,500–5,000+` tokens) or reinstall tools you already have.
 - **Painful cleanup**: Removing a tool often leaves behind running processes, desktop shortcuts, autostart registry keys, stale `PATH` entries, or unused MCP servers quietly burning context tokens.
 
-**KitAtlas fixes the entire lifecycle in one stripped native Go binary (`~7 MB`, zero `node_modules`, zero databases, zero telemetry):**
+**KitAtlas fixes the entire lifecycle in one stripped native Go binary (`~9 MB`, `< 50 ms` cold dashboard open, `~15 MB` idle RAM, zero `node_modules`, zero databases, zero telemetry):**
 
 ---
 
 ## Key Features
 
 ### 1. Zero-Perception Silent Auto-Capture (`~50 ms`)
-When your AI runs an install command (`winget`, `scoop`, `choco`, `brew`, `npm/pnpm/bun -g`, `pipx`, `uv tool`, `go install`, `cargo install`, `msiexec`, `setup.exe`, archive extraction, direct `.exe` downloads, or MCP/Skill/Plugin installs), KitAtlas's `PostToolUse` hook resolves the true binary & install root on disk, scrubs all secrets, and writes the full install receipt directly into `registry.json` — **zero extra AI turns, zero nagging, zero missed installs**.
-- Project-local dependency installs (`npm install`, `pip install -r`, `go get`, `cargo build`) are strictly ignored.
+When your AI runs an install command (`winget`, `scoop`, `choco`, `brew`, `npm/pnpm/bun -g`, `pipx`, `uv tool`, `go install`, `cargo install`, `msiexec`, `setup.exe`, archive extraction, direct `.exe` downloads, or MCP/Skill/Plugin installs), KitAtlas's `PostToolUse` hook resolves the true binary & install root on disk (including native Windows Uninstall Registry lookup for GUI/MSI installers), scrubs all secrets, and writes the full install receipt directly into `registry.json` — **zero extra AI turns, zero nagging, zero missed installs**.
+- **Anti-Degrade & Quote Protection**: Existing curated records are never overwritten by automatic captures, project-local dependency installs (`npm install`, `pip install -r`, `go get`, `cargo build`) are strictly ignored, and `kitatlas add` rejects unquoted space-split path fragments.
 - Add custom portable-app folders (e.g. `D:\Tools`) via **Watch Directories** to auto-discover manually unpacked tools while filtering out `unins*.exe` noise.
 
-### 2. Native Dashboard + Antigravity Left-Sidebar MCP App
-- **Overview at a glance**: 3 KPI cards, pure-SVG **Disk & Category Donut** (`Drive` / `Category` toggle), **Top 5 Disk Consumers** with warm-amber `C:` drive warnings, recent AI installs, AI harness plug status, and clickable folder distribution.
-- **Native Antigravity Integration (Zero Hacks / Zero CDP Injection)**: Ships an official **SEP-1865 MCP App** (`kitatlas mcp --ui-only`) adding **KitAtlas** directly to Antigravity's left sidebar (`global`) and side pane (`aux_pane`) at **~35 model tokens**, with automatic Light/Dark host theme sync.
-- **Standalone Browser Mode**: Run `kitatlas ui` anytime for the exact same embedded `< 76 KB` zero-dependency dashboard on `127.0.0.1` with an ephemeral session token.
+### 2. Native Dashboard + Antigravity Left-Sidebar MCP App (`< 50 ms` Open)
+- **Overview at a glance**: 3 KPI cards, pure-SVG **Disk & Category Donut** (`Drive` / `Category` toggle), **Top 5 Disk Consumers** with warm-amber `C:` drive warnings, recent AI installs with **24h `New` badges** & exact local timestamps, AI harness plug status, and clickable folder distribution.
+- **Native Antigravity Integration (Zero Hacks / Zero CDP Injection)**: Ships an official **SEP-1865 MCP App** (`kitatlas mcp --ui-only`) adding **KitAtlas** directly to Antigravity's left sidebar (`global`) and side pane (`aux_pane`) at **~35 model tokens**, with automatic Light/Dark host theme sync and instant hot-refresh (`if_rev`) whenever AI installs new software.
+- **Featherweight Native Performance**: Pure Win32 APIs (`kernel32.dll` + `advapi32.dll`, zero PowerShell spawning on dashboard open), persisted `sizecache.json` with Stale-While-Revalidate background refresh, concurrent MCP dispatch, **`~15–17 MB`** resident RAM, and **`0%` hidden idle CPU/disk I/O**.
+- **Standalone Browser Mode**: Run `kitatlas ui` anytime for the exact same embedded `< 80 KB` zero-dependency dashboard on `127.0.0.1` with an ephemeral session token.
 - **Instant Actions**: Launch apps, open live local Web UIs, stop running processes, open folder or terminal at the install root, copy launch commands, and press `Ctrl+K` for instant search.
 
 ### 3. Geek-Grade Multi-Step Deep Uninstall & Safe Env Rollback
 No more dropping a single `.exe` into the bin and leaving a mess behind. Clicking **Uninstall** runs a transparent, interactive checklist in safe order:
 1. Terminate running processes strictly inside the install root
-2. Invoke official uninstaller / package manager when applicable
+2. Invoke path-verified official uninstaller (auto-discovered via local `unins*.exe` or native Windows Uninstall Registry) / package manager when applicable
 3. Move the **entire install root** to the OS Recycle Bin / Trash (always reversible; OS & shared toolchain dirs are strictly protected)
 4. Clean Desktop / Start Menu `.lnk` shortcuts and `HKCU\...\Run` autostart entries
 5. Clean matching User `PATH` segments & tool env vars — with **one-click incremental Env Rollback** in the History modal (restores only removed entries, never clobbers newer `PATH` changes)
@@ -205,6 +207,7 @@ $KITATLAS_HOME/          # Default: ~/.kitatlas
 ├── config.yaml          # Watch directories, ignored patterns, custom redaction rules
 ├── registry.json        # Auto-captured & registered installs (Git-friendly, zero secrets)
 ├── snapshot.auto.json   # Ephemeral discovery cache rebuilt by `kitatlas scan`
+├── sizecache.json       # Persisted directory footprint cache (15m TTL + mtime check, zero secrets)
 ├── history.json         # Recent uninstall audit & non-secret env rollback entries (max 50)
 └── backups/             # Automatic pre-modification environment backups
 ```
@@ -229,7 +232,8 @@ $KITATLAS_HOME/          # Default: ~/.kitatlas
 - [x] **v0.2.0 — Multi-Harness Plugins & Hook**: `plug`/`unplug`, Asset ID Card, two-stage Hook, minimal stdio MCP server
 - [x] **v0.3.0 — Embedded Visual Dashboard**: Single-file zero-framework UI (`//go:embed`) + 6-target Release pipeline + `npx` thin launcher
 - [x] **v0.4.0–v0.4.2 — AI Install Manager & Native Sidebar**: Real install-root & disk-size engine, Geek-grade multi-step Deep Uninstall, official SEP-1865 Antigravity left-sidebar MCP App, pure-SVG Donut & semantic Light/Dark dashboard
-- [x] **v0.5.0 — Zero-Perception Loop**: `~50 ms` silent `PostToolUse` auto-capture, Watch Directories UI & noise filtering, uninstall history + incremental Env Rollback, and native in-place Zero-Secret MCP Enable/Disable
+- [x] **v0.5.0–v0.5.1 — Zero-Perception Loop & Self-Updater**: `~50 ms` silent `PostToolUse` auto-capture, Watch Directories UI & noise filtering, uninstall history + incremental Env Rollback, native in-place Zero-Secret MCP Enable/Disable, SHA-256 self-updater, and `< 0.2 ms` `if_rev` auto hot-sync
+- [x] **v0.5.2–v0.5.3 — Extreme Native Performance & Windows Registry Integration**: Native Win32 process & Uninstall Registry APIs (zero PowerShell on dashboard open, `< 50 ms` cold start, `~15 MB` RAM, `0%` hidden idle CPU), persistent `sizecache.json` SWR, concurrent MCP dispatch, path-verified official uninstallers, anti-degrade auto-capture, and 24h `New` badges — see [CHANGELOG.md](./CHANGELOG.md)
 
 ---
 

@@ -1,0 +1,72 @@
+# Changelog
+
+All notable changes to **KitAtlas** are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [0.5.3] - 2026-12-12
+
+### Performance & Zero-Idle Hardware Efficiency
+- **Native Win32 Process Enumeration (`13 ms` vs `500–3,000 ms`)**: Replaced `powershell.exe Get-CimInstance Win32_Process` with pure Go standard-library Win32 syscalls (`CreateToolhelp32Snapshot`, `QueryFullProcessImageNameW`, `K32GetProcessMemoryInfo`) — zero child processes, zero WMI spikes, zero Defender AMSI scans, and zero external dependencies.
+- **Native Win32 Uninstall Registry Reader (`18 ms` vs `~550 ms`)**: Replaced PowerShell registry polling with direct `advapi32.dll` calls (`RegOpenKeyExW`, `RegEnumKeyExW`, `RegQueryValueExW`) across HKLM 64-bit, HKLM WOW64 32-bit, and HKCU — cutting deep-uninstall modal preview latency by **58%** (`1.1–1.4 s` → `0.46–0.57 s`).
+- **Persistent Disk-Size Cache & Stale-While-Revalidate (`$KITATLAS_HOME/sizecache.json`)**: Cached directory footprints survive IDE/OS restarts (15-minute TTL + directory `mtime` validation). Cold dashboard opens serve cached sizes in `< 1 ms` with zero recursive disk walks; stale/new directories refresh silently in a deduplicated 2-worker background queue without flickering to `0`.
+- **Concurrent MCP Server Dispatch & Halved IPC Payload**: Dispatched `kitatlas_dashboard` / `kitatlas_app_api` concurrently so lightweight RPCs (`resources/read`, `ping`, `tools/list`) are never blocked; removed duplicate 50 KB JSON text mirroring in `kitatlas_app_api` (`107 KB` → `50 KB` per state payload); added startup warmup and a 3-second server state micro-cache.
+- **Zero-Idle Frontend Sync & Memory Cap**: Added `debug.SetMemoryLimit(48 MiB)` for resident `mcp`/`ui` servers (`~15–17 MB` real working set); deduplicated initial MCP App boot fetch against host-pushed `tool-result` (including preventing early `focus` race); eliminated unnecessary 40 ms TCP dials on stopped desktop apps while preserving offline `web_url` metadata in receipts; paused polling completely when hidden (`0%` idle CPU/IPC).
+
+### Added
+- **Windows Uninstall Registry Integration (`internal/sysprobe`)**:
+  - Automatically resolves official `DisplayName`, install path/root, and `UninstallString` for GUI/MSI installers (e.g. `GoogleDriveSetup.exe`, `msiexec /i`) during silent `PostToolUse` capture.
+  - Safely parses quoted paths, unquoted Windows paths containing spaces (e.g. `C:\Program Files\...\uninstall.exe`), and normalizes `msiexec /I` → `/X` while strictly rejecting shell metacharacters.
+  - Exposes path-verified official uninstallers transparently in the Deep Uninstall modal.
+- **Dashboard "New Install" (`新装`) Indicator & Explicit Time Labels**:
+  - Highlights software installed within the last 24 hours with a subtle emerald `新装` pill.
+  - Distinguishes `安装于 ...` vs `发现于 ...` with exact local date-time hover tooltips (`YYYY-MM-DD HH:mm:ss`) and a 1.8 s highlight flash when hot-synced entries arrive.
+- **CLI Unquoted-Space Guard (`kitatlas add`)**: Rejects stray unconsumed positional arguments with an actionable quote hint so space-containing paths like `C:\Program Files\...` are never silently truncated to `C:\Program`.
+
+### Fixed
+- **Anti-Degrade Auto-Capture & Clean Sub-Command Extraction**: Prevented `PostToolUse` auto-capture from overwriting curated assets' `Name`, `Summary`, `Usage`, `Kind`, or original `InstalledAt`; extracted only the matched install sub-command from chained shell scripts; blocked false merges of distinct executables inside shared containers (`D:\Tools`); merged directory-path manual upserts with existing drafts cleanly.
+- **Registry False-Match Safety Guard**: Blocked low-confidence substring matches across distinct install roots and prevented portable (`zip-extract` / `direct-download`) apps from matching unrelated system installers; only path-verified matches default to `Checked: true`.
+- **Updater Cross-Border Download Timeout**: Increased archive download timeout from 25 s to 180 s while keeping TLS handshake (15 s) and response header (20 s) fast-fail timeouts.
+- **Canceled-Context Process Cache Poisoning**: Prevented aborted `ProbeProcesses(ctx)` calls from caching partial process lists.
+
+---
+
+## [0.5.1] - 2026-12-12
+
+### Added
+- **Automatic Dashboard Hot-Sync**: Added `< 0.2 ms` stat-based `store_revision` fast path (`GET /api/state?if_rev=<rev>`) with automatic refresh on tab switch, window focus/visibility, and visible background polling.
+
+---
+
+## [0.5.0] - 2026-12-12
+
+### Added
+- **Zero-Perception Silent Auto-Capture (`~50 ms`)**: `PostToolUse` hook resolves installed binaries/roots on disk and writes scrubbed records directly into `registry.json` with zero extra AI turns; supports `msiexec`, `setup/installer` `.exe`, direct `.exe` downloads, archive extractions, global package managers, and AI extensions (`agy`/`claude`/`codex`/`skills`).
+- **Watch Directories UI & Noise Filtering**: Configure custom portable folders (e.g. `D:\Tools`) from the topbar gear modal while filtering out `unins*`, `vc_redist*`, `crashpad*`, and updater noise.
+- **Uninstall History & Safe Incremental Env Rollback**: Zero-secret `history.json` audit log (max 50 entries) with one-click incremental User `PATH` and non-secret tool env restoration.
+- **In-Place Zero-Secret MCP Enable / Disable**: Toggle `"disabled": true` (JSON) or `enabled = false` (Codex TOML) in place with `.kitatlas.bak` backups and self-protection for `kitatlas` MCP.
+- **Opt-In SHA-256 Self-Updater & About Modal**: Added `kitatlas update [--check] [--json]` and UI "About & Update" tab verifying `checksums.txt` SHA-256 with atomic Windows hot-swap; zero background phone-home.
+
+### Fixed
+- Anchored install/uninstall hook regexes to shell command boundaries so prose inside commit messages or CLI descriptions never triggers false captures.
+
+---
+
+## [0.4.0] - [0.4.2] - 2026-12-12
+
+### Added
+- **Official Antigravity Left-Sidebar MCP App (SEP-1865)**: Native `global` sidebar + `aux_pane` integration (`kitatlas mcp --ui-only`, `~35` model tokens) with zero DOM/CDP hacks.
+- **Powertools-Grade Visual Overview Dashboard**: 3 KPI cards, pure-SVG Disk & Category Donut chart, Top 5 Disk Consumers with `C:` drive amber warnings, clickable folder distribution, and semantic Light/Dark themes.
+- **Geek-Grade Multi-Step Deep Uninstall**: Process stop → official uninstaller / package manager → entire install root to OS Recycle Bin → shortcuts & `HKCU\...\Run` → User `PATH`/env cleanup → optional `%APPDATA%` (unchecked by default).
+
+---
+
+## [0.1.0] - [0.3.1] - 2026-12-08
+
+### Added
+- Single-binary Go core (`scan`, `find --ai`, `add`, `show`, `rm`, `audit`, `doctor`, `plug`/`unplug`, `mcp`, `ui`).
+- Concurrent 4-harness read-only scanner (Antigravity, Claude Code, Codex CLI, Cursor) + curated runtime probe.
+- `100.0%` statement-covered Zero-Secret redaction engine (`internal/redact`) enforced in CI.
+- Embedded zero-dependency web dashboard (`//go:embed`) + 6-platform GitHub Release workflow + SHA-256 verified `npx` launcher.
