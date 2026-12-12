@@ -27,6 +27,9 @@ func TestClassifyCommandPrecision(t *testing.T) {
 		"cargo build --release",
 		"npm uninstall express",
 		"pnpm remove zod",
+		`gh repo edit SuperWeili/kitatlas --description "local-first Go install manager"`,
+		`git commit -m "fix winget install and brew install detection"`,
+		`echo "run scoop install jq"`,
 	}
 	for _, cmd := range ignored {
 		if det := ClassifyCommand(cmd); det.Kind != EventNone {
