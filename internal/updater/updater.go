@@ -317,7 +317,14 @@ func normalizeOpts(opts Options) Options {
 		opts.GOARCH = runtime.GOARCH
 	}
 	if opts.HTTPClient == nil {
-		opts.HTTPClient = &http.Client{Timeout: 25 * time.Second}
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.Proxy = http.ProxyFromEnvironment
+		tr.TLSHandshakeTimeout = 15 * time.Second
+		tr.ResponseHeaderTimeout = 20 * time.Second
+		opts.HTTPClient = &http.Client{
+			Timeout:   180 * time.Second,
+			Transport: tr,
+		}
 	}
 	return opts
 }

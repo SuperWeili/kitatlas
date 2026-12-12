@@ -717,7 +717,11 @@ func cmdUpdate(homeOverride string, args []string) int {
 		return 2
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	timeout := 180 * time.Second
+	if *checkOnly {
+		timeout = 20 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
 	opts := updater.Options{
