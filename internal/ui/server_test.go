@@ -575,4 +575,15 @@ func TestV05MCPToggleAndHistoryAPI(t *testing.T) {
 	if !strings.Contains(recChanged.Body.String(), `"time_kind":"installed"`) {
 		t.Fatalf("expected time_kind=installed for manual asset, got %s", recChanged.Body.String())
 	}
+
+	// 6. Verify 3s state micro-cache serves repeated GET /api/state consistently and invalidates on mutation.
+	recCached := doReq(h, http.MethodGet, "/api/state", tok, nil)
+	if recCached.Code != http.StatusOK || !strings.Contains(recCached.Body.String(), `"NewApp"`) {
+		t.Fatalf("cached GET /api/state failed: %d", recCached.Code)
+	}
+	srv.invalidateStateCache()
+	recFresh := doReq(h, http.MethodGet, "/api/state", tok, nil)
+	if recFresh.Code != http.StatusOK || !strings.Contains(recFresh.Body.String(), `"NewApp"`) {
+		t.Fatalf("fresh GET /api/state after invalidation failed: %d", recFresh.Code)
+	}
 }

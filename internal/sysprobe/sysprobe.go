@@ -40,10 +40,11 @@ var (
 
 type sizeCacheEntry struct {
 	bytes     int64
+	dirMtime  int64
 	expiresAt time.Time
 }
 
-const sizeCacheTTL = 60 * time.Second
+const sizeCacheTTL = 15 * time.Minute
 
 // InvalidateSizeCache clears cached directory size measurements (all or a specific path).
 func InvalidateSizeCache(target string) {
@@ -328,26 +329,26 @@ func PathUnderRoot(candidate, root string) bool {
 	return nc == nr || strings.HasPrefix(nc, nr+"/")
 }
 
-// DirSizeBytes computes the real disk footprint in bytes of a file or directory, cached for 60s and time-bounded.
+// DirSizeBytes computes the real disk footprint in bytes of a file or directory, cached for 15m and time-bounded.
 func DirSizeBytes(target string, timeout time.Duration) int64 {
 	clean := filepath.Clean(strings.TrimSpace(target))
 	if clean == "" || clean == "." || isRemoteURL(clean) {
 		return 0
 	}
-	key := normKey(clean)
-	now := time.Now()
-
-	sizeCacheMu.RLock()
-	if ent, ok := sizeCache[key]; ok && now.Before(ent.expiresAt) {
-		sizeCacheMu.RUnlock()
-		return ent.bytes
-	}
-	sizeCacheMu.RUnlock()
-
 	fi, err := os.Lstat(clean)
 	if err != nil {
 		return 0
 	}
+	mtime := fi.ModTime().UnixNano()
+	key := normKey(clean)
+	now := time.Now()
+
+	sizeCacheMu.RLock()
+	if ent, ok := sizeCache[key]; ok && now.Before(ent.expiresAt) && ent.dirMtime == mtime {
+		sizeCacheMu.RUnlock()
+		return ent.bytes
+	}
+	sizeCacheMu.RUnlock()
 	var total int64
 	if !fi.IsDir() {
 		total = fi.Size()
@@ -382,7 +383,7 @@ func DirSizeBytes(target string, timeout time.Duration) int64 {
 	}
 
 	sizeCacheMu.Lock()
-	sizeCache[key] = sizeCacheEntry{bytes: total, expiresAt: time.Now().Add(sizeCacheTTL)}
+	sizeCache[key] = sizeCacheEntry{bytes: total, dirMtime: mtime, expiresAt: time.Now().Add(sizeCacheTTL)}
 	sizeCacheMu.Unlock()
 	return total
 }

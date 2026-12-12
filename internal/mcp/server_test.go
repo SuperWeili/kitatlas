@@ -76,12 +76,23 @@ func TestMCPAppUIOnlyResourcesAndEntrypoints(t *testing.T) {
 		t.Fatalf("expected 6 responses, got %d:\n%s", len(lines), out.String())
 	}
 
-	// 1. resources/list & resources/read serve text/html;profile=mcp-app
-	if !strings.Contains(lines[1], `"ui://kitatlas/dashboard.html"`) || !strings.Contains(lines[1], `"text/html;profile=mcp-app"`) {
-		t.Fatalf("unexpected resources/list: %s", lines[1])
+	// Index responses by JSON-RPC id since UI tool calls run concurrently without blocking resources/read.
+	byID := make(map[int]string, len(lines))
+	for _, ln := range lines {
+		var hdr struct {
+			ID int `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(ln), &hdr); err == nil {
+			byID[hdr.ID] = ln
+		}
 	}
-	if !strings.Contains(lines[2], `"text/html;profile=mcp-app"`) || !strings.Contains(lines[2], "<!doctype html>") {
-		t.Fatalf("unexpected resources/read: %s", lines[2])
+
+	// 1. resources/list & resources/read serve text/html;profile=mcp-app
+	if !strings.Contains(byID[2], `"ui://kitatlas/dashboard.html"`) || !strings.Contains(byID[2], `"text/html;profile=mcp-app"`) {
+		t.Fatalf("unexpected resources/list: %s", byID[2])
+	}
+	if !strings.Contains(byID[3], `"text/html;profile=mcp-app"`) || !strings.Contains(byID[3], "<!doctype html>") {
+		t.Fatalf("unexpected resources/read: %s", byID[3])
 	}
 
 	// 2. UIOnly mode exposes exactly 2 tools: kitatlas_dashboard (global + aux_pane) and kitatlas_app_api (visibility: ["app"])
@@ -90,18 +101,22 @@ func TestMCPAppUIOnlyResourcesAndEntrypoints(t *testing.T) {
 			Tools []map[string]any `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(lines[3]), &listResp); err != nil || len(listResp.Result.Tools) != 2 {
-		t.Fatalf("expected 2 tools in ui-only mode, got: %s", lines[3])
+	if err := json.Unmarshal([]byte(byID[4]), &listResp); err != nil || len(listResp.Result.Tools) != 2 {
+		t.Fatalf("expected 2 tools in ui-only mode, got: %s", byID[4])
 	}
-	if !strings.Contains(lines[3], `"type":"global"`) || !strings.Contains(lines[3], `"type":"aux_pane"`) || !strings.Contains(lines[3], `"visibility":["app"]`) {
-		t.Fatalf("missing Antigravity entrypoints or app-only visibility: %s", lines[3])
+	if !strings.Contains(byID[4], `"type":"global"`) || !strings.Contains(byID[4], `"type":"aux_pane"`) || !strings.Contains(byID[4], `"visibility":["app"]`) {
+		t.Fatalf("missing Antigravity entrypoints or app-only visibility: %s", byID[4])
 	}
 
-	// 3. tools/call kitatlas_dashboard and kitatlas_app_api both return structuredContent with overview
-	if !strings.Contains(lines[4], `"structuredContent"`) || !strings.Contains(lines[4], `"overview"`) {
-		t.Fatalf("kitatlas_dashboard missing structuredContent: %s", lines[4])
+	// 3. tools/call kitatlas_dashboard and kitatlas_app_api both return structuredContent with overview,
+	//    and kitatlas_app_api avoids duplicating the full JSON in content[0].text.
+	if !strings.Contains(byID[5], `"structuredContent"`) || !strings.Contains(byID[5], `"overview"`) {
+		t.Fatalf("kitatlas_dashboard missing structuredContent: %s", byID[5])
 	}
-	if !strings.Contains(lines[5], `"structuredContent"`) || !strings.Contains(lines[5], `"overview"`) {
-		t.Fatalf("kitatlas_app_api /api/state missing structuredContent: %s", lines[5])
+	if !strings.Contains(byID[6], `"structuredContent"`) || !strings.Contains(byID[6], `"overview"`) {
+		t.Fatalf("kitatlas_app_api /api/state missing structuredContent: %s", byID[6])
+	}
+	if !strings.Contains(byID[6], `"text":"ok"`) {
+		t.Fatalf("kitatlas_app_api should compact content[0].text to \"ok\" to avoid 2x IPC bloat, got: %s", byID[6])
 	}
 }

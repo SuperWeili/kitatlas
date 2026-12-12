@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/SuperWeili/kitatlas/internal/adapter"
@@ -195,6 +196,12 @@ type Server struct {
 	checkUpdateFn func(ctx context.Context, opts updater.Options) (updater.CheckResult, error)
 	applyUpdateFn func(ctx context.Context, opts updater.Options) (updater.ApplyResult, error)
 	homeDir       string
+
+	stateCacheValid bool
+	stateCacheRev   string
+	stateCacheAt    time.Time
+	stateCache      StatePayload
+	sizeGen         atomic.Int64
 }
 
 // StatePayload is the unified initial/refreshed state snapshot returned by GET /api/state and mutations.
@@ -236,7 +243,7 @@ func NewServer(opts Options) (*Server, error) {
 		}
 	}
 	if strings.TrimSpace(opts.Version) == "" {
-		opts.Version = "0.5.2"
+		opts.Version = "0.5.3"
 	}
 	if opts.Stdout == nil {
 		opts.Stdout = os.Stdout
@@ -250,6 +257,9 @@ func NewServer(opts Options) (*Server, error) {
 		preload = loadPreloadJS()
 	}
 	homeDir, _ := os.UserHomeDir()
+	if !opts.SkipLiveProbes {
+		sysprobe.LoadSizeCache(st.HomeDir)
+	}
 
 	return &Server{
 		opts:          opts,
@@ -271,6 +281,24 @@ func NewServer(opts Options) (*Server, error) {
 
 // Token returns the active authentication token (for browser URL launch or testing).
 func (s *Server) Token() string { return s.token }
+
+// Warmup pre-warms persisted size cache, native process table, and initial state snapshot in the background.
+func (s *Server) Warmup(ctx context.Context) {
+	if s.opts.SkipLiveProbes {
+		return
+	}
+	_, _ = s.buildState(ctx, false)
+}
+
+func (s *Server) invalidateStateCacheLocked() {
+	s.stateCacheValid = false
+}
+
+func (s *Server) invalidateStateCache() {
+	s.mu.Lock()
+	s.stateCacheValid = false
+	s.mu.Unlock()
+}
 
 // Handler builds the hardened http.Handler with Host, Origin, and constant-time Token enforcement.
 func (s *Server) Handler() http.Handler {
@@ -450,6 +478,10 @@ func (s *Server) storeRevision() string {
 			b.WriteByte('0')
 		}
 	}
+	if gen := s.sizeGen.Load(); gen > 0 {
+		b.WriteByte('|')
+		b.WriteString(strconv.FormatInt(gen, 36))
+	}
 	return b.String()
 }
 
@@ -477,7 +509,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	state, err := s.buildStateLocked(wsDir)
+	state, err := s.buildStateLockedOpts(wsDir, true)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
@@ -566,7 +598,7 @@ func (s *Server) handleUninstall(w http.ResponseWriter, r *http.Request) {
 	wsDir := s.resolveWorkspace(req.Workspace)
 	_, _ = s.runScanLocked(r.Context(), wsDir)
 
-	state, err := s.buildStateLocked(wsDir)
+	state, err := s.buildStateLockedOpts(wsDir, true)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
@@ -845,6 +877,7 @@ func (s *Server) handleActionLaunch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
+	s.invalidateStateCache()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"message": fmt.Sprintf("已启动 %s", asset.Name),
@@ -976,7 +1009,7 @@ func (s *Server) handleCleanupStale(w http.ResponseWriter, r *http.Request) {
 	}
 	wsDir := s.resolveWorkspace(req.Workspace)
 	_, _ = s.runScanLocked(r.Context(), wsDir)
-	state, err := s.buildStateLocked(wsDir)
+	state, err := s.buildStateLockedOpts(wsDir, true)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
@@ -1137,7 +1170,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	state, err := s.buildStateLocked(wsDir)
+	state, err := s.buildStateLockedOpts(wsDir, true)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
@@ -1226,7 +1259,7 @@ func (s *Server) handleMCPToggle(w http.ResponseWriter, r *http.Request) {
 	}
 	wsDir := s.resolveWorkspace(req.Workspace)
 	_, _ = s.runScanLocked(r.Context(), wsDir)
-	state, err := s.buildStateLocked(wsDir)
+	state, err := s.buildStateLockedOpts(wsDir, true)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
@@ -1320,9 +1353,16 @@ func (s *Server) uninstallerOptions() uninstaller.Options {
 	}
 }
 
+const stateMicroCacheTTL = 3 * time.Second
+
 func (s *Server) buildState(ctx context.Context, allowInitialScan bool) (StatePayload, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	curRev := s.storeRevision()
+	if s.stateCacheValid && s.stateCacheRev == curRev && time.Since(s.stateCacheAt) < stateMicroCacheTTL {
+		return s.stateCache, nil
+	}
 
 	if allowInitialScan && !s.opts.SkipAutoScan {
 		assets, err := s.store.LoadAll()
@@ -1330,7 +1370,7 @@ func (s *Server) buildState(ctx context.Context, allowInitialScan bool) (StatePa
 			_, _ = s.runScanLocked(ctx, s.resolveWorkspace(""))
 		}
 	}
-	return s.buildStateLocked(s.opts.WorkspaceDir)
+	return s.buildStateLockedOpts(s.opts.WorkspaceDir, false)
 }
 
 func (s *Server) runScanLocked(ctx context.Context, wsDir string) (scanner.Result, error) {
@@ -1360,6 +1400,10 @@ func (s *Server) runScanLocked(ctx context.Context, wsDir string) (scanner.Resul
 }
 
 func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
+	return s.buildStateLockedOpts(wsDir, false)
+}
+
+func (s *Server) buildStateLockedOpts(wsDir string, forceFreshSizes bool) (StatePayload, error) {
 	assets, err := s.store.LoadAll()
 	if err != nil {
 		return StatePayload{}, err
@@ -1404,8 +1448,23 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 	var sizeMap map[string]int64
 	var liveProcs []sysprobe.ProcessInfo
 	if !s.opts.SkipLiveProbes {
-		sizeMap = sysprobe.ComputeSizesConcurrent(sizeTargets, 6, 250*time.Millisecond)
-		liveProcs = sysprobe.ProbeProcesses(context.Background())
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			liveProcs = sysprobe.ProbeProcesses(context.Background())
+		}()
+		if forceFreshSizes {
+			sysprobe.InvalidateSizeCache("")
+			sizeMap = sysprobe.ComputeSizesConcurrent(sizeTargets, 4, 250*time.Millisecond)
+			sysprobe.SaveSizeCache(s.store.HomeDir)
+		} else {
+			sizeMap = sysprobe.ComputeSizesFast(sizeTargets, s.store.HomeDir, func() {
+				s.sizeGen.Add(1)
+				s.invalidateStateCache()
+			})
+		}
+		wg.Wait()
 	} else {
 		sizeMap = make(map[string]int64)
 	}
@@ -1476,7 +1535,9 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 					memBytes += p.MemoryBytes
 				}
 			}
-			webURL, webAlive = sysprobe.DetectWebURL(a)
+			if running || a.Kind == model.KindService || !rr.Exists {
+				webURL, webAlive = sysprobe.DetectWebURL(a)
+			}
 		}
 
 		canLaunch := false
@@ -1711,7 +1772,7 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 		return rank(plugStatus[i]) < rank(plugStatus[j])
 	})
 
-	return StatePayload{
+	payload := StatePayload{
 		Version:           s.opts.Version,
 		RepoURL:           updater.RepoURL,
 		ReleasesURL:       updater.ReleasesURL,
@@ -1729,7 +1790,12 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 		Doctor:            docRep,
 		Config:            cfg,
 		HistoryCount:      len(histList),
-	}, nil
+	}
+	s.stateCache = payload
+	s.stateCacheRev = payload.StoreRevision
+	s.stateCacheAt = time.Now()
+	s.stateCacheValid = true
+	return payload, nil
 }
 
 func (s *Server) resolveWorkspace(requested string) string {

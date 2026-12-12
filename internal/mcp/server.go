@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/SuperWeili/kitatlas/internal/engine"
 	"github.com/SuperWeili/kitatlas/internal/model"
@@ -74,10 +75,24 @@ func ServeWithOptions(opts ServeOptions, in io.Reader, out io.Writer) error {
 		return err
 	}
 
+	if !opts.SkipLiveProbes {
+		go uiSrv.Warmup(context.Background())
+	}
+
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	enc := json.NewEncoder(out)
 	enc.SetEscapeHTML(false)
+	var encMu sync.Mutex
+	writeResp := func(resp rpcResponse) {
+		encMu.Lock()
+		_ = enc.Encode(resp)
+		encMu.Unlock()
+	}
+
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	defer wg.Wait()
 
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -86,7 +101,7 @@ func ServeWithOptions(opts ServeOptions, in io.Reader, out io.Writer) error {
 		}
 		var req rpcRequest
 		if err := json.Unmarshal([]byte(line), &req); err != nil {
-			_ = enc.Encode(rpcResponse{
+			writeResp(rpcResponse{
 				JSONRPC: "2.0",
 				Error:   &rpcError{Code: -32700, Message: "parse error"},
 			})
@@ -96,12 +111,38 @@ func ServeWithOptions(opts ServeOptions, in io.Reader, out io.Writer) error {
 		if req.ID == nil && strings.HasPrefix(req.Method, "notifications/") {
 			continue
 		}
+		// Dispatch UI dashboard / app API tool calls concurrently so lightweight RPCs
+		// (resources/read, ping, tools/list) are never blocked behind disk/network calls.
+		if req.Method == "tools/call" && isConcurrentUITool(req.Params) {
+			r := req
+			sem <- struct{}{}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				defer func() { <-sem }()
+				resp := dispatch(opts, uiSrv, r)
+				if r.ID != nil {
+					writeResp(resp)
+				}
+			}()
+			continue
+		}
 		resp := dispatch(opts, uiSrv, req)
 		if req.ID != nil {
-			_ = enc.Encode(resp)
+			writeResp(resp)
 		}
 	}
 	return sc.Err()
+}
+
+func isConcurrentUITool(rawParams json.RawMessage) bool {
+	var p struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(rawParams, &p); err != nil {
+		return false
+	}
+	return p.Name == "kitatlas_dashboard" || p.Name == "kitatlas_app_api"
 }
 
 func dispatch(opts ServeOptions, uiSrv *ui.Server, req rpcRequest) rpcResponse {
@@ -318,14 +359,19 @@ func handleToolCall(id any, opts ServeOptions, uiSrv *ui.Server, name string, ra
 		}
 		var parsed map[string]any
 		_ = json.Unmarshal(respBytes, &parsed)
-		res := map[string]any{
-			"content": []map[string]any{{"type": "text", "text": strings.TrimSpace(string(respBytes))}},
-		}
-		if parsed != nil {
+		res := map[string]any{}
+		if parsed != nil && status < 400 {
+			// Avoid duplicating the full 50 KB JSON inside both content[0].text and structuredContent.
+			res["content"] = []map[string]any{{"type": "text", "text": "ok"}}
 			res["structuredContent"] = parsed
-		}
-		if status >= 400 {
-			res["isError"] = true
+		} else {
+			res["content"] = []map[string]any{{"type": "text", "text": strings.TrimSpace(string(respBytes))}}
+			if parsed != nil {
+				res["structuredContent"] = parsed
+			}
+			if status >= 400 {
+				res["isError"] = true
+			}
 		}
 		return okResp(id, res)
 	}

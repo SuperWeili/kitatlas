@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -26,7 +27,7 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/updater"
 )
 
-var version = "0.5.2-dev"
+var version = "0.5.3-dev"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -633,6 +634,7 @@ func refreshSnapshotQuiet(homeOverride string) {
 }
 
 func cmdMCP(homeOverride string, args []string) int {
+	debug.SetMemoryLimit(48 << 20)
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	uiOnly := fs.Bool("ui-only", false, "Expose only the MCP App dashboard entrypoint (~35 tokens) and app-only UI bridge (0 model tokens)")
 	if err := fs.Parse(reorderFlags(args, map[string]bool{"ui-only": true})); err != nil {
@@ -655,6 +657,7 @@ func cmdMCP(homeOverride string, args []string) int {
 }
 
 func cmdUI(homeOverride string, args []string) int {
+	debug.SetMemoryLimit(48 << 20)
 	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
 	sidecar := fs.Bool("sidecar", false, "Run in Antigravity native sidecar mode (reads ANTIGRAVITY_SIDECAR_WEB_PORT & UI_TOKEN)")
 	port := fs.Int("port", 0, "Local loopback port on 127.0.0.1 (default: 0 = ephemeral free port)")

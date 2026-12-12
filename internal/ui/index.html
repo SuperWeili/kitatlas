@@ -66,12 +66,12 @@ return;
 }
 if (m.method === 'ui/notifications/tool-result' && m.params) {
 const sc = m.params.structuredContent;
-if (sc && Array.isArray(sc.assets)) { S.state = sc; render(); }
+if (sc && Array.isArray(sc.assets)) { if (bootTimer) { clearTimeout(bootTimer); bootTimer = null; } S.state = sc; render(); }
 }
 });
 this.readyPromise = this.send('ui/initialize', {
 protocolVersion: '2026-01-26',
-appInfo: { name: 'KitAtlas', version: '0.5.2' },
+appInfo: { name: 'KitAtlas', version: '0.5.3' },
 appCapabilities: {},
 }).then((res) => {
 if (res && res.hostContext) applyHostContext(res.hostContext);
@@ -861,9 +861,10 @@ btn.disabled = false; btn.classList.remove('spinning');
 qa('#tabs .tab').forEach((btn) => {
 btn.onclick = () => { S.tab = btn.dataset.tab; S.filter = 'all'; S.locationFilter = ''; S.driveFilter = ''; render(); $('scroller').scrollTop = 0; syncStateIfChanged(); };
 });
+let bootTimer = null;
 window.addEventListener('focus', () => { syncStateIfChanged(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) syncStateIfChanged(); });
-setInterval(() => { if (!document.hidden && !document.querySelector('.backdrop.open')) syncStateIfChanged(); }, 4000);
+setInterval(() => { if (!document.hidden && document.hasFocus() && !document.querySelector('.backdrop.open')) syncStateIfChanged(); }, 8000);
 $('btn-scan').onclick = triggerScan;
 $('btn-cfg').onclick = () => openCfgModal('watch');
 $('btn-retry').onclick = loadState;
@@ -885,7 +886,7 @@ else if (e.key === 'Escape') closeModals();
 S.token = resolveToken();
 initTheme();
 if (window.parent !== window && !window.sidecar && !S.token) {
-MCP.init().then(() => { if (!S.state) loadState(); }).catch((e) => toast(e.message || '初始化失败'));
+MCP.init().then(() => { if (!S.state) bootTimer = setTimeout(() => { bootTimer = null; if (!S.state) loadState(); }, 160); }).catch((e) => toast(e.message || '初始化失败'));
 } else {
 loadState();
 }
