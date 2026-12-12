@@ -1,14 +1,1 @@
-# Enforce LF line endings across all OSes so `gofmt -l .` stays clean on Windows CI runners.
-* text=auto eol=lf
-*.go text eol=lf
-*.mod text eol=lf
-*.sum text eol=lf
-*.md text eol=lf
-*.yml text eol=lf
-*.yaml text eol=lf
-*.json text eol=lf
-*.html text eol=lf
-*.js text eol=lf
-*.sh text eol=lf
-*.ps1 text eol=crlf
-*.bat text eol=crlf
+internal/ui/index.html text eol=lf

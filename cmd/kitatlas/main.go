@@ -24,7 +24,7 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/uninstaller"
 )
 
-var version = "0.4.1-dev"
+var version = "0.4.2-dev"
 
 func main() {
 	os.Exit(run(os.Args[1:]))

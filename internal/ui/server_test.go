@@ -68,8 +68,8 @@ func TestEmbeddedHTMLSizeAndOfflinePolicy(t *testing.T) {
 	if len(indexHTML) == 0 {
 		t.Fatal("embedded index.html is empty")
 	}
-	if len(indexHTML) > 56*1024 {
-		t.Fatalf("index.html too large: %d bytes (budget <= 56 KB)", len(indexHTML))
+	if len(indexHTML) > 64*1024 {
+		t.Fatalf("index.html too large: %d bytes (budget <= 64 KB)", len(indexHTML))
 	}
 	content := string(indexHTML)
 	if strings.Contains(content, "<link ") || strings.Contains(content, "cdn.") || strings.Contains(content, "fonts.googleapis") {
@@ -412,5 +412,70 @@ func TestV04OverviewActionsAndCleanupAPIs(t *testing.T) {
 	}
 	if badStatus, _, badErr := srv.DispatchAPI(context.Background(), http.MethodGet, "/etc/passwd", nil); badErr == nil || badStatus != http.StatusBadRequest {
 		t.Fatalf("DispatchAPI must reject non-/api/ path, got status=%d err=%v", badStatus, badErr)
+	}
+}
+
+func TestOverviewStatsConsistencyAndByteDeduplication(t *testing.T) {
+	srv, baseDir := newTestServer(t, false)
+	h := srv.Handler()
+	tok := srv.Token()
+
+	sharedDir := filepath.Join(baseDir, "platform-tools")
+	adbPath := filepath.Join(sharedDir, "adb.exe")
+	sqlitePath := filepath.Join(sharedDir, "sqlite3.exe")
+	_ = os.MkdirAll(sharedDir, 0o755)
+	_ = os.WriteFile(adbPath, []byte("adb"), 0o644)
+	_ = os.WriteFile(sqlitePath, []byte("sql"), 0o644)
+
+	skillDir := filepath.Join(baseDir, ".agents", "skills", "demo")
+	skillFile := filepath.Join(skillDir, "SKILL.md")
+	_ = os.MkdirAll(skillDir, 0o755)
+	_ = os.WriteFile(skillFile, []byte("# demo"), 0o644)
+
+	ruleFile := filepath.Join(baseDir, "AGENTS.md")
+	_ = os.WriteFile(ruleFile, []byte("# rules"), 0o644)
+
+	_ = srv.store.SaveSnapshot([]model.Asset{
+		{ID: "local:app:adb", Name: "adb", Kind: model.KindApp, Source: "manual", Harness: "local", Path: adbPath, InstallRoot: sharedDir, Bytes: 1000, Enabled: true},
+		{ID: "local:app:sqlite3", Name: "sqlite3", Kind: model.KindApp, Source: "auto", Harness: "local", Path: sqlitePath, InstallRoot: sharedDir, Bytes: 1000, Enabled: true},
+		{ID: "antigravity:mcp:alpha", Name: "alpha", Kind: model.KindMCP, Source: "auto", Harness: "antigravity", Path: filepath.Join(baseDir, "mcp.json"), Bytes: 200, Enabled: true},
+		{ID: "antigravity:skill:demo", Name: "demo", Kind: model.KindSkill, Source: "auto", Harness: "antigravity", Path: skillFile, Bytes: 300, Enabled: true},
+		{ID: "antigravity:plugin:kit", Name: "kit", Kind: model.KindPlugin, Source: "auto", Harness: "antigravity", Path: filepath.Join(baseDir, "plugin.json"), Bytes: 400, Enabled: true},
+		{ID: "codex:rule:agents", Name: "AGENTS.md", Kind: model.KindRule, Source: "auto", Harness: "codex", Path: ruleFile, Bytes: 100, Enabled: true},
+	})
+
+	rec := doReq(h, http.MethodGet, "/api/state", tok, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/state failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var st StatePayload
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	ov := st.Overview
+	if ov.SoftwareCount != 2 || ov.ExtensionCount != 4 || ov.SoftwareCount+ov.ExtensionCount != len(st.Assets) {
+		t.Fatalf("count mismatch: soft=%d ext=%d total=%d", ov.SoftwareCount, ov.ExtensionCount, len(st.Assets))
+	}
+	if ov.TotalDiskBytes != 2000 {
+		t.Fatalf("expected deduplicated TotalDiskBytes=2000, got %d", ov.TotalDiskBytes)
+	}
+	var driveSum int64
+	for _, d := range ov.DriveBreakdown {
+		driveSum += d.Bytes
+	}
+	if len(ov.DriveBreakdown) > 0 && driveSum != ov.TotalDiskBytes {
+		t.Fatalf("drive breakdown sum %d != TotalDiskBytes %d (%+v)", driveSum, ov.TotalDiskBytes, ov.DriveBreakdown)
+	}
+	if len(ov.CategoryBreakdown) != 5 {
+		t.Fatalf("expected 5 categories, got %d (%+v)", len(ov.CategoryBreakdown), ov.CategoryBreakdown)
+	}
+	var softCat CategoryStat
+	for _, c := range ov.CategoryBreakdown {
+		if c.Key == "software" {
+			softCat = c
+		}
+	}
+	if softCat.Count != 2 || softCat.Bytes != 1000 {
+		t.Fatalf("expected deduplicated software category count=2 bytes=1000, got %+v", softCat)
 	}
 }

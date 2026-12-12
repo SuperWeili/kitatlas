@@ -146,9 +146,18 @@ type ConsumerStat struct {
 	Bytes int64           `json:"bytes"`
 }
 
-// OverviewStats powers the v0.4.0 AI Install Manager Overview dashboard.
+// CategoryStat aggregates asset count and deduplicated disk footprint per logical category.
+type CategoryStat struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Count int    `json:"count"`
+	Bytes int64  `json:"bytes"`
+}
+
+// OverviewStats powers the AI Install Manager Overview dashboard.
 type OverviewStats struct {
 	SoftwareCount     int            `json:"software_count"`
+	ExtensionCount    int            `json:"extension_count"`
 	AIInstalledCount  int            `json:"ai_installed_count"`
 	RunningCount      int            `json:"running_count"`
 	SoftwareDiskBytes int64          `json:"software_disk_bytes"`
@@ -161,6 +170,7 @@ type OverviewStats struct {
 	StaleCount        int            `json:"stale_count"`
 	StaleIDs          []string       `json:"stale_ids,omitempty"`
 	DriveBreakdown    []DriveStat    `json:"drive_breakdown"`
+	CategoryBreakdown []CategoryStat `json:"category_breakdown"`
 	LocationBreakdown []LocationStat `json:"location_breakdown"`
 	TopConsumers      []ConsumerStat `json:"top_consumers"`
 	RecentInstallIDs  []string       `json:"recent_install_ids"`
@@ -217,7 +227,7 @@ func NewServer(opts Options) (*Server, error) {
 		}
 	}
 	if strings.TrimSpace(opts.Version) == "" {
-		opts.Version = "0.4.0"
+		opts.Version = "0.4.2"
 	}
 	if opts.Stdout == nil {
 		opts.Stdout = os.Stdout
@@ -1214,8 +1224,12 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 	}
 	driveMap := make(map[string]*DriveStat)
 	locMap := make(map[string]*LocationStat)
+	catMap := make(map[string]*CategoryStat)
 	seenRootSize := make(map[string]bool)
 	seenSoftSize := make(map[string]bool)
+	seenDriveRoot := make(map[string]bool)
+	seenLocRoot := make(map[string]bool)
+	seenCatRoot := make(map[string]bool)
 	var consumers []ConsumerStat
 	type recentCand struct {
 		id   string
@@ -1292,17 +1306,25 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 		}
 
 		// Aggregate Overview stats
+		var catKey, catLabel string
 		switch a.Kind {
 		case model.KindApp, model.KindRuntime, model.KindScript, model.KindService:
 			overview.SoftwareCount++
+			catKey, catLabel = "software", "软件与工具"
 		case model.KindMCP:
 			overview.MCPCount++
+			catKey, catLabel = "mcp", "MCP"
 		case model.KindSkill:
 			overview.SkillCount++
+			catKey, catLabel = "skill", "Skills"
 		case model.KindPlugin:
 			overview.PluginCount++
+			catKey, catLabel = "plugin", "插件"
 		case model.KindRule:
 			overview.RuleCount++
+			catKey, catLabel = "rule", "规则"
+		default:
+			catKey, catLabel = string(a.Kind), string(a.Kind)
 		}
 		isAIInstalled := a.InstalledBy != "" && !strings.EqualFold(a.InstalledBy, "manual")
 		if isAIInstalled {
@@ -1330,6 +1352,22 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 			})
 		}
 
+		if catKey != "" {
+			cs, ok := catMap[catKey]
+			if !ok {
+				cs = &CategoryStat{Key: catKey, Label: catLabel}
+				catMap[catKey] = cs
+			}
+			cs.Count++
+			if diskBytes > 0 && rootKey != "" {
+				ck := catKey + "|" + rootKey
+				if !seenCatRoot[ck] {
+					seenCatRoot[ck] = true
+					cs.Bytes += diskBytes
+				}
+			}
+		}
+
 		if drive != "" {
 			ds, ok := driveMap[drive]
 			if !ok {
@@ -1337,8 +1375,12 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 				driveMap[drive] = ds
 			}
 			ds.Count++
-			if diskBytes > 0 {
-				ds.Bytes += diskBytes
+			if diskBytes > 0 && rootKey != "" {
+				dk := drive + "|" + rootKey
+				if !seenDriveRoot[dk] {
+					seenDriveRoot[dk] = true
+					ds.Bytes += diskBytes
+				}
 			}
 		}
 		if bucket != "" {
@@ -1348,8 +1390,12 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 				locMap[bucket] = ls
 			}
 			ls.Count++
-			if diskBytes > 0 {
-				ls.Bytes += diskBytes
+			if diskBytes > 0 && rootKey != "" {
+				lk := bucket + "|" + rootKey
+				if !seenLocRoot[lk] {
+					seenLocRoot[lk] = true
+					ls.Bytes += diskBytes
+				}
 			}
 		}
 		if a.Source == "manual" || isAIInstalled {
@@ -1378,6 +1424,8 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 	}
 
 	// Finalize Overview sorted slices.
+	overview.ExtensionCount = overview.MCPCount + overview.SkillCount + overview.PluginCount + overview.RuleCount
+
 	for _, ds := range driveMap {
 		overview.DriveBreakdown = append(overview.DriveBreakdown, *ds)
 	}
@@ -1386,6 +1434,19 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 			return overview.DriveBreakdown[i].Bytes > overview.DriveBreakdown[j].Bytes
 		}
 		return overview.DriveBreakdown[i].Drive < overview.DriveBreakdown[j].Drive
+	})
+
+	for _, cs := range catMap {
+		overview.CategoryBreakdown = append(overview.CategoryBreakdown, *cs)
+	}
+	sort.Slice(overview.CategoryBreakdown, func(i, j int) bool {
+		if overview.CategoryBreakdown[i].Bytes != overview.CategoryBreakdown[j].Bytes {
+			return overview.CategoryBreakdown[i].Bytes > overview.CategoryBreakdown[j].Bytes
+		}
+		if overview.CategoryBreakdown[i].Count != overview.CategoryBreakdown[j].Count {
+			return overview.CategoryBreakdown[i].Count > overview.CategoryBreakdown[j].Count
+		}
+		return overview.CategoryBreakdown[i].Key < overview.CategoryBreakdown[j].Key
 	})
 
 	for _, ls := range locMap {
