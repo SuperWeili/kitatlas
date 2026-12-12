@@ -548,4 +548,28 @@ func TestV05MCPToggleAndHistoryAPI(t *testing.T) {
 	if recApp.Code != http.StatusOK || !strings.Contains(recApp.Body.String(), `"ok":true`) {
 		t.Fatalf("POST /api/update/apply failed: %d %s", recApp.Code, recApp.Body.String())
 	}
+
+	// 5. GET /api/state?if_rev=<rev> returns unchanged fast-path until registry changes on disk
+	recS1 := doReq(h, http.MethodGet, "/api/state", tok, nil)
+	var st1 StatePayload
+	_ = json.Unmarshal(recS1.Body.Bytes(), &st1)
+	if st1.StoreRevision == "" {
+		t.Fatal("expected non-empty store_revision")
+	}
+	recSame := doReq(h, http.MethodGet, "/api/state?if_rev="+st1.StoreRevision, tok, nil)
+	if recSame.Code != http.StatusOK || !strings.Contains(recSame.Body.String(), `"unchanged":true`) {
+		t.Fatalf("expected unchanged fast-path, got %d %s", recSame.Code, recSame.Body.String())
+	}
+	_ = srv.store.UpsertManual(model.Asset{
+		ID:      "local:app:newapp",
+		Name:    "NewApp",
+		Kind:    model.KindApp,
+		Harness: "local",
+		Path:    filepath.Join(baseDir, "newapp.exe"),
+		Enabled: true,
+	})
+	recChanged := doReq(h, http.MethodGet, "/api/state?if_rev="+st1.StoreRevision, tok, nil)
+	if recChanged.Code != http.StatusOK || strings.Contains(recChanged.Body.String(), `"unchanged":true`) || !strings.Contains(recChanged.Body.String(), `"NewApp"`) {
+		t.Fatalf("expected fresh full state after registry mutation, got %d %s", recChanged.Code, recChanged.Body.String())
+	}
 }

@@ -203,6 +203,7 @@ type StatePayload struct {
 	ReleasesURL       string                      `json:"releases_url"`
 	IssuesURL         string                      `json:"issues_url"`
 	StoreHome         string                      `json:"store_home"`
+	StoreRevision     string                      `json:"store_revision"`
 	WorkspaceDir      string                      `json:"workspace_dir,omitempty"`
 	SidecarMode       bool                        `json:"sidecar_mode"`
 	SnapshotUpdatedAt string                      `json:"snapshot_updated_at,omitempty"`
@@ -413,12 +414,42 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		return
 	}
+	if ifRev := strings.TrimSpace(r.URL.Query().Get("if_rev")); ifRev != "" {
+		curRev := s.storeRevision()
+		if curRev == ifRev {
+			writeJSON(w, http.StatusOK, map[string]any{"unchanged": true, "store_revision": curRev})
+			return
+		}
+	}
 	state, err := s.buildState(r.Context(), true)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, state)
+}
+
+func (s *Server) storeRevision() string {
+	paths := []string{
+		s.store.RegistryPath(),
+		s.store.SnapshotPath(),
+		s.store.ConfigPath(),
+		filepath.Join(s.store.HomeDir, "history.json"),
+	}
+	var b strings.Builder
+	for i, p := range paths {
+		if i > 0 {
+			b.WriteByte('|')
+		}
+		if fi, err := os.Stat(p); err == nil {
+			b.WriteString(strconv.FormatInt(fi.ModTime().UnixNano(), 36))
+			b.WriteByte(':')
+			b.WriteString(strconv.FormatInt(fi.Size(), 36))
+		} else {
+			b.WriteByte('0')
+		}
+	}
+	return b.String()
 }
 
 type scanReq struct {
@@ -1667,6 +1698,7 @@ func (s *Server) buildStateLocked(wsDir string) (StatePayload, error) {
 		ReleasesURL:       updater.ReleasesURL,
 		IssuesURL:         updater.IssuesURL,
 		StoreHome:         s.store.HomeDir,
+		StoreRevision:     s.storeRevision(),
 		WorkspaceDir:      wsDir,
 		SidecarMode:       s.opts.SidecarMode,
 		SnapshotUpdatedAt: snapUpdated,
