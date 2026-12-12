@@ -235,7 +235,7 @@ func NewServer(opts Options) (*Server, error) {
 		}
 	}
 	if strings.TrimSpace(opts.Version) == "" {
-		opts.Version = "0.5.0"
+		opts.Version = "0.5.1"
 	}
 	if opts.Stdout == nil {
 		opts.Stdout = os.Stdout

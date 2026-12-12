@@ -26,7 +26,7 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/updater"
 )
 
-var version = "0.5.0-dev"
+var version = "0.5.1-dev"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
