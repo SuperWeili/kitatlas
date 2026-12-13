@@ -2,8 +2,10 @@ package ui
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -67,15 +69,91 @@ func doReq(h http.Handler, method, path, token string, body any) *httptest.Respo
 }
 
 func TestEmbeddedHTMLSizeAndOfflinePolicy(t *testing.T) {
-	if len(indexHTML) == 0 {
+	content := IndexHTMLString()
+	if len(content) == 0 {
 		t.Fatal("embedded index.html is empty")
 	}
-	if len(indexHTML) > 80*1024 {
-		t.Fatalf("index.html too large: %d bytes (budget <= 80 KB)", len(indexHTML))
+	ensureIndexHTTPCache()
+	if len(indexHTMLGzip) == 0 {
+		t.Fatal("pre-compressed indexHTMLGzip must not be empty")
 	}
-	content := string(indexHTML)
-	if strings.Contains(content, "<link ") || strings.Contains(content, "cdn.") || strings.Contains(content, "fonts.googleapis") {
-		t.Fatal("index.html must not depend on external CDNs or web fonts")
+	// Guard compressed wire payload (<= 64 KB gzip) rather than raw source bytes so
+	// readable HTML/JS/CSS can evolve freely while keeping first-load wire transfer tiny.
+	if len(indexHTMLGzip) > 64*1024 {
+		t.Fatalf("compressed index.html too large: %d bytes gzip (raw %d bytes, budget <= 64 KB gzip)", len(indexHTMLGzip), len(content))
+	}
+	lower := strings.ToLower(content)
+	if strings.Contains(lower, "<link ") || strings.Contains(lower, "cdn.") || strings.Contains(lower, "fonts.googleapis") || strings.Contains(lower, "<script src=\"http") {
+		t.Fatal("index.html must not depend on external CDNs, remote scripts, or web fonts")
+	}
+}
+
+func TestIndexHTMLCompressionAndETag(t *testing.T) {
+	srv, tok := newTestServer(t, false)
+	h := srv.Handler()
+
+	// 1. Gzip request receives pre-compressed payload and strong ETag.
+	reqGz := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqGz.Host = "127.0.0.1:8080"
+	reqGz.Header.Set("Accept-Encoding", "br, gzip;q=1.0")
+	recGz := httptest.NewRecorder()
+	h.ServeHTTP(recGz, reqGz)
+	if recGz.Code != http.StatusOK {
+		t.Fatalf("gzip GET / expected 200, got %d", recGz.Code)
+	}
+	if recGz.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected Content-Encoding: gzip, got %q", recGz.Header().Get("Content-Encoding"))
+	}
+	if recGz.Header().Get("Vary") != "Accept-Encoding" {
+		t.Fatalf("expected Vary: Accept-Encoding, got %q", recGz.Header().Get("Vary"))
+	}
+	etag := recGz.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("expected non-empty ETag on GET /")
+	}
+	gr, err := gzip.NewReader(bytes.NewReader(recGz.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("gzip.NewReader failed: %v", err)
+	}
+	plain, err := io.ReadAll(gr)
+	_ = gr.Close()
+	if err != nil {
+		t.Fatalf("gzip read failed: %v", err)
+	}
+	if string(plain) != IndexHTMLString() {
+		t.Fatalf("decompressed HTML mismatch: got %d bytes, want %d bytes", len(plain), len(IndexHTMLString()))
+	}
+
+	// 2. Conditional GET with matching ETag returns 304 with empty body.
+	req304 := httptest.NewRequest(http.MethodGet, "/", nil)
+	req304.Host = "127.0.0.1:8080"
+	req304.Header.Set("If-None-Match", "W/"+etag)
+	rec304 := httptest.NewRecorder()
+	h.ServeHTTP(rec304, req304)
+	if rec304.Code != http.StatusNotModified {
+		t.Fatalf("conditional GET / expected 304, got %d", rec304.Code)
+	}
+	if rec304.Body.Len() != 0 {
+		t.Fatalf("304 response must have empty body, got %d bytes", rec304.Body.Len())
+	}
+
+	// 3. Plain request without Accept-Encoding: gzip receives raw HTML.
+	recPlain := doReq(h, http.MethodGet, "/", "", nil)
+	if recPlain.Code != http.StatusOK || recPlain.Header().Get("Content-Encoding") != "" {
+		t.Fatalf("plain GET / unexpected code=%d encoding=%q", recPlain.Code, recPlain.Header().Get("Content-Encoding"))
+	}
+	if recPlain.Body.String() != IndexHTMLString() {
+		t.Fatal("plain GET / body mismatch")
+	}
+
+	// 4. Sensitive routes (/preload.js, /api/state) must keep Cache-Control: no-store.
+	recPreload := doReq(h, http.MethodGet, "/preload.js", "", nil)
+	if recPreload.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("/preload.js must keep Cache-Control: no-store, got %q", recPreload.Header().Get("Cache-Control"))
+	}
+	recState := doReq(h, http.MethodGet, "/api/state", tok, nil)
+	if recState.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("/api/state must keep Cache-Control: no-store, got %q", recState.Header().Get("Cache-Control"))
 	}
 }
 

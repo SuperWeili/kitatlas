@@ -54,6 +54,9 @@ jobs:
     name: Build 6 Targets & Publish Release
     needs: verify
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      version: ${{ steps.ver.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -106,7 +109,36 @@ jobs:
           (cd dist && sha256sum kitatlas_* > checksums.txt)
           cat dist/checksums.txt
 
-      - name: Publish GitHub Release
+      - name: Extract Release Notes from CHANGELOG.md
+        id: notes
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { in_sec=1; next }
+            in_sec && $0 ~ "^## \\[" { exit }
+            in_sec { print }
+          ' CHANGELOG.md > dist/release_notes.md
+          if [ -s dist/release_notes.md ]; then
+            echo "has_changelog=true" >> "$GITHUB_OUTPUT"
+          else
+            rm -f dist/release_notes.md
+            echo "has_changelog=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release (from CHANGELOG.md)
+        if: steps.notes.outputs.has_changelog == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: KitAtlas ${{ steps.ver.outputs.tag }}
+          body_path: dist/release_notes.md
+          files: |
+            dist/kitatlas_*
+            dist/checksums.txt
+
+      - name: Publish GitHub Release (auto-generated notes fallback)
+        if: steps.notes.outputs.has_changelog != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
@@ -115,3 +147,42 @@ jobs:
           files: |
             dist/kitatlas_*
             dist/checksums.txt
+
+  publish-npm:
+    name: Publish npm Thin Launcher (optional)
+    needs: build-and-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Publish kitatlas npm package if NPM_TOKEN is set
+        working-directory: packaging/npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ needs.build-and-release.outputs.version }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "NPM_TOKEN secret is not configured; skipping npm publish."
+            exit 0
+          fi
+          node --check bin/kitatlas.js
+          PKG_VER=$(node -p "require('./package.json').version")
+          if [ "$PKG_VER" != "$VERSION" ]; then
+            echo "ERROR: packaging/npm/package.json version ($PKG_VER) does not match tag version ($VERSION)."
+            exit 1
+          fi
+          if npm view "kitatlas@${VERSION}" version >/dev/null 2>&1; then
+            echo "kitatlas@${VERSION} is already published on npm; skipping."
+            exit 0
+          fi
+          npm publish --provenance --access public

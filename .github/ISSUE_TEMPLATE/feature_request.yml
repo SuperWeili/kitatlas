@@ -1,0 +1,25 @@
+name: Feature Request
+description: Propose a new scanner, workflow, or improvement for KitAtlas
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What workflow pain point or missing AI tool/package manager should KitAtlas solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe how you envision this working (CLI flags, UI behavior, or scanner targets).
+    validations:
+      required: true
+  - type: checkboxes
+    id: principles
+    attributes:
+      label: Engineering Fit
+      options:
+        - label: Compatible with KitAtlas's local-first, zero-secret, single-binary principles

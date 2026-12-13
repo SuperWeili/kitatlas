@@ -8,9 +8,11 @@
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const http = require('node:http');
 const https = require('node:https');
 const os = require('node:os');
 const path = require('node:path');
+const tls = require('node:tls');
 const { spawnSync } = require('node:child_process');
 
 const PKG = require('../package.json');
@@ -43,38 +45,221 @@ function cacheDir() {
   return path.join(base, 'bin', `v${VERSION}`);
 }
 
+let cachedWinProxy;
+let warnedUnsupportedProxy = false;
+
+function normalizeProxyURL(raw) {
+  const s = (raw || '').trim();
+  if (!s) return null;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s)) return s;
+  return `http://${s}`;
+}
+
+function parseWinProxyServer(raw) {
+  const s = (raw || '').trim();
+  if (!s) return null;
+  if (!s.includes('=')) return normalizeProxyURL(s);
+  const map = {};
+  for (const seg of s.split(';')) {
+    const idx = seg.indexOf('=');
+    if (idx <= 0) continue;
+    const k = seg.slice(0, idx).trim().toLowerCase();
+    const v = seg.slice(idx + 1).trim();
+    if (v) map[k] = v;
+  }
+  return normalizeProxyURL(map.https || map.http || '');
+}
+
+function hostMatchesBypass(hostname, listRaw, sep) {
+  if (!listRaw) return false;
+  const host = (hostname || '').toLowerCase();
+  for (const item of listRaw.split(sep)) {
+    const rule = item.trim().toLowerCase();
+    if (!rule) continue;
+    if (rule === '*') return true;
+    if (rule === '<local>') {
+      if (!host.includes('.')) return true;
+      continue;
+    }
+    const cleanRule = rule.replace(/:\d+$/, '');
+    if (cleanRule.includes('*')) {
+      const escaped = cleanRule.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+      if (new RegExp(`^${escaped}$`, 'i').test(host)) return true;
+      continue;
+    }
+    const bare = cleanRule.startsWith('.') ? cleanRule.slice(1) : cleanRule;
+    if (host === bare || host.endsWith(`.${bare}`)) return true;
+  }
+  return false;
+}
+
+function readWindowsSystemProxy() {
+  if (cachedWinProxy !== undefined) return cachedWinProxy;
+  cachedWinProxy = { url: null, override: '' };
+  if (process.platform !== 'win32') return cachedWinProxy;
+  try {
+    const res = spawnSync(
+      'reg.exe',
+      ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'],
+      { encoding: 'utf8', timeout: 2000, windowsHide: true }
+    );
+    if (res.status !== 0 || !res.stdout) return cachedWinProxy;
+    const out = res.stdout;
+    const enableMatch = out.match(/^\s*ProxyEnable\s+REG_DWORD\s+0x([0-9a-fA-F]+)/m);
+    if (!enableMatch || parseInt(enableMatch[1], 16) !== 1) return cachedWinProxy;
+    const serverMatch = out.match(/^\s*ProxyServer\s+REG_SZ\s+(.+)$/m);
+    const overrideMatch = out.match(/^\s*ProxyOverride\s+REG_SZ\s+(.+)$/m);
+    cachedWinProxy = {
+      url: parseWinProxyServer(serverMatch ? serverMatch[1] : ''),
+      override: overrideMatch ? overrideMatch[1].trim() : ''
+    };
+  } catch {}
+  return cachedWinProxy;
+}
+
+function resolveProxyURL(targetURL) {
+  let host = '';
+  try { host = new URL(targetURL).hostname; } catch { return null; }
+  const noProxy = process.env.NO_PROXY || process.env.no_proxy || '';
+  if (hostMatchesBypass(host, noProxy, ',')) return null;
+
+  const envProxy = process.env.HTTPS_PROXY || process.env.https_proxy ||
+    process.env.HTTP_PROXY || process.env.http_proxy ||
+    process.env.ALL_PROXY || process.env.all_proxy || '';
+  if (envProxy.trim()) return normalizeProxyURL(envProxy);
+
+  const win = readWindowsSystemProxy();
+  if (win.url && !hostMatchesBypass(host, win.override, ';')) {
+    return win.url;
+  }
+  return null;
+}
+
 function downloadBuffer(url, redirects = 5, timeoutMs = 180000) {
   return new Promise((resolve, reject) => {
     if (redirects < 0) return reject(new Error('Too many HTTP redirects'));
     if (!/^https:\/\//i.test(url)) return reject(new Error(`Refusing non-HTTPS download URL: ${url}`));
+    const target = new URL(url);
+    const proxyRaw = resolveProxyURL(url);
+
     let settled = false;
+    let activeReq = null;
+    let activeTunnelReq = null;
+    let activeSocket = null;
+    const cleanup = () => {
+      if (activeTunnelReq) { try { activeTunnelReq.destroy(); } catch {} activeTunnelReq = null; }
+      if (activeReq) { try { activeReq.destroy(); } catch {} activeReq = null; }
+      if (activeSocket) { try { activeSocket.destroy(); } catch {} activeSocket = null; }
+    };
     const done = (fn, val) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       fn(val);
     };
-    const req = https.get(url, { headers: { 'User-Agent': `kitatlas-npm/${VERSION}` }, timeout: 20000 }, res => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        res.resume();
-        return done(resolve, downloadBuffer(res.headers.location, redirects - 1, timeoutMs));
-      }
-      if (res.statusCode !== 200) {
-        res.resume();
-        return done(reject, new Error(`GET ${url} returned HTTP ${res.statusCode}`));
-      }
-      const chunks = [];
-      res.on('data', c => chunks.push(c));
-      res.on('end', () => done(resolve, Buffer.concat(chunks)));
-      res.on('error', err => done(reject, err));
-    });
+    const fail = err => {
+      cleanup();
+      done(reject, err);
+    };
+
     const timer = setTimeout(() => {
-      req.destroy(new Error(`Download timed out after ${Math.round(timeoutMs / 1000)}s: ${url}`));
+      fail(new Error(`Download timed out after ${Math.round(timeoutMs / 1000)}s: ${url}`));
     }, timeoutMs);
-    req.on('timeout', () => {
-      req.destroy(new Error(`Connection timed out: ${url}`));
+
+    const startHTTPSGet = extraOpts => {
+      const reqOpts = Object.assign(
+        { headers: { 'User-Agent': `kitatlas-npm/${VERSION}` }, timeout: 20000 },
+        extraOpts || {}
+      );
+      const req = https.get(url, reqOpts, res => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          res.resume();
+          const nextURL = new URL(res.headers.location, url).toString();
+          return done(resolve, downloadBuffer(nextURL, redirects - 1, timeoutMs));
+        }
+        if (res.statusCode !== 200) {
+          res.resume();
+          return fail(new Error(`GET ${url} returned HTTP ${res.statusCode}`));
+        }
+        const chunks = [];
+        res.on('data', c => chunks.push(c));
+        res.on('end', () => done(resolve, Buffer.concat(chunks)));
+        res.on('error', fail);
+      });
+      activeReq = req;
+      req.on('timeout', () => {
+        fail(new Error(`Connection timed out: ${url}`));
+      });
+      req.on('error', fail);
+    };
+
+    if (!proxyRaw) {
+      startHTTPSGet();
+      return;
+    }
+
+    let proxy;
+    try {
+      proxy = new URL(proxyRaw);
+    } catch {
+      startHTTPSGet();
+      return;
+    }
+    if (proxy.protocol !== 'http:' && proxy.protocol !== 'https:') {
+      if (!warnedUnsupportedProxy) {
+        warnedUnsupportedProxy = true;
+        process.stderr.write(`KitAtlas: unsupported proxy protocol "${proxy.protocol}" (use an http:// HTTPS_PROXY); falling back to direct connection.\n`);
+      }
+      startHTTPSGet();
+      return;
+    }
+
+    const targetPort = target.port || '443';
+    const authority = `${target.hostname}:${targetPort}`;
+    const proxyHeaders = { Host: authority };
+    if (proxy.username || proxy.password) {
+      const creds = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`;
+      proxyHeaders['Proxy-Authorization'] = `Basic ${Buffer.from(creds).toString('base64')}`;
+    }
+    const proxyMod = proxy.protocol === 'https:' ? https : http;
+    const proxyPort = proxy.port || (proxy.protocol === 'https:' ? '443' : '80');
+    const safeProxyLabel = `${proxy.protocol}//${proxy.host}`;
+
+    const connectReq = proxyMod.request({
+      host: proxy.hostname,
+      port: proxyPort,
+      method: 'CONNECT',
+      path: authority,
+      headers: proxyHeaders,
+      timeout: 20000
     });
-    req.on('error', err => done(reject, err));
+    activeTunnelReq = connectReq;
+
+    connectReq.on('connect', (res, socket, head) => {
+      activeTunnelReq = null;
+      activeSocket = socket;
+      if (res.statusCode !== 200) {
+        return fail(new Error(`Proxy ${safeProxyLabel} CONNECT failed with HTTP ${res.statusCode}`));
+      }
+      socket.setTimeout(0);
+      if (head && head.length) {
+        socket.unshift(head);
+      }
+      const agent = new https.Agent({ keepAlive: false });
+      agent.createConnection = () => {
+        const tlsSock = tls.connect({ socket, servername: target.hostname });
+        activeSocket = tlsSock;
+        return tlsSock;
+      };
+      startHTTPSGet({ agent });
+    });
+    connectReq.on('timeout', () => {
+      fail(new Error(`Proxy connection timed out (${safeProxyLabel})`));
+    });
+    connectReq.on('error', err => {
+      fail(new Error(`Proxy error (${safeProxyLabel}): ${err.message}`));
+    });
+    connectReq.end();
   });
 }
 

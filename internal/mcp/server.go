@@ -202,7 +202,7 @@ func dispatch(opts ServeOptions, uiSrv *ui.Server, req rpcRequest) rpcResponse {
 				{
 					"uri":      dashboardResourceURI,
 					"mimeType": mcpAppMIME,
-					"text":     string(ui.IndexHTML()),
+					"text":     ui.IndexHTMLString(),
 					"_meta": map[string]any{
 						"ui": map[string]any{
 							"prefersBorder": false,

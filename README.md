@@ -54,7 +54,7 @@ When your AI runs an install command (`winget`, `scoop`, `choco`, `brew`, `npm/p
 - **Overview at a glance**: 3 KPI cards, pure-SVG **Disk & Category Donut** (`Drive` / `Category` toggle), **Top 5 Disk Consumers** with warm-amber `C:` drive warnings, recent AI installs with **24h `New` badges** & exact local timestamps, AI harness plug status, and clickable folder distribution.
 - **Native Antigravity Integration (Zero Hacks / Zero CDP Injection)**: Ships an official **SEP-1865 MCP App** (`kitatlas mcp --ui-only`) adding **KitAtlas** directly to Antigravity's left sidebar (`global`) and side pane (`aux_pane`) at **~35 model tokens**, with automatic Light/Dark host theme sync and instant hot-refresh (`if_rev`) whenever AI installs new software.
 - **Featherweight Native Performance**: Pure Win32 APIs (`kernel32.dll` + `advapi32.dll`, zero PowerShell spawning on dashboard open), persisted `sizecache.json` with Stale-While-Revalidate background refresh, concurrent MCP dispatch, **`~15–17 MB`** resident RAM, and **`0%` hidden idle CPU/disk I/O**.
-- **Standalone Browser Mode**: Run `kitatlas ui` anytime for the exact same embedded `< 80 KB` zero-dependency dashboard on `127.0.0.1` with an ephemeral session token.
+- **Standalone Browser Mode**: Run `kitatlas ui` anytime for the exact same zero-build embedded dashboard on `127.0.0.1` (pre-compressed `gzip` transfer, `ETag` caching, zero external CDNs, ephemeral session token).
 - **Instant Actions**: Launch apps, open live local Web UIs, stop running processes, open folder or terminal at the install root, copy launch commands, and press `Ctrl+K` for instant search.
 
 ### 3. Geek-Grade Multi-Step Deep Uninstall & Safe Env Rollback

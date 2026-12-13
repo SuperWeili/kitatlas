@@ -29,6 +29,37 @@ import (
 
 var version = "0.5.4-dev"
 
+func init() {
+	version = resolveBuildVersion(version, readMainBuildVersion())
+}
+
+func readMainBuildVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok || info == nil {
+		return ""
+	}
+	return info.Main.Version
+}
+
+// resolveBuildVersion preserves explicit release ldflags (-X main.version=...)
+// while upgrading default "-dev" binaries built via `go install ...@vX.Y.Z`
+// to the embedded Go module release version.
+func resolveBuildVersion(injected, modVer string) string {
+	inj := strings.TrimSpace(injected)
+	if inj != "" && inj != "dev" && !strings.HasSuffix(inj, "-dev") {
+		return inj
+	}
+	v := strings.TrimSpace(modVer)
+	if v == "" || v == "(devel)" {
+		return inj
+	}
+	clean := strings.TrimPrefix(v, "v")
+	if strings.Contains(clean, "+dirty") || strings.Contains(clean, "-0.") || strings.HasPrefix(clean, "0.0.0-") {
+		return inj
+	}
+	return clean
+}
+
 func main() {
 	os.Exit(run(os.Args[1:]))
 }

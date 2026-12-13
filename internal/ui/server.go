@@ -2,8 +2,10 @@ package ui
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	_ "embed"
 	"encoding/hex"
@@ -36,13 +38,78 @@ import (
 )
 
 //go:embed index.html
-var indexHTML []byte
+var indexHTMLStr string
 
-// IndexHTML returns a copy of the embedded self-contained dashboard HTML document.
+var (
+	indexHTTPCacheOnce sync.Once
+	indexHTMLGzip      []byte
+	indexHTMLETag      string
+)
+
+// IndexHTML returns a mutable copy of the embedded self-contained dashboard HTML document.
 func IndexHTML() []byte {
-	out := make([]byte, len(indexHTML))
-	copy(out, indexHTML)
-	return out
+	return []byte(indexHTMLStr)
+}
+
+// IndexHTMLString returns the read-only embedded dashboard HTML without allocating or copying.
+func IndexHTMLString() string {
+	return indexHTMLStr
+}
+
+func ensureIndexHTTPCache() {
+	indexHTTPCacheOnce.Do(func() {
+		sum := sha256.Sum256([]byte(indexHTMLStr))
+		indexHTMLETag = `"` + hex.EncodeToString(sum[:8]) + `"`
+		var buf bytes.Buffer
+		if gz, err := gzip.NewWriterLevel(&buf, gzip.DefaultCompression); err == nil {
+			if _, err := io.WriteString(gz, indexHTMLStr); err == nil && gz.Close() == nil {
+				indexHTMLGzip = buf.Bytes()
+			}
+		}
+	})
+}
+
+func acceptsGzip(header string) bool {
+	for _, part := range strings.Split(header, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		name, params, _ := strings.Cut(part, ";")
+		if !strings.EqualFold(strings.TrimSpace(name), "gzip") {
+			continue
+		}
+		rejected := false
+		for _, p := range strings.Split(params, ";") {
+			k, v, ok := strings.Cut(strings.TrimSpace(p), "=")
+			if ok && strings.EqualFold(strings.TrimSpace(k), "q") {
+				if q, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && q <= 0 {
+					rejected = true
+				}
+			}
+		}
+		if !rejected {
+			return true
+		}
+	}
+	return false
+}
+
+func ifNoneMatchContains(header, etag string) bool {
+	if strings.TrimSpace(header) == "" || etag == "" {
+		return false
+	}
+	for _, raw := range strings.Split(header, ",") {
+		cand := strings.TrimSpace(raw)
+		if cand == "*" {
+			return true
+		}
+		cand = strings.TrimPrefix(cand, "W/")
+		if cand == etag {
+			return true
+		}
+	}
+	return false
 }
 
 type memResponseWriter struct {
@@ -419,11 +486,31 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		return
 	}
+	ensureIndexHTTPCache()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Vary", "Accept-Encoding")
+	if indexHTMLETag != "" {
+		w.Header().Set("ETag", indexHTMLETag)
+		if ifNoneMatchContains(r.Header.Get("If-None-Match"), indexHTMLETag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
+	if len(indexHTMLGzip) > 0 && acceptsGzip(r.Header.Get("Accept-Encoding")) {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Length", strconv.Itoa(len(indexHTMLGzip)))
+		w.WriteHeader(http.StatusOK)
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(indexHTMLGzip)
+		}
+		return
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(indexHTMLStr)))
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {
-		_, _ = w.Write(indexHTML)
+		_, _ = io.WriteString(w, indexHTMLStr)
 	}
 }
 

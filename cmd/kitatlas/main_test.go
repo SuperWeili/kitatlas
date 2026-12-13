@@ -187,3 +187,26 @@ func TestCLIEndToEndLifecycle(t *testing.T) {
 		t.Fatalf("plug --no-sidecar --dry-run unexpected output: code=%d out=%q", code, out)
 	}
 }
+
+func TestResolveBuildVersion(t *testing.T) {
+	cases := []struct {
+		name     string
+		injected string
+		modVer   string
+		want     string
+	}{
+		{name: "ldflags release wins", injected: "0.5.4", modVer: "(devel)", want: "0.5.4"},
+		{name: "ldflags release beats modVer", injected: "0.5.5", modVer: "v0.5.4", want: "0.5.5"},
+		{name: "go install release tag", injected: "0.5.4-dev", modVer: "v0.5.4", want: "0.5.4"},
+		{name: "local dev build", injected: "0.5.4-dev", modVer: "(devel)", want: "0.5.4-dev"},
+		{name: "empty modVer", injected: "0.5.4-dev", modVer: "", want: "0.5.4-dev"},
+		{name: "pseudo version after tag", injected: "0.5.4-dev", modVer: "v0.5.5-0.20261213080000-abcdef123456", want: "0.5.4-dev"},
+		{name: "pseudo version 0.0.0", injected: "0.5.4-dev", modVer: "v0.0.0-20261213080000-abcdef123456", want: "0.5.4-dev"},
+		{name: "dirty build ignored", injected: "0.5.4-dev", modVer: "v0.5.4+dirty", want: "0.5.4-dev"},
+	}
+	for _, tc := range cases {
+		if got := resolveBuildVersion(tc.injected, tc.modVer); got != tc.want {
+			t.Errorf("%s: resolveBuildVersion(%q, %q) = %q, want %q", tc.name, tc.injected, tc.modVer, got, tc.want)
+		}
+	}
+}
