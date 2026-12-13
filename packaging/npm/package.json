@@ -5,7 +5,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/SuperWeili/kitatlas.git"
+    "url": "git+https://github.com/SuperWeili/kitatlas.git"
   },
   "homepage": "https://github.com/SuperWeili/kitatlas#readme",
   "keywords": [
@@ -20,7 +20,7 @@
     "developer-tools"
   ],
   "bin": {
-    "kitatlas": "./bin/kitatlas.js"
+    "kitatlas": "bin/kitatlas.js"
   },
   "files": [
     "bin/kitatlas.js",
