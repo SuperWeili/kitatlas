@@ -11,6 +11,7 @@
 
 [![CI](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/SuperWeili/kitatlas?color=3b82f6)](https://github.com/SuperWeili/kitatlas/releases)
+[![npm](https://img.shields.io/npm/v/kitatlas?color=cb3837&logo=npm)](https://www.npmjs.com/package/kitatlas)
 [![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Zero Secrets](https://img.shields.io/badge/Security-100%25%20Zero--Secret-10b981)](#安全与隐私承诺)
@@ -202,6 +203,12 @@ kitatlas doctor [--json]
 # 启动 stdio MCP 服务（--ui-only 仅暴露 ~35 Token 的 Antigravity 看板入口）
 kitatlas mcp [--ui-only]
 
+# 统计各资产活跃频次、长期闲置项与闲置 MCP 上下文开销（仅本地匿名计数）
+kitatlas usage [--idle] [--idle-days N] [--json]
+
+# 按需检查 Skills（.skill-lock.json）、Git 仓库、全局 npm 包与插件的上游新版本
+kitatlas check-updates [--force] [--json]
+
 # 手动检查 GitHub Release 新版本或 SHA-256 校验一键自更新（按需触发，零后台静默联网）
 kitatlas update [--check] [--json]
 ```
@@ -214,12 +221,15 @@ kitatlas update [--check] [--json]
 
 ```text
 $KITATLAS_HOME/          # 默认：~/.kitatlas
-├── config.yaml          # 监控目录、忽略规则、自定义脱敏正则
+├── config.yaml          # 监控目录、忽略规则、24h 自动检查开关、闲置阈值与自定义脱敏正则
 ├── registry.json        # 自动捕获与登记的安装档案（零密钥、可直接 Git 备份）
 ├── snapshot.auto.json   # 自动扫描缓存（可随时由 kitatlas scan 重建）
 ├── sizecache.json       # 持久化目录体积缓存（15 分钟 TTL + 目录 mtime 校验，零密钥）
+├── usage_cache.json     # 本机匿名活跃计数与增量日志字节游标（绝不存对话文本或密钥）
+├── updates_cache.json   # 精简上游更新亮点缓存（ETag 独立存于 updates_etags.json）
 ├── history.json         # 最近卸载明细与非密钥环境变量回滚记录（最多 50 条）
-└── backups/             # 修改用户环境变量前的自动快照备份
+├── tmp/                 # 隔离下载暂存目录（启动自动清扫，绝不触碰用户 skills/ 目录）
+└── backups/             # 环境变量快照备份 + 7 天自动过期滚动更新回滚备份（backups/updates/）
 ```
 
 ---
@@ -243,7 +253,8 @@ $KITATLAS_HOME/          # 默认：~/.kitatlas
 - [x] **v0.3.0 — 内嵌零依赖看板与发布体系**：单页内嵌 UI（`//go:embed`）+ 6 平台 Release 构建 + `npx` 校验启动器
 - [x] **v0.4.0–v0.4.2 — AI 安装管家与官方左侧栏**：安装根目录与体积引擎、Geek 级多步彻底卸载、Antigravity 官方 SEP-1865 左侧栏 MCP App、纯 SVG 环形图与浅/深色精修
 - [x] **v0.5.0–v0.5.1 — 无感知闭环、热同步与自更新**：`~50 ms` `PostToolUse` 静默直写、监控目录配置与噪声过滤、卸载历史与增量环境变量一键回滚、MCP 原地零密钥启停、SHA-256 校验自更新与 `< 0.2 ms` `if_rev` 自动热同步
-- [x] **v0.5.2–v0.5.4 — 极致原生性能、Windows 注册表联动与安全加固**：原生 Win32 进程与注册表 API（`< 50 ms` 冷启看板、`~15 MB` 常驻内存、隐藏零负担）、持久化 `sizecache.json` 后台低载刷新、MCP 并发分发、环境变量备份 Zero-Secret 脱敏、受保护目录官方卸载器兜底、中文 IME 搜索防打断与 24 小时 `新装` 标签，详见 [CHANGELOG.md](./CHANGELOG.md)
+- [x] **v0.5.2–v0.5.5 — 极致原生性能、预压缩看板与无密钥 npm OIDC 发布**：原生 Win32 进程与注册表 API、持久化 `sizecache.json` 后台刷新、`gzip` + `ETag` 内嵌 UI 传输、零拷贝 MCP HTML、代理加固 `npx` 启动器与无密钥 npm OIDC Trusted Publishing
+- [x] **v0.6.0 — 活跃度与闲置分析、上游更新中心与隔离加固**：多子 Agent 并发安全活跃统计（`kitatlas usage`）、专属「活跃分析」看板与批量停用闲置 MCP、Git Trees 单次比对上游检查（`kitatlas check-updates`）与精炼功能亮点、6 协程并发更新 + 实时进度条 + 7 天自动清理回滚备份、`$KITATLAS_HOME/tmp/` 隔离暂存、原地零空白同步与 `0 ms` 骨架屏自愈重连，详见 [CHANGELOG.md](./CHANGELOG.md)
 
 ---
 

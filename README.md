@@ -11,6 +11,7 @@
 
 [![CI](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/SuperWeili/kitatlas?color=3b82f6)](https://github.com/SuperWeili/kitatlas/releases)
+[![npm](https://img.shields.io/npm/v/kitatlas?color=cb3837&logo=npm)](https://www.npmjs.com/package/kitatlas)
 [![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Zero Secrets](https://img.shields.io/badge/Security-100%25%20Zero--Secret-10b981)](#security--privacy-guarantees)
@@ -202,6 +203,12 @@ kitatlas doctor [--json]
 # Run stdio MCP server (--ui-only exposes only the ~35-token Antigravity MCP App)
 kitatlas mcp [--ui-only]
 
+# Inspect asset activity, inactivity windows, and idle MCP token overhead (privacy-safe local counters)
+kitatlas usage [--idle] [--idle-days N] [--json]
+
+# Check upstream updates for Skills (.skill-lock.json), Git repos, npm packages, and Plugins
+kitatlas check-updates [--force] [--json]
+
 # Check for a newer GitHub Release or self-update (SHA-256 verified, opt-in only)
 kitatlas update [--check] [--json]
 ```
@@ -214,12 +221,15 @@ kitatlas update [--check] [--json]
 
 ```text
 $KITATLAS_HOME/          # Default: ~/.kitatlas
-├── config.yaml          # Watch directories, ignored patterns, custom redaction rules
+├── config.yaml          # Watch directories, ignored patterns, auto-check toggle, idle threshold, custom redaction rules
 ├── registry.json        # Auto-captured & registered installs (Git-friendly, zero secrets)
 ├── snapshot.auto.json   # Ephemeral discovery cache rebuilt by `kitatlas scan`
 ├── sizecache.json       # Persisted directory footprint cache (15m TTL + mtime check, zero secrets)
+├── usage_cache.json     # Anonymous local usage counters & incremental log byte cursors (zero chat text/secrets)
+├── updates_cache.json   # Compact upstream "What's New" status cache (ETags stored separately in updates_etags.json)
 ├── history.json         # Recent uninstall audit & non-secret env rollback entries (max 50)
-└── backups/             # Automatic pre-modification environment backups
+├── tmp/                 # Isolated download staging dir (auto-pruned; never touches live skills/ folders)
+└── backups/             # Automatic env snapshots + 7-day rolling pre-update rollback backups (backups/updates/)
 ```
 
 ---
@@ -243,7 +253,8 @@ $KITATLAS_HOME/          # Default: ~/.kitatlas
 - [x] **v0.3.0 — Embedded Visual Dashboard**: Single-file zero-framework UI (`//go:embed`) + 6-target Release pipeline + `npx` thin launcher
 - [x] **v0.4.0–v0.4.2 — AI Install Manager & Native Sidebar**: Real install-root & disk-size engine, Geek-grade multi-step Deep Uninstall, official SEP-1865 Antigravity left-sidebar MCP App, pure-SVG Donut & semantic Light/Dark dashboard
 - [x] **v0.5.0–v0.5.1 — Zero-Perception Loop & Self-Updater**: `~50 ms` silent `PostToolUse` auto-capture, Watch Directories UI & noise filtering, uninstall history + incremental Env Rollback, native in-place Zero-Secret MCP Enable/Disable, SHA-256 self-updater, and `< 0.2 ms` `if_rev` auto hot-sync
-- [x] **v0.5.2–v0.5.4 — Extreme Native Performance, Windows Registry Integration & Security Hardening**: Native Win32 process & Uninstall Registry APIs (zero PowerShell on dashboard open, `< 50 ms` cold start, `~15 MB` RAM, `0%` hidden idle CPU), persistent `sizecache.json` SWR, concurrent MCP dispatch, Zero-Secret env backup sanitization, protected-directory official uninstallers, IME-safe search, and 24h `New` badges — see [CHANGELOG.md](./CHANGELOG.md)
+- [x] **v0.5.2–v0.5.5 — Extreme Native Performance, Pre-Compressed UI & Keyless npm OIDC**: Native Win32 process & Uninstall Registry APIs, persistent `sizecache.json` SWR, pre-compressed `gzip` + `ETag` UI delivery, zero-copy MCP HTML, proxy-hardened `npx` launcher, and keyless npm OIDC Trusted Publishing
+- [x] **v0.6.0 — Activity Analytics, Upstream Update Center & Isolation Hardening**: Multi-subagent concurrent-safe usage tracking (`kitatlas usage`), dedicated Activity dashboard with batch idle-MCP disable, Git Trees upstream update checker (`kitatlas check-updates`) with "What's New" highlights, 6-worker concurrent Skill updates with live progress & 7-day rolling rollback backups, isolated `$KITATLAS_HOME/tmp/` staging, zero-gap in-place sync, and `0 ms` MCP App skeleton + auto-reconnect — see [CHANGELOG.md](./CHANGELOG.md)
 
 ---
 
