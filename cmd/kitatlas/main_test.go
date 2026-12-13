@@ -186,6 +186,12 @@ func TestCLIEndToEndLifecycle(t *testing.T) {
 	}); code != 0 || strings.Contains(out, "sidecar.json") {
 		t.Fatalf("plug --no-sidecar --dry-run unexpected output: code=%d out=%q", code, out)
 	}
+	// Usage --json executes cleanly and outputs structured activity summary.
+	if code, out := captureStdout(t, func() int {
+		return run([]string{"usage", "--json", "--home", storeHome})
+	}); code != 0 || !strings.Contains(out, `"summary"`) {
+		t.Fatalf("usage --json failed: code=%d out=%q", code, out)
+	}
 }
 
 func TestResolveBuildVersion(t *testing.T) {

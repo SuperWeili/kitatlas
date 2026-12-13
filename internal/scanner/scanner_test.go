@@ -134,3 +134,46 @@ func TestRunAllDeterministicIDsOnSlugCollision(t *testing.T) {
 		}
 	}
 }
+
+func TestScannersIgnoreHiddenTempDirsAndBackupFiles(t *testing.T) {
+	home := t.TempDir()
+	ws := t.TempDir()
+	watchDir := filepath.Join(t.TempDir(), "tools")
+
+	// Valid skill + hidden staging dir with identical skill name (must be ignored!).
+	writeTestFile(t, filepath.Join(home, ".agents", "skills", "pptx", "SKILL.md"), "---\nname: pptx\ndescription: real\n---\n")
+	writeTestFile(t, filepath.Join(home, ".agents", "skills", ".kitatlas-skill-stage-999", "SKILL.md"), "---\nname: pptx\ndescription: ghost\n---\n")
+	// Hidden plugin dir (must be ignored).
+	writeTestFile(t, filepath.Join(home, ".gemini", "config", "plugins", ".hidden-plug", "plugin.json"), `{"name":"ghost-plug"}`)
+	// Hidden cursor rule file (must be ignored).
+	writeTestFile(t, filepath.Join(ws, ".cursor", "rules", ".draft.mdc"), "---\ndescription: temp\n---\n")
+	// Hidden & backup files inside watch dir (must be ignored).
+	writeTestFile(t, filepath.Join(watchDir, "ok.ps1"), "# valid script\nWrite-Host hi\n")
+	writeTestFile(t, filepath.Join(watchDir, ".hidden.ps1"), "# hidden script\n")
+	writeTestFile(t, filepath.Join(watchDir, "ok.ps1.bak"), "# backup\n")
+	writeTestFile(t, filepath.Join(watchDir, "app.exe.tmp"), "tmp")
+
+	cfg := model.DefaultConfig()
+	cfg.DisabledScanners = []string{"runtimes"}
+	cfg.WatchDirs = []model.WatchDir{{Path: watchDir, Kind: model.KindScript, MaxDepth: 2}}
+
+	res, err := RunAll(context.Background(), Options{HomeDir: home, WorkspaceDir: ws, Config: cfg}, DefaultScanners())
+	if err != nil {
+		t.Fatalf("RunAll failed: %v", err)
+	}
+	pptxCount := 0
+	for _, a := range res.Assets {
+		if a.Name == "pptx" {
+			pptxCount++
+			if strings.Contains(a.Path, ".kitatlas-skill-stage") {
+				t.Fatalf("scanner must ignore hidden staging dir, got %s", a.Path)
+			}
+		}
+		if strings.HasPrefix(a.Name, ".") || a.Name == "ghost-plug" {
+			t.Fatalf("scanner leaked hidden/temp asset: %+v", a)
+		}
+	}
+	if pptxCount != 1 {
+		t.Fatalf("expected exactly 1 pptx skill (zero ghost duplicates), got %d", pptxCount)
+	}
+}

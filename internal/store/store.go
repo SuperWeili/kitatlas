@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/SuperWeili/kitatlas/internal/model"
 	"gopkg.in/yaml.v3"
@@ -371,6 +372,12 @@ func isAutoCapturedDraft(a model.Asset) bool {
 }
 
 func atomicWrite(path string, data []byte) error {
+	return AtomicWrite(path, data)
+}
+
+// AtomicWrite writes data to a temp file in the target directory and atomically renames it into place.
+// On Windows, transient sharing violations during concurrent reads/writes are retried with brief backoff.
+func AtomicWrite(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -389,9 +396,22 @@ func atomicWrite(path string, data []byte) error {
 		_ = os.Remove(tmpName)
 		return err
 	}
-	if err := os.Rename(tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
-		return err
+	var renameErr error
+	maxAttempts := 1
+	if runtime.GOOS == "windows" {
+		maxAttempts = 6
 	}
-	return nil
+	delay := 10 * time.Millisecond
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		renameErr = os.Rename(tmpName, path)
+		if renameErr == nil {
+			return nil
+		}
+		if attempt+1 < maxAttempts {
+			time.Sleep(delay)
+			delay *= 2
+		}
+	}
+	_ = os.Remove(tmpName)
+	return renameErr
 }

@@ -7,7 +7,7 @@
 **Never lose track of what your AI installed.**
 
 *A local-first, single-binary Go asset atlas & install manager for AI coding agents (**Antigravity**, **Claude Code**, **Codex CLI**, **Cursor**).*  
-*Silent zero-perception install tracking · Native visual dashboard · One-click deep uninstall · Ultra-low-token AI memory.*
+*Silent zero-perception install tracking · Activity & inactivity analytics · Upstream "What's New" updates · One-click deep uninstall · Ultra-low-token AI memory.*
 
 [![CI](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/SuperWeili/kitatlas?color=3b82f6)](https://github.com/SuperWeili/kitatlas/releases)
@@ -84,7 +84,17 @@ No more dropping a single `.exe` into the bin and leaving a mess behind. Clickin
 ### 4. In-Place MCP Enable / Disable (Zero-Secret-Copy)
 Pause noisy MCP servers to save context tokens without deleting your configuration or touching credentials. KitAtlas toggles `"disabled": true` (JSON: Antigravity / Claude / Cursor) or `enabled = false` (TOML: Codex) **in place** with automatic `.kitatlas.bak` backups — **no secret ever leaves your original config file**.
 
-### 5. Ultra-Low-Token Cross-Session AI Memory (`~65 tokens`)
+### 5. Activity & Inactivity Analytics (`kitatlas usage`)
+Know which Skills, MCP servers, Plugins, and CLI tools you actually use — and which ones are quietly wasting context tokens or disk space:
+- **Multi-subagent safe & 100% private**: Incrementally parses local Antigravity / Claude Code / Codex transcripts and per-conversation Hook shards into anonymous counters only (zero prompts, zero command arguments, zero secrets ever stored).
+- **Dedicated Activity Dashboard**: Multi-window inactivity filters (`3d` / `7d` / `14d` / `30d+` / `never used`), Top-6 frequent assets, high-cost idle list, and **one-click batch in-place disable for idle MCPs**.
+
+### 6. Upstream Update Center (`kitatlas check-updates`)
+Stay up to date on GitHub-hosted Skills (`.skill-lock.json`), Git repos, global `npm` packages, and Plugins without noisy background traffic:
+- **Opt-in & quota-smart**: Manual on-demand checks by default (optional 24h auto-check toggle), single-call Git Trees repo deduplication + `ETag` (`304`) caching + in-memory `gh auth token` reuse (`5,000 req/hr`).
+- **Clean "What's New" highlights + safe concurrent updates**: Shows distilled feature highlights (zero raw code diffs), 6-worker concurrent downloads with a live progress bar, isolated staging under `$KITATLAS_HOME/tmp/`, and automatic 7-day rolling rollback backups.
+
+### 7. Ultra-Low-Token Cross-Session AI Memory (`~65 tokens`)
 ```bash
 $ kitatlas find "jdk java" --ai
 {"q":"jdk java","hits":[{"id":"local:runtime:java-17-jdk-17.0.12","kind":"runtime","path":"D:\\jdk17\\jdk-17.0.12","usage":"Set JAVA_HOME=D:\\jdk17\\jdk-17.0.12; run bin\\java.exe -version","summary":"Fixed local JDK 17 runtime for Maven/Gradle builds","env":["JAVA_HOME"],"ok":true}],"total":1}

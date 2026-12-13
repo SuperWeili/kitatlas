@@ -113,10 +113,10 @@ func RunAll(ctx context.Context, opts Options, scanners []Scanner) (Result, erro
 		// Enforce Zero-Secret Policy centrally on every single discovered asset.
 		redact.SanitizeAsset(&a, extraRedact)
 
-		pk := string(a.Kind) + "|" + a.Harness + "|" + normKey(a.Path)
+		pk := string(a.Kind) + "|" + a.Harness + "|" + canonicalPathKey(a.Path)
 		if a.Kind == model.KindMCP {
 			// Multiple MCP servers legitimately share one config file (mcp_config.json / config.toml).
-			pk = string(a.Kind) + "|" + a.Harness + "|" + strings.ToLower(strings.TrimSpace(a.Name)) + "|" + normKey(a.Path)
+			pk = string(a.Kind) + "|" + a.Harness + "|" + strings.ToLower(strings.TrimSpace(a.Name)) + "|" + canonicalPathKey(a.Path)
 		}
 		if a.Path != "" {
 			if _, dup := seenPathKind[pk]; dup {
@@ -157,6 +157,17 @@ func RunAll(ctx context.Context, opts Options, scanners []Scanner) (Result, erro
 		Warnings:   warnings,
 		DurationMS: time.Since(start).Milliseconds(),
 	}, nil
+}
+
+func canonicalPathKey(p string) string {
+	lower := strings.ToLower(strings.TrimSpace(p))
+	if lower == "" || strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		return normKey(p)
+	}
+	if realPath, err := filepath.EvalSymlinks(p); err == nil && realPath != "" {
+		return normKey(realPath)
+	}
+	return normKey(p)
 }
 
 func normKey(p string) string {

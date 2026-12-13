@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.6.0] - 2026-12-13
+
+### Added
+- **Usage & Activity Analytics Dashboard (`internal/usage`, dedicated 「活跃分析」 tab, `kitatlas usage`)**:
+  - Multi-subagent concurrent-safe telemetry engine with lock-free per-conversation Hook shards (`usage_events/`) and incremental newline-safe byte-cursor parsing of Antigravity, Claude Code, and Codex `transcript.jsonl` logs (strictly skips `transcript_full.jsonl` and stores zero conversation text, arguments, or credentials).
+  - Properly unquotes double-JSON-encoded Antigravity `tool_calls[].args`, splits chained shell commands (`\n`, `;`, `&&`, `||`), uses two-pass CLI executable registration (eliminating `Node.js` vs `npm`/`npx` and `Python` vs `Python 3` alias hijacking), tracks plugin directories (`KindPlugin`) and relocated skills, deduplicates dual-source Hook + transcript events via canonical session hashes, and applies a 7-day new-install grace period.
+  - Dedicated **Activity & Inactivity** dashboard right beside Overview: clickable KPI cards, Top-6 frequently used assets, idle high-cost asset list (MCP context token overhead + disk footprint), multi-window inactivity filters (`3d` / `7d` / `14d` / `30d+` / `never used` / `updatable`), and **one-click batch in-place disable for idle MCP servers** (`POST /api/mcp/disable-idle`).
+- **Upstream Update Center (`internal/upstream`, `kitatlas check-updates`)**:
+  - Checks upstream updates for `.skill-lock.json` skills (`~/.agents/` & `~/.claude/`), `.git` repositories, `npm` global packages, and `plugin.json` / GitHub Releases — with repo-level HEAD deduplication, single-call **Git Trees API** per repo (skipping unchanged skills with 0 per-skill commit calls), persistent `ETag` (`304`) caching in separate `updates_etags.json`, in-memory `GITHUB_TOKEN`/`GH_TOKEN`/`gh auth token` reuse (5,000 req/hr, never written to disk), and Windows WinINET proxy auto-detection.
+  - Presents clean, human-readable **"What's New" feature highlights** (no raw code diffs) with an opt-in 24-hour auto-check switch (default off to preserve zero-background-network privacy).
+  - Fast 6-worker concurrent Skill downloads via Git Trees API (supporting nested skill trees up to 12 levels / 300 files / 50 MB), live in-modal file progress bar (`GET /api/updates/progress`), trusted GitHub download host allowlist, and **self-cleaning rolling rollback backups** (7-day auto-expiry, max 1 backup per asset, max 10 global backups, automatic orphan sweep, plus one-click clear via `POST /api/updates/backups/clear`).
+
+### Fixed & Hardened
+- **Filesystem Isolation & Zero-Gap In-Place Sync (`internal/upstream`, `internal/scanner`, `internal/ui`)**:
+  - Isolated Skill download staging directories inside `$KITATLAS_HOME/tmp/` (with automatic stale sweep on startup) so downloads never create temporary folders inside live user `skills/` directories or trigger phantom duplicate alerts.
+  - Hardened all 6 scanners (`scanSkillDir`, `scanAGYPlugins`, `scanClaudePlugins`, `scanCodexPlugins`, `scanCursorMDC`, `watchDirsScanner`) to ignore dot-prefixed hidden directories/files and `.tmp`/`.bak`/`.old` artifacts; added symlink canonicalization (`filepath.EvalSymlinks`) to eliminate false duplicate alerts on symlinked skills.
+  - Switched directory replacement to in-place incremental sync (overwrite/add new files first, then prune obsolete files/dirs) so `SKILL.md` is never missing on disk mid-update.
+  - Unified per-asset mutation locks across `Apply`, `Rollback`, and `Uninstall` (`409 Conflict` on concurrent edits) and automatically invalidated disk-size cache + refreshed snapshots after updates/rollbacks.
+- **Official SEP-1865 MCP App Cold-Start & Self-Healing (`internal/ui`)**:
+  - Added `0 ms` first-frame skeleton screen (`~30.0 KB gzip` total UI payload), fast 4 s handshake retry, exponential-backoff auto-reconnect (`0.5 s`..`5 s`), `focus`/`visibilitychange` self-recovery when `state == null`, actionable retry error card, and prioritized `Warmup` first-frame pre-caching.
+  - Fixed `<button data-jump="...">详情</button>` click interception in the Activity table and unified `IsSelfKitAtlasAsset` filtering (`kitatlas` / `kitatlas_kitatlas`).
+- **Keyless npm OIDC Trusted Publishing (`.github/workflows/release.yml`)**: Switched automated npm releases to Node 24 / npm 11 OIDC Trusted Publishing with cryptographic provenance and zero long-lived npm tokens.
+
+---
+
 ## [0.5.5] - 2026-12-13
 
 ### Performance

@@ -7,7 +7,7 @@
 **让 AI 装过的所有东西，从此都有一本清清楚楚的账。**
 
 *专为 AI 编程助手（**Antigravity**、**Claude Code**、**Codex CLI**、**Cursor**）打造的本地优先单文件 Go 资产图谱与安装管家。*  
-*无感知静默记录 · `< 50 ms` 原生可视化看板 · 一键多步彻底卸载 · 超低 Token 跨会话共享安装台账。*
+*无感知静默记录 · 活跃度与闲置分析 · 上游更新说明与一键回滚 · 一键多步彻底卸载 · 超低 Token 跨会话共享安装台账。*
 
 [![CI](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/SuperWeili/kitatlas?color=3b82f6)](https://github.com/SuperWeili/kitatlas/releases)
@@ -84,7 +84,17 @@
 ### 4. MCP 原地一键启用 / 停用（零密钥拷贝）
 暂时不用的 MCP 服务可以直接在面板一键 **停用** 以节省上下文 Token，无需删配置、不怕参数丢失。KitAtlas 在原配置文件中原地切换 `"disabled": true`（JSON：Antigravity / Claude / Cursor）或 `enabled = false`（TOML：Codex），自动生成 `.kitatlas.bak` 备份，**原文件里的密钥绝不离开原文件**。
 
-### 5. 跨会话 / 跨 AI 工具超低 Token 检索（`~65 tokens`）
+### 5. 活跃度与闲置分析看板（`kitatlas usage`）
+一眼看清装过的所有 Skill、MCP、插件与 CLI 工具的真实使用频次，精准识别长期闲置与上下文 Token 浪费：
+- **多子 Agent 并发安全 & 严格隐私**：增量解析本机 Antigravity / Claude Code / Codex 对话日志与每会话独立 Hook 分片，仅保存匿名计数（绝不存储对话内容、命令参数或密钥）。
+- **专属「活跃分析」看板**：多时间窗口筛选（近 3/7/14/30 天未用、从未调用、可更新）、高频使用 Top 6、高开销闲置清单，以及**一键批量原地停用闲置 MCP**。
+
+### 6. 上游更新中心（`kitatlas check-updates`）
+主动感知 GitHub Skills（`.skill-lock.json`）、Git 仓库、全局 `npm` 包与插件的上游新版本，告别长期使用过期工具：
+- **默认零后台联网 & 极致省配额**：默认按需手动检查（可在设置开启每 24 小时自动检查），同仓库单次 Git Trees 批量比对 + `ETag`（`304` 零额度）缓存 + 内存复用 `gh auth token`（5,000 次/小时）。
+- **精炼功能亮点 + 并发安全更新**：只展示人类可读的更新要点（无杂乱代码 diff），6 协程并发下载配实时进度条，暂存目录严格隔离在 `$KITATLAS_HOME/tmp/`，原地零空白同步并自动保留 **7 天滚动回滚备份**。
+
+### 7. 跨会话 / 跨 AI 工具超低 Token 检索（`~65 tokens`）
 ```bash
 $ kitatlas find "jdk java" --ai
 {"q":"jdk java","hits":[{"id":"local:runtime:java-17-jdk-17.0.12","kind":"runtime","path":"D:\\jdk17\\jdk-17.0.12","usage":"Set JAVA_HOME=D:\\jdk17\\jdk-17.0.12; run bin\\java.exe -version","summary":"Fixed local JDK 17 runtime for Maven/Gradle builds","env":["JAVA_HOME"],"ok":true}],"total":1}

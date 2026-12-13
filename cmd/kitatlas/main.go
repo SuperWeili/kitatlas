@@ -27,7 +27,7 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/updater"
 )
 
-var version = "0.5.5-dev"
+var version = "0.6.0-dev"
 
 func init() {
 	version = resolveBuildVersion(version, readMainBuildVersion())
@@ -106,6 +106,10 @@ func run(rawArgs []string) int {
 		return cmdUI(homeOverride, rest)
 	case "update", "upgrade":
 		return cmdUpdate(homeOverride, rest)
+	case "usage", "activity":
+		return cmdUsage(homeOverride, rest)
+	case "check-updates", "outdated":
+		return cmdCheckUpdates(homeOverride, rest)
 	case "version", "-v", "--version":
 		fmt.Printf("kitatlas %s\n", version)
 		return 0

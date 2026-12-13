@@ -35,6 +35,8 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/sysprobe"
 	"github.com/SuperWeili/kitatlas/internal/uninstaller"
 	"github.com/SuperWeili/kitatlas/internal/updater"
+	"github.com/SuperWeili/kitatlas/internal/upstream"
+	"github.com/SuperWeili/kitatlas/internal/usage"
 )
 
 //go:embed index.html
@@ -174,22 +176,24 @@ type Options struct {
 // AssetView extends model.Asset with precomputed install-root, disk size, live process, and uninstall metadata.
 type AssetView struct {
 	model.Asset
-	ResolvedRoot    string `json:"resolved_root,omitempty"`
-	DiskBytes       int64  `json:"disk_bytes,omitempty"`
-	Running         bool   `json:"running,omitempty"`
-	RunningPIDs     []int  `json:"running_pids,omitempty"`
-	MemoryBytes     int64  `json:"memory_bytes,omitempty"`
-	WebURL          string `json:"web_url,omitempty"`
-	WebAlive        bool   `json:"web_alive,omitempty"`
-	CanLaunch       bool   `json:"can_launch,omitempty"`
-	Drive           string `json:"drive,omitempty"`
-	LocationBucket  string `json:"location_bucket,omitempty"`
-	EffectiveTime   string `json:"effective_time,omitempty"`
-	TimeKind        string `json:"time_kind,omitempty"`
-	CanUninstall    bool   `json:"can_uninstall"`
-	UninstallAction string `json:"uninstall_action,omitempty"`
-	BlockReason     string `json:"block_reason,omitempty"`
-	BlockReasonEN   string `json:"block_reason_en,omitempty"`
+	ResolvedRoot    string               `json:"resolved_root,omitempty"`
+	DiskBytes       int64                `json:"disk_bytes,omitempty"`
+	Running         bool                 `json:"running,omitempty"`
+	RunningPIDs     []int                `json:"running_pids,omitempty"`
+	MemoryBytes     int64                `json:"memory_bytes,omitempty"`
+	WebURL          string               `json:"web_url,omitempty"`
+	WebAlive        bool                 `json:"web_alive,omitempty"`
+	CanLaunch       bool                 `json:"can_launch,omitempty"`
+	Drive           string               `json:"drive,omitempty"`
+	LocationBucket  string               `json:"location_bucket,omitempty"`
+	EffectiveTime   string               `json:"effective_time,omitempty"`
+	TimeKind        string               `json:"time_kind,omitempty"`
+	CanUninstall    bool                 `json:"can_uninstall"`
+	UninstallAction string               `json:"uninstall_action,omitempty"`
+	BlockReason     string               `json:"block_reason,omitempty"`
+	BlockReasonEN   string               `json:"block_reason_en,omitempty"`
+	Usage           *usage.AssetUsage    `json:"usage,omitempty"`
+	Update          *upstream.UpdateInfo `json:"update,omitempty"`
 }
 
 // DriveStat aggregates asset count and disk footprint per OS drive (e.g. D:, C:).
@@ -248,49 +252,59 @@ type OverviewStats struct {
 
 // Server serves the embedded zero-dependency KitAtlas dashboard and authenticated local REST API.
 type Server struct {
-	opts          Options
-	store         *store.Store
-	token         string
-	preloadJS     []byte
-	mu            sync.Mutex
-	uninstallMu   sync.Mutex
-	revealFn      func(string) error
-	launchFn      func(model.Asset) error
-	stopFn        func(ctx context.Context, root string, pids []int) ([]int, error)
-	termFn        func(string) error
-	scanFn        func(ctx context.Context, opts scanner.Options) (scanner.Result, error)
-	trashFn       func(string) error
-	execFn        func(ctx context.Context, name string, args ...string) ([]byte, error)
-	checkUpdateFn func(ctx context.Context, opts updater.Options) (updater.CheckResult, error)
-	applyUpdateFn func(ctx context.Context, opts updater.Options) (updater.ApplyResult, error)
-	homeDir       string
+	opts            Options
+	store           *store.Store
+	token           string
+	preloadJS       []byte
+	mu              sync.Mutex
+	uninstallMu     sync.Mutex
+	assetUpdateMu   sync.Mutex
+	updatingAssets  map[string]bool
+	revealFn        func(string) error
+	launchFn        func(model.Asset) error
+	stopFn          func(ctx context.Context, root string, pids []int) ([]int, error)
+	termFn          func(string) error
+	scanFn          func(ctx context.Context, opts scanner.Options) (scanner.Result, error)
+	trashFn         func(string) error
+	execFn          func(ctx context.Context, name string, args ...string) ([]byte, error)
+	checkUpdateFn   func(ctx context.Context, opts updater.Options) (updater.CheckResult, error)
+	applyUpdateFn   func(ctx context.Context, opts updater.Options) (updater.ApplyResult, error)
+	upstreamCheckFn func(ctx context.Context, opts upstream.CheckOptions, assets []model.Asset) (*upstream.UpdateCache, error)
+	upstreamApplyFn func(ctx context.Context, opts upstream.CheckOptions, a model.Asset, info upstream.UpdateInfo) (upstream.ApplyResult, error)
+	homeDir         string
 
 	stateCacheValid bool
 	stateCacheRev   string
 	stateCacheAt    time.Time
 	stateCache      StatePayload
 	sizeGen         atomic.Int64
+	usageGen        atomic.Int64
+	updateGen       atomic.Int64
+	autoUpChecking  atomic.Bool
 }
 
 // StatePayload is the unified initial/refreshed state snapshot returned by GET /api/state and mutations.
 type StatePayload struct {
-	Version           string                      `json:"version"`
-	RepoURL           string                      `json:"repo_url"`
-	ReleasesURL       string                      `json:"releases_url"`
-	IssuesURL         string                      `json:"issues_url"`
-	StoreHome         string                      `json:"store_home"`
-	StoreRevision     string                      `json:"store_revision"`
-	WorkspaceDir      string                      `json:"workspace_dir,omitempty"`
-	SidecarMode       bool                        `json:"sidecar_mode"`
-	SnapshotUpdatedAt string                      `json:"snapshot_updated_at,omitempty"`
-	Harnesses         []string                    `json:"harnesses"`
-	Overview          OverviewStats               `json:"overview"`
-	PlugStatus        []adapter.HarnessPlugStatus `json:"plug_status"`
-	Assets            []AssetView                 `json:"assets"`
-	Audit             engine.AuditReport          `json:"audit"`
-	Doctor            engine.DoctorReport         `json:"doctor"`
-	Config            model.Config                `json:"config"`
-	HistoryCount      int                         `json:"history_count"`
+	Version           string                        `json:"version"`
+	RepoURL           string                        `json:"repo_url"`
+	ReleasesURL       string                        `json:"releases_url"`
+	IssuesURL         string                        `json:"issues_url"`
+	StoreHome         string                        `json:"store_home"`
+	StoreRevision     string                        `json:"store_revision"`
+	WorkspaceDir      string                        `json:"workspace_dir,omitempty"`
+	SidecarMode       bool                          `json:"sidecar_mode"`
+	SnapshotUpdatedAt string                        `json:"snapshot_updated_at,omitempty"`
+	Harnesses         []string                      `json:"harnesses"`
+	Overview          OverviewStats                 `json:"overview"`
+	PlugStatus        []adapter.HarnessPlugStatus   `json:"plug_status"`
+	Assets            []AssetView                   `json:"assets"`
+	Audit             engine.AuditReport            `json:"audit"`
+	Doctor            engine.DoctorReport           `json:"doctor"`
+	Config            model.Config                  `json:"config"`
+	HistoryCount      int                           `json:"history_count"`
+	Activity          usage.ActivitySummary         `json:"activity"`
+	Updates           upstream.UpdatesSummary       `json:"updates"`
+	UpdateBackups     []upstream.UpdateBackupRecord `json:"update_backups,omitempty"`
 }
 
 // NewServer validates options, opens the store, and initializes the local UI server.
@@ -311,7 +325,7 @@ func NewServer(opts Options) (*Server, error) {
 		}
 	}
 	if strings.TrimSpace(opts.Version) == "" {
-		opts.Version = "0.5.5"
+		opts.Version = "0.6.0"
 	}
 	if opts.Stdout == nil {
 		opts.Stdout = os.Stdout
@@ -330,17 +344,20 @@ func NewServer(opts Options) (*Server, error) {
 	}
 
 	return &Server{
-		opts:          opts,
-		store:         st,
-		token:         tok,
-		preloadJS:     preload,
-		homeDir:       homeDir,
-		revealFn:      RevealInFileManager,
-		launchFn:      sysprobe.LaunchAsset,
-		stopFn:        sysprobe.StopProcessesInRoot,
-		termFn:        sysprobe.OpenInTerminal,
-		checkUpdateFn: updater.CheckLatest,
-		applyUpdateFn: updater.ApplyUpdate,
+		opts:            opts,
+		store:           st,
+		token:           tok,
+		preloadJS:       preload,
+		homeDir:         homeDir,
+		updatingAssets:  make(map[string]bool),
+		revealFn:        RevealInFileManager,
+		launchFn:        sysprobe.LaunchAsset,
+		stopFn:          sysprobe.StopProcessesInRoot,
+		termFn:          sysprobe.OpenInTerminal,
+		checkUpdateFn:   updater.CheckLatest,
+		applyUpdateFn:   updater.ApplyUpdate,
+		upstreamCheckFn: upstream.CheckAll,
+		upstreamApplyFn: upstream.ApplyUpdate,
 		scanFn: func(ctx context.Context, sopts scanner.Options) (scanner.Result, error) {
 			return scanner.RunAll(ctx, sopts, scanner.DefaultScanners())
 		},
@@ -355,7 +372,32 @@ func (s *Server) Warmup(ctx context.Context) {
 	if s.opts.SkipLiveProbes {
 		return
 	}
+	// Populate the first-frame state micro-cache FIRST before housekeeping sweeps.
 	_, _ = s.buildState(ctx, false)
+	upstream.PruneStaleStagingDirs(s.store.HomeDir, time.Hour)
+	upstream.PruneUpdateBackups(s.store.HomeDir, upstream.DefaultBackupMaxAge, upstream.DefaultBackupMaxCount)
+}
+
+func (s *Server) tryLockAssetMutation(id string) bool {
+	if strings.TrimSpace(id) == "" {
+		return true
+	}
+	s.assetUpdateMu.Lock()
+	defer s.assetUpdateMu.Unlock()
+	if s.updatingAssets[id] {
+		return false
+	}
+	s.updatingAssets[id] = true
+	return true
+}
+
+func (s *Server) unlockAssetMutation(id string) {
+	if strings.TrimSpace(id) == "" {
+		return
+	}
+	s.assetUpdateMu.Lock()
+	delete(s.updatingAssets, id)
+	s.assetUpdateMu.Unlock()
 }
 
 func (s *Server) invalidateStateCacheLocked() {
@@ -387,8 +429,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/history", s.requireAuth(s.handleHistory))
 	mux.HandleFunc("/api/history/restore-env", s.requireAuth(s.handleHistoryRestoreEnv))
 	mux.HandleFunc("/api/mcp/toggle", s.requireAuth(s.handleMCPToggle))
+	mux.HandleFunc("/api/mcp/disable-idle", s.requireAuth(s.handleMCPDisableIdle))
 	mux.HandleFunc("/api/update/check", s.requireAuth(s.handleUpdateCheck))
 	mux.HandleFunc("/api/update/apply", s.requireAuth(s.handleUpdateApply))
+	mux.HandleFunc("/api/updates/check", s.requireAuth(s.handleUpstreamCheck))
+	mux.HandleFunc("/api/updates/apply", s.requireAuth(s.handleUpstreamApply))
+	mux.HandleFunc("/api/updates/progress", s.requireAuth(s.handleUpstreamProgress))
+	mux.HandleFunc("/api/updates/rollback", s.requireAuth(s.handleUpstreamRollback))
+	mux.HandleFunc("/api/updates/backups/clear", s.requireAuth(s.handleUpstreamClearBackups))
+	mux.HandleFunc("/api/updates/ignore", s.requireAuth(s.handleUpstreamIgnore))
+	mux.HandleFunc("/api/usage/refresh", s.requireAuth(s.handleUsageRefresh))
 	mux.HandleFunc("/api/config", s.requireAuth(s.handleConfig))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -552,6 +602,8 @@ func (s *Server) storeRevision() string {
 		s.store.SnapshotPath(),
 		s.store.ConfigPath(),
 		filepath.Join(s.store.HomeDir, "history.json"),
+		usage.CachePath(s.store.HomeDir),
+		upstream.CachePath(s.store.HomeDir),
 	}
 	var b strings.Builder
 	for i, p := range paths {
@@ -568,6 +620,14 @@ func (s *Server) storeRevision() string {
 	}
 	if gen := s.sizeGen.Load(); gen > 0 {
 		b.WriteByte('|')
+		b.WriteString(strconv.FormatInt(gen, 36))
+	}
+	if gen := s.usageGen.Load(); gen > 0 {
+		b.WriteString("|u:")
+		b.WriteString(strconv.FormatInt(gen, 36))
+	}
+	if gen := s.updateGen.Load(); gen > 0 {
+		b.WriteString("|p:")
 		b.WriteString(strconv.FormatInt(gen, 36))
 	}
 	return b.String()
@@ -652,6 +712,12 @@ func (s *Server) handleUninstall(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "id is required"})
 		return
 	}
+
+	if !s.tryLockAssetMutation(id) {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "该资产正在更新或回滚中，请稍候重试"})
+		return
+	}
+	defer s.unlockAssetMutation(id)
 
 	if !s.uninstallMu.TryLock() {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "已有卸载任务正在进行，请等待完成后重试"})
@@ -1174,6 +1240,8 @@ type configUpdateReq struct {
 	DisabledScanners    []string         `json:"disabled_scanners"`
 	IgnorePatterns      []string         `json:"ignore_patterns"`
 	ExtraRedactPatterns []string         `json:"extra_redact_patterns"`
+	AutoCheckUpdates    *bool            `json:"auto_check_updates"`
+	IdleThresholdDays   int              `json:"idle_threshold_days"`
 	Rescan              bool             `json:"rescan"`
 	Workspace           string           `json:"workspace"`
 }
@@ -1244,12 +1312,23 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		ignorePatterns = cur.IgnorePatterns
 	}
 
+	autoCheck := cur.AutoCheckUpdates
+	if req.AutoCheckUpdates != nil {
+		autoCheck = *req.AutoCheckUpdates
+	}
+	idleDays := cur.IdleThresholdDays
+	if req.IdleThresholdDays >= 1 && req.IdleThresholdDays <= 365 {
+		idleDays = req.IdleThresholdDays
+	}
+
 	next := model.Config{
 		SchemaVersion:       model.CurrentSchemaVersion,
 		WatchDirs:           cleanDirs,
 		DisabledScanners:    cleanStringSlice(req.DisabledScanners),
 		IgnorePatterns:      ignorePatterns,
 		ExtraRedactPatterns: cleanStringSlice(req.ExtraRedactPatterns),
+		AutoCheckUpdates:    autoCheck,
+		IdleThresholdDays:   idleDays,
 	}
 	if err := s.store.SaveConfig(next); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -1587,6 +1666,13 @@ func (s *Server) buildStateLockedOpts(wsDir string, forceFreshSizes bool) (State
 	}
 	var recentCands []recentCand
 
+	usageCache, _ := usage.LoadCached(s.store.HomeDir)
+	updateCache, _ := upstream.LoadCached(s.store.HomeDir)
+	idleDays := cfg.EffectiveIdleThresholdDays()
+	nowUTC := time.Now().UTC()
+	sizeByID := make(map[string]int64, len(assets))
+	usageByID := make(map[string]usage.AssetUsage, len(assets))
+
 	views := make([]AssetView, 0, len(assets))
 	for i, a := range assets {
 		if lvl, ok := issueLevel[a.ID]; ok {
@@ -1759,6 +1845,16 @@ func (s *Server) buildStateLockedOpts(wsDir string, forceFreshSizes bool) (State
 		}
 
 		plan := uninstaller.BuildPlan(a, uOpts)
+		sizeByID[a.ID] = diskBytes
+		uCopy := usage.EvaluateAssetUsage(usageCache, a, idleDays, nowUTC)
+		usageByID[a.ID] = uCopy
+		var upPtr *upstream.UpdateInfo
+		if updateCache != nil && updateCache.Items != nil {
+			if uiInfo, ok := updateCache.Items[a.ID]; ok {
+				cp := uiInfo
+				upPtr = &cp
+			}
+		}
 		views = append(views, AssetView{
 			Asset:           a,
 			ResolvedRoot:    rootStr,
@@ -1777,6 +1873,8 @@ func (s *Server) buildStateLockedOpts(wsDir string, forceFreshSizes bool) (State
 			UninstallAction: string(plan.Action),
 			BlockReason:     plan.BlockReason,
 			BlockReasonEN:   plan.BlockReasonEN,
+			Usage:           &uCopy,
+			Update:          upPtr,
 		})
 	}
 
@@ -1858,6 +1956,33 @@ func (s *Server) buildStateLockedOpts(wsDir string, forceFreshSizes bool) (State
 	}
 
 	histList, _ := uninstaller.LoadHistory(s.store.HomeDir)
+	updateBackups, _ := upstream.LoadUpdateHistory(s.store.HomeDir)
+	actSummary := usage.ComputeActivitySummaryFromMap(usageCache, usageByID, assets, sizeByID, idleDays, nowUTC)
+	upSummary := upstream.ComputeSummary(updateCache, assets)
+
+	// Stale-While-Revalidate background triggers (never block cold dashboard open):
+	if !s.opts.SkipLiveProbes {
+		usageStale := usageCache == nil || usageCache.UpdatedAt == ""
+		if !usageStale {
+			if ut, uerr := time.Parse(time.RFC3339, usageCache.UpdatedAt); uerr != nil || time.Since(ut) >= 60*time.Second {
+				usageStale = true
+			}
+		}
+		if usageStale {
+			usage.RefreshAsync(usage.RefreshOptions{
+				HomeDir:           s.store.HomeDir,
+				UserHomeDir:       s.homeDir,
+				IdleThresholdDays: idleDays,
+			}, assets, func() {
+				s.usageGen.Add(1)
+				s.invalidateStateCache()
+			})
+		}
+		if cfg.AutoCheckUpdates && upstream.ShouldAutoCheck(updateCache, 24*time.Hour) {
+			s.triggerAutoUpstreamCheck(assets)
+		}
+	}
+
 	plugStatus := adapter.InspectStatus(s.homeDir)
 	sort.SliceStable(plugStatus, func(i, j int) bool {
 		rank := func(p adapter.HarnessPlugStatus) int {
@@ -1890,6 +2015,9 @@ func (s *Server) buildStateLockedOpts(wsDir string, forceFreshSizes bool) (State
 		Doctor:            docRep,
 		Config:            cfg,
 		HistoryCount:      len(histList),
+		Activity:          actSummary,
+		Updates:           upSummary,
+		UpdateBackups:     updateBackups,
 	}
 	s.stateCache = payload
 	s.stateCacheRev = payload.StoreRevision

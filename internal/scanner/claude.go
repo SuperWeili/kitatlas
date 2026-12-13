@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/SuperWeili/kitatlas/internal/model"
 )
@@ -47,7 +48,7 @@ func scanClaudePlugins(dir, scope string) []model.Asset {
 	}
 	var out []model.Asset
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
 		pDir := filepath.Join(dir, entry.Name())

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/SuperWeili/kitatlas/internal/usage"
 )
 
 // HandleOptions configures execution of the two-stage anti-forgetting Hook state machine.
@@ -94,6 +96,8 @@ func handlePostTool(opts HandleOptions, convID string, p IncomingPayload, pendin
 	if cmd == "" {
 		return
 	}
+	// Record only the normalized leading executable name in a per-conversation shard (<0.5ms, zero secrets).
+	_ = usage.AppendHookCommand(opts.StoreHome, convID, opts.Harness, cmd, time.Now().UTC())
 	det := ClassifyCommand(cmd)
 	switch det.Kind {
 	case EventRecorded:

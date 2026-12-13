@@ -84,7 +84,7 @@ func scanSkillDir(dir, harness, scope string, disabled map[string]bool) []model.
 	}
 	var assets []model.Asset
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
 		skillFile := filepath.Join(dir, entry.Name(), "SKILL.md")

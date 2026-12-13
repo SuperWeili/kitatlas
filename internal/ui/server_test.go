@@ -17,6 +17,7 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/model"
 	"github.com/SuperWeili/kitatlas/internal/scanner"
 	"github.com/SuperWeili/kitatlas/internal/updater"
+	"github.com/SuperWeili/kitatlas/internal/upstream"
 )
 
 func newTestServer(t *testing.T, sidecar bool) (*Server, string) {
@@ -185,8 +186,14 @@ func TestSecurityAuthHostAndOriginGuards(t *testing.T) {
 		{http.MethodGet, "/api/history"},
 		{http.MethodPost, "/api/history/restore-env"},
 		{http.MethodPost, "/api/mcp/toggle"},
+		{http.MethodPost, "/api/mcp/disable-idle"},
 		{http.MethodGet, "/api/update/check"},
 		{http.MethodPost, "/api/update/apply"},
+		{http.MethodPost, "/api/updates/check"},
+		{http.MethodPost, "/api/updates/apply"},
+		{http.MethodPost, "/api/updates/rollback"},
+		{http.MethodPost, "/api/updates/ignore"},
+		{http.MethodPost, "/api/usage/refresh"},
 		{http.MethodGet, "/api/config"},
 		{http.MethodPost, "/api/config"},
 	} {
@@ -728,5 +735,157 @@ func TestUninstallDoesNotBlockStateReadsAndRejectsConcurrentUninstall(t *testing
 	recFirst := <-done
 	if recFirst.Code != http.StatusOK {
 		t.Fatalf("first uninstall failed: %d %s", recFirst.Code, recFirst.Body.String())
+	}
+}
+
+func TestConcurrentUpstreamApplyDoesNotBlockState(t *testing.T) {
+	srv, _ := newTestServer(t, false)
+	tok := srv.Token()
+	h := srv.Handler()
+
+	skillDir := filepath.Join(t.TempDir(), "pdf")
+	_ = os.MkdirAll(skillDir, 0o755)
+	skillFile := filepath.Join(skillDir, "SKILL.md")
+	_ = os.WriteFile(skillFile, []byte("# pdf"), 0o644)
+
+	asset := model.Asset{
+		ID:      "antigravity:skill:pdf",
+		Name:    "pdf",
+		Kind:    model.KindSkill,
+		Path:    skillFile,
+		Enabled: true,
+	}
+	if err := srv.store.SaveSnapshot([]model.Asset{asset}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed cached upstream update info.
+	seedCache := &upstream.UpdateCache{
+		SchemaVersion: upstream.CacheSchemaVersion,
+		Items: map[string]upstream.UpdateInfo{
+			asset.ID: {
+				AssetID:      asset.ID,
+				AssetName:    asset.Name,
+				Provider:     upstream.ProviderSkillLock,
+				CurrentRef:   "11111111",
+				LatestRef:    "22222222",
+				HasUpdate:    true,
+				CanAutoApply: true,
+			},
+		},
+	}
+	raw, _ := json.Marshal(seedCache)
+	_ = os.WriteFile(upstream.CachePath(srv.store.HomeDir), raw, 0o644)
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	srv.upstreamApplyFn = func(ctx context.Context, opts upstream.CheckOptions, a model.Asset, info upstream.UpdateInfo) (upstream.ApplyResult, error) {
+		close(started)
+		<-release
+		return upstream.ApplyResult{AssetID: a.ID, AssetName: a.Name, Updated: true, Message: "updated"}, nil
+	}
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		done <- doReq(h, http.MethodPost, "/api/updates/apply", tok, map[string]any{"id": asset.ID})
+	}()
+	<-started
+
+	// 1. Concurrent GET /api/state must not block while asset update runs.
+	stateDone := make(chan int, 1)
+	go func() {
+		rec := doReq(h, http.MethodGet, "/api/state", tok, nil)
+		stateDone <- rec.Code
+	}()
+	select {
+	case code := <-stateDone:
+		if code != http.StatusOK {
+			t.Fatalf("concurrent GET /api/state returned %d, want 200", code)
+		}
+	case <-time.After(500 * time.Millisecond):
+		close(release)
+		t.Fatal("GET /api/state was blocked while upstream update was running")
+	}
+
+	// 2. Concurrent second update OR uninstall of the same asset must return 409 Conflict.
+	recDup := doReq(h, http.MethodPost, "/api/updates/apply", tok, map[string]any{"id": asset.ID})
+	if recDup.Code != http.StatusConflict {
+		close(release)
+		t.Fatalf("expected 409 Conflict for concurrent asset update, got %d", recDup.Code)
+	}
+	recUn := doReq(h, http.MethodPost, "/api/uninstall", tok, map[string]any{"id": asset.ID, "selected_ids": []string{"files"}})
+	if recUn.Code != http.StatusConflict {
+		close(release)
+		t.Fatalf("expected 409 Conflict for uninstall during active update, got %d", recUn.Code)
+	}
+
+	close(release)
+	if recFirst := <-done; recFirst.Code != http.StatusOK {
+		t.Fatalf("first apply failed: %d %s", recFirst.Code, recFirst.Body.String())
+	}
+}
+
+func TestConfigAutoUpdateAndBatchDisableIdleMCP(t *testing.T) {
+	srv, _ := newTestServer(t, false)
+	tok := srv.Token()
+	h := srv.Handler()
+
+	// 1. Toggle auto_check_updates & idle_threshold_days via POST /api/config.
+	recCfg := doReq(h, http.MethodPost, "/api/config", tok, map[string]any{
+		"auto_check_updates":  true,
+		"idle_threshold_days": 14,
+	})
+	if recCfg.Code != http.StatusOK {
+		t.Fatalf("POST /api/config failed: %d %s", recCfg.Code, recCfg.Body.String())
+	}
+	cfg, err := srv.store.LoadConfig()
+	if err != nil || !cfg.AutoCheckUpdates || cfg.IdleThresholdDays != 14 {
+		t.Fatalf("config not persisted as expected: %+v err=%v", cfg, err)
+	}
+
+	// 2. Batch disable idle MCP in-place while preserving secrets in original JSON.
+	mcpFile := filepath.Join(t.TempDir(), "mcp_config.json")
+	mcpJSON := `{"mcpServers":{"unused_srv":{"command":"npx","args":["-y","demo"],"env":{"API_KEY":"secret-stay-local"}}}}`
+	if err := os.WriteFile(mcpFile, []byte(mcpJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	idleMCP := model.Asset{
+		ID:              "antigravity:mcp:unused_srv",
+		Name:            "unused_srv",
+		Kind:            model.KindMCP,
+		Path:            mcpFile,
+		Enabled:         true,
+		EstimatedTokens: 500,
+	}
+	if err := srv.store.SaveSnapshot([]model.Asset{idleMCP}); err != nil {
+		t.Fatal(err)
+	}
+
+	recDis := doReq(h, http.MethodPost, "/api/mcp/disable-idle", tok, map[string]any{
+		"ids": []string{idleMCP.ID},
+	})
+	if recDis.Code != http.StatusOK {
+		t.Fatalf("POST /api/mcp/disable-idle failed: %d %s", recDis.Code, recDis.Body.String())
+	}
+	updated, _ := os.ReadFile(mcpFile)
+	if !strings.Contains(string(updated), `"disabled": true`) || !strings.Contains(string(updated), `"secret-stay-local"`) {
+		t.Fatalf("expected in-place disabled:true with untouched secret, got: %s", string(updated))
+	}
+	if _, err := os.Stat(mcpFile + ".kitatlas.bak"); err != nil {
+		t.Fatalf("expected .kitatlas.bak backup to exist: %v", err)
+	}
+
+	// 3. New progress & clear-backups endpoints require auth and return 200 with token.
+	if rec := doReq(h, http.MethodGet, "/api/updates/progress?id=test", "", nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without token on /api/updates/progress, got %d", rec.Code)
+	}
+	if rec := doReq(h, http.MethodGet, "/api/updates/progress?id=test", tok, nil); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /api/updates/progress, got %d", rec.Code)
+	}
+	if rec := doReq(h, http.MethodPost, "/api/updates/backups/clear", "", map[string]any{}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without token on /api/updates/backups/clear, got %d", rec.Code)
+	}
+	if rec := doReq(h, http.MethodPost, "/api/updates/backups/clear", tok, map[string]any{}); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /api/updates/backups/clear, got %d", rec.Code)
 	}
 }

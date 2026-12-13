@@ -68,6 +68,13 @@ func (watchDirsScanner) Scan(ctx context.Context, opts Options) ([]model.Asset, 
 				}
 				return nil
 			}
+			if strings.HasPrefix(d.Name(), ".") {
+				return nil
+			}
+			lowName := strings.ToLower(d.Name())
+			if strings.HasSuffix(lowName, ".tmp") || strings.HasSuffix(lowName, ".bak") || strings.HasSuffix(lowName, ".old") {
+				return nil
+			}
 			ext := strings.ToLower(filepath.Ext(d.Name()))
 			kind := wd.Kind
 			runner, isScript := scriptExts[ext]

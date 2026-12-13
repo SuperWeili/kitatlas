@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/SuperWeili/kitatlas/internal/model"
 )
@@ -78,7 +79,7 @@ func scanAGYPlugins(pluginsDir, scope string, overrides map[string]bool) []model
 	}
 	var assets []model.Asset
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
 		pDir := filepath.Join(pluginsDir, entry.Name())

@@ -45,7 +45,7 @@ func scanCursorMDC(rulesDir string) []model.Asset {
 	}
 	var out []model.Asset
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".mdc") {
+		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || !strings.HasSuffix(strings.ToLower(entry.Name()), ".mdc") {
 			continue
 		}
 		path := filepath.Join(rulesDir, entry.Name())

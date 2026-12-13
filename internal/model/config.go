@@ -16,6 +16,16 @@ type Config struct {
 	DisabledScanners    []string   `yaml:"disabled_scanners,omitempty" json:"disabled_scanners,omitempty"`
 	IgnorePatterns      []string   `yaml:"ignore_patterns,omitempty" json:"ignore_patterns,omitempty"`
 	ExtraRedactPatterns []string   `yaml:"extra_redact_patterns,omitempty" json:"extra_redact_patterns,omitempty"`
+	AutoCheckUpdates    bool       `yaml:"auto_check_updates,omitempty" json:"auto_check_updates"`
+	IdleThresholdDays   int        `yaml:"idle_threshold_days,omitempty" json:"idle_threshold_days,omitempty"`
+}
+
+// EffectiveIdleThresholdDays returns the configured inactivity threshold in days (default: 30).
+func (c Config) EffectiveIdleThresholdDays() int {
+	if c.IdleThresholdDays < 1 || c.IdleThresholdDays > 365 {
+		return 30
+	}
+	return c.IdleThresholdDays
 }
 
 // DefaultConfig returns clean cross-platform defaults with zero personal paths hardcoded.

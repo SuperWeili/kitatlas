@@ -55,6 +55,8 @@ Local-First AI & Dev Asset Atlas — fast discovery, zero secrets, minimal token
   kitatlas ui [--port N] [--no-open] [--sidecar] Launch embedded local dashboard (0 LLM tokens)
   kitatlas mcp                                   Run optional minimal 2-tool stdio MCP server
   kitatlas update [--check] [--json]             Check or install SHA-256 verified GitHub Release
+  kitatlas usage [--idle-days N] [--json]        Analyze asset usage frequency & idle context overhead
+  kitatlas check-updates [--force] [--json]      Check upstream updates & What's New for skills/plugins/npm
   kitatlas version                               Print version
 
 %s
