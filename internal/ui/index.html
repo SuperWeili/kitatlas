@@ -71,7 +71,7 @@ if (sc && Array.isArray(sc.assets)) { if (bootTimer) { clearTimeout(bootTimer); 
 });
 this.readyPromise = this.send('ui/initialize', {
 protocolVersion: '2026-01-26',
-appInfo: { name: 'KitAtlas', version: '0.5.4' },
+appInfo: { name: 'KitAtlas', version: '0.5.5' },
 appCapabilities: {},
 }).then((res) => {
 if (res && res.hostContext) applyHostContext(res.hostContext);
@@ -790,7 +790,7 @@ else window.open(u, '_blank', 'noopener');
 }
 function renderAboutTab() {
 const st = S.state || {};
-const ver = st.version || '0.5.4';
+const ver = st.version || '0.5.5';
 const repo = st.repo_url || 'https://github.com/SuperWeili/kitatlas';
 const rels = st.releases_url || (repo + '/releases');
 const issues = st.issues_url || (repo + '/issues');

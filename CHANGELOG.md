@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.5.5] - 2026-12-13
+
+### Performance
+- **Pre-Compressed `gzip` + `ETag` (`304`) Embedded UI Delivery (`internal/ui`)**: Replaced raw uncompressed `GET /` responses with `sync.Once` lazy pre-compressed `gzip` (`~22 KB` wire payload, `-72.5%`) and strong `ETag` (`304 Not Modified` on reload) while keeping `0 ms` startup overhead for CLI commands (`find`/`hook`/`scan`) and preserving `Cache-Control: no-store` on `/api/*` and `/preload.js`. Removed the rigid `80 KB` raw-source test cap in favor of a `<= 64 KB` compressed payload + zero-CDN offline gate.
+- **Zero-Copy MCP App HTML Resource (`internal/mcp`)**: Added read-only `ui.IndexHTMLString()` and switched `resources/read` to zero-copy delivery, eliminating ~162 KB of repeated per-open heap allocations and cutting cold `mcp --ui-only` end-to-end startup to `~19 ms`.
+
+### Fixed
+- **Self-Update Preserves Antigravity Mode (`internal/adapter`, `cmd/kitatlas`, `internal/ui`)**: Added `InferAntigravityPlugMode()` so `kitatlas update` preserves existing `--with-mcp`, `--no-sidecar`, or `--ui-only` selections when refreshing installed plugin manifests.
+- **Honor `CODEX_HOME` in Status Inspection (`internal/adapter`)**: Updated `InspectStatus` to resolve Codex paths via `codexRoot()` consistently with `adapter/codex.go` and `scanner/codex.go`.
+- **Deterministic Concurrent Scanning (`internal/scanner`)**: Collected concurrent scanner outputs into indexed slots matching `DefaultScanners()` priority and sorted MCP config map keys before iteration to eliminate ID jitter on name collisions.
+- **Non-Blocking Dashboard During Deep Uninstall (`internal/ui`)**: Isolated long-running uninstalls behind a dedicated `uninstallMu` (`TryLock`, returning `409 Conflict` on concurrent uninstall attempts) so concurrent `GET /api/state` reads never block.
+- **Accurate `go install ...@vX.Y.Z` Version Reporting (`cmd/kitatlas`)**: Read `debug.ReadBuildInfo().Main.Version` on startup so Go-installed release binaries report the exact tag version instead of `-dev`.
+- **Hardened `npx kitatlas` Launcher (`packaging/npm`)**: Added zero-dependency `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` + Windows WinINET system proxy HTTP `CONNECT` TLS tunnel support (zero credential logging), `20 s` connect / `180 s` total timeouts, and atomic `.stage-*` directory extraction safe under concurrent first runs.
+- **CLI Help Completeness (`cmd/kitatlas`)**: Documented `kitatlas update [--check] [--json]` in `kitatlas help`.
+
+### Release & Community
+- **Automated Release Notes & Optional npm Publishing (`.github/workflows/release.yml`)**: Automatically extracts the matching `CHANGELOG.md` section for GitHub Release notes and publishes `packaging/npm` with provenance when `NPM_TOKEN` is configured.
+- **Open-Source Community Standards**: Added `SECURITY.md` and structured GitHub Issue templates (`.github/ISSUE_TEMPLATE/`).
+
+---
+
 ## [0.5.4] - 2026-12-13
 
 ### Security

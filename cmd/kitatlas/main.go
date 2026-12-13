@@ -27,7 +27,7 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/updater"
 )
 
-var version = "0.5.4-dev"
+var version = "0.5.5-dev"
 
 func init() {
 	version = resolveBuildVersion(version, readMainBuildVersion())
