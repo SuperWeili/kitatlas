@@ -109,55 +109,65 @@ $ kitatlas find "jdk java" --ai
 
 ---
 
-## 快速开始
+## 安装与卸载
 
-### 1. 安装
+**环境要求**：单文件原生 Go 二进制，**无需 Node.js、无需管理员权限、零运行时依赖**（完整支持 Windows / macOS / Linux `amd64` & `arm64`）。若接入 Antigravity，请先安装并启动过一次客户端。
 
-**方式一：直接下载预编译单文件（推荐）**  
-前往 [GitHub Releases](https://github.com/SuperWeili/kitatlas/releases) 下载对应系统与架构（Windows / macOS / Linux，`amd64` / `arm64`）压缩包，校验 `checksums.txt` 后放入 `PATH` 即可。
+### 方式一：发给 Agent 自动安装（推荐）
 
-**方式二：通过 Go 安装（Go 1.24+）**
+直接把下面这段提示复制发给 **Antigravity**、**Claude Code**、**Codex CLI** 或 **Cursor**：
+
+> 请帮我安装 KitAtlas：https://github.com/SuperWeili/kitatlas 。先阅读 README 和 docs/INSTALL_AGENT.md，从 GitHub Releases 下载与当前系统架构匹配的预编译单文件并校验 SHA-256（无需管理员权限），安装到用户目录并配置好 PATH，然后执行 `kitatlas plug all` 接入本机已安装的 AI 客户端。保留其他插件、账户设置和聊天记录，不要强制退出当前客户端。安装后运行 `kitatlas version` 和 `kitatlas scan` 核对版本并告诉我结果；需要重载或重启时最后提醒我。
+
+详细步骤与安全红线见 [Agent 安装指南](./docs/INSTALL_AGENT.md)。
+
+### 方式二：命令行安装 / 零安装体验
+
+**1. 零安装直接体验（`npx`，自动 SHA-256 校验）**
+```bash
+npx -y kitatlas scan
+npx -y kitatlas ui
+```
+
+**2. 下载预编译单文件（推荐长期使用）**  
+前往 [GitHub Releases](https://github.com/SuperWeili/kitatlas/releases) 下载对应系统与架构压缩包，校验 `checksums.txt` 后放入 `PATH`；或使用 Go 1.24+ 直接安装：
 ```bash
 go install github.com/SuperWeili/kitatlas/cmd/kitatlas@latest
 ```
 
-**方式三：源码编译**
+<details>
+<summary><b>展开查看：从源码编译</b></summary>
+
 ```bash
 git clone https://github.com/SuperWeili/kitatlas.git
 cd kitatlas
 go build -trimpath -ldflags="-s -w" -o kitatlas ./cmd/kitatlas
 ```
 
-**方式四：通过 `npx` 零安装体验（自动 SHA-256 校验）**
-```bash
-npx kitatlas scan
-npx kitatlas ui
-```
+</details>
 
-### 2. 一键接入你的 AI 助手
-
+**3. 一键接入你的 AI 客户端**
 ```bash
 # 先预览将写入的文件（零修改）
-kitatlas plug antigravity --dry-run
+kitatlas plug all --dry-run
 
-# 接入 Antigravity（左侧栏 MCP App + Skill + 4 行精简规则 + 无感知自动记录 Hook）
-kitatlas plug antigravity
-
-# 按需同时接入 Codex CLI / Claude Code / Cursor，共享同一份安装档案
-kitatlas plug codex
-kitatlas plug claude
-kitatlas plug cursor
-# 或一键接入本机已检测到的全部客户端：
+# 一键接入本机已检测到的全部客户端（Antigravity / Codex / Claude / Cursor）
 kitatlas plug all
+# 或按需单独接入：kitatlas plug antigravity | codex | claude | cursor
 ```
 
-### 3. 打开可视化看板
+**4. 打开可视化看板**
+- **在 Antigravity 内**：重载/重启客户端后，直接点击左侧栏 **KitAtlas**（或右侧栏 `+` 菜单）。
+- **独立浏览器**：随时运行 `kitatlas ui`。
 
-- **在 Antigravity 内**：直接点击左侧栏 **KitAtlas**（或右侧栏 `+` 菜单）。
-- **独立浏览器**：
+### 更新与卸载
+
+- **应用内更新**：打开 KitAtlas 看板 → 右上角设置（`⚙`）→ **关于与更新** → **检查更新** → **一键更新**（强制 SHA-256 校验，自动保留原有接入模式）；或在终端运行 `kitatlas update`。
+- **完整安全卸载**：运行以下命令断开全部客户端插件（自动保留/零影响原有聊天记录、账号和其他插件），再删除 `kitatlas` 二进制文件即可：
   ```bash
-  kitatlas ui
+  kitatlas unplug all
   ```
+  *（`$KITATLAS_HOME` 下的个人安装档案与历史备份默认保留，如需彻底清除再手动删除该目录。）*
 
 ---
 

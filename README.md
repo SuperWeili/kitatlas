@@ -109,55 +109,65 @@ $ kitatlas find "jdk java" --ai
 
 ---
 
-## Quick Start
+## Installation & Uninstall
 
-### 1. Install
+**Requirements**: Single self-contained native Go binary — **no Node.js, no admin/sudo privileges, zero runtime dependencies** (Windows / macOS / Linux `amd64` & `arm64`). If connecting Antigravity, launch Antigravity at least once first.
 
-**Option A — Pre-built Single Binary (Recommended)**  
-Download the archive for Windows / macOS / Linux (`amd64` / `arm64`) from [GitHub Releases](https://github.com/SuperWeili/kitatlas/releases), verify `checksums.txt`, and place `kitatlas` on your `PATH`.
+### Option 1: Let Your AI Agent Install It (Recommended)
 
-**Option B — Go Install (Go 1.24+)**
+Paste this prompt directly into **Antigravity**, **Claude Code**, **Codex CLI**, or **Cursor**:
+
+> Please install KitAtlas for me: https://github.com/SuperWeili/kitatlas . Read the README and docs/INSTALL_AGENT.md first, download the matching pre-built binary from GitHub Releases and verify its SHA-256 checksum (no admin privileges), place it in a user directory on PATH, and run `kitatlas plug all` to connect detected AI harnesses. Preserve all other plugins, account settings, and chat history, and do not force-quit the running client. Verify with `kitatlas version` and `kitatlas scan`, report the result, and remind me if a reload/restart is needed.
+
+See the full machine-readable runbook in [docs/INSTALL_AGENT.md](./docs/INSTALL_AGENT.md).
+
+### Option 2: Command-Line Install / Zero-Install `npx`
+
+**1. Zero-install tryout via `npx` (SHA-256 verified thin launcher)**
+```bash
+npx -y kitatlas scan
+npx -y kitatlas ui
+```
+
+**2. Pre-built single binary (recommended for daily use)**  
+Download the archive for your OS/arch from [GitHub Releases](https://github.com/SuperWeili/kitatlas/releases), verify `checksums.txt`, and place `kitatlas` on your `PATH`; or install via Go 1.24+:
 ```bash
 go install github.com/SuperWeili/kitatlas/cmd/kitatlas@latest
 ```
 
-**Option C — Build from Source**
+<details>
+<summary><b>Build from Source</b></summary>
+
 ```bash
 git clone https://github.com/SuperWeili/kitatlas.git
 cd kitatlas
 go build -trimpath -ldflags="-s -w" -o kitatlas ./cmd/kitatlas
 ```
 
-**Option D — Zero-Install via `npx` (SHA-256 Verified Thin Launcher)**
-```bash
-npx kitatlas scan
-npx kitatlas ui
-```
+</details>
 
-### 2. Connect Your AI Agents (One Command)
-
+**3. Connect Your AI Harnesses (One Command)**
 ```bash
 # Preview changes first (zero writes)
-kitatlas plug antigravity --dry-run
+kitatlas plug all --dry-run
 
-# Connect Antigravity (left-sidebar MCP App + Skill + 4-line Rule + Silent Auto-Capture Hook)
-kitatlas plug antigravity
-
-# Also share the same local atlas with Claude Code, Codex CLI, or Cursor
-kitatlas plug codex
-kitatlas plug claude
-kitatlas plug cursor
-# Or connect all detected harnesses at once:
+# Connect all detected harnesses (Antigravity, Codex CLI, Claude Code, Cursor)
 kitatlas plug all
+# Or target a single harness: kitatlas plug antigravity | codex | claude | cursor
 ```
 
-### 3. Open the Dashboard
+**4. Open the Dashboard**
+- **In Antigravity**: Reload/restart the client and click **KitAtlas** in the left sidebar (or `+` side pane).
+- **In any browser**: Run `kitatlas ui` anytime.
 
-- **In Antigravity**: Click **KitAtlas** directly in the left sidebar (or `+` side pane).
-- **In any browser**:
+### Update & Uninstall
+
+- **In-App / CLI Update**: Open KitAtlas → Settings (`⚙`) → **About & Updates** → **Check for Updates** → **One-Click Update** (SHA-256 verified, preserves your plug mode), or run `kitatlas update`.
+- **Clean Uninstall**: Disconnect all harness integrations (leaves chat history, accounts, and other plugins completely untouched) and delete the `kitatlas` binary:
   ```bash
-  kitatlas ui
+  kitatlas unplug all
   ```
+  *(Your personal ledger under `$KITATLAS_HOME` is preserved by default; delete that folder manually only if you want to wipe all records.)*
 
 ---
 
