@@ -233,7 +233,7 @@ $KITATLAS_HOME/          # Default: ~/.kitatlas
 - [x] **v0.3.0 — Embedded Visual Dashboard**: Single-file zero-framework UI (`//go:embed`) + 6-target Release pipeline + `npx` thin launcher
 - [x] **v0.4.0–v0.4.2 — AI Install Manager & Native Sidebar**: Real install-root & disk-size engine, Geek-grade multi-step Deep Uninstall, official SEP-1865 Antigravity left-sidebar MCP App, pure-SVG Donut & semantic Light/Dark dashboard
 - [x] **v0.5.0–v0.5.1 — Zero-Perception Loop & Self-Updater**: `~50 ms` silent `PostToolUse` auto-capture, Watch Directories UI & noise filtering, uninstall history + incremental Env Rollback, native in-place Zero-Secret MCP Enable/Disable, SHA-256 self-updater, and `< 0.2 ms` `if_rev` auto hot-sync
-- [x] **v0.5.2–v0.5.3 — Extreme Native Performance & Windows Registry Integration**: Native Win32 process & Uninstall Registry APIs (zero PowerShell on dashboard open, `< 50 ms` cold start, `~15 MB` RAM, `0%` hidden idle CPU), persistent `sizecache.json` SWR, concurrent MCP dispatch, path-verified official uninstallers, anti-degrade auto-capture, and 24h `New` badges — see [CHANGELOG.md](./CHANGELOG.md)
+- [x] **v0.5.2–v0.5.4 — Extreme Native Performance, Windows Registry Integration & Security Hardening**: Native Win32 process & Uninstall Registry APIs (zero PowerShell on dashboard open, `< 50 ms` cold start, `~15 MB` RAM, `0%` hidden idle CPU), persistent `sizecache.json` SWR, concurrent MCP dispatch, Zero-Secret env backup sanitization, protected-directory official uninstallers, IME-safe search, and 24h `New` badges — see [CHANGELOG.md](./CHANGELOG.md)
 
 ---
 

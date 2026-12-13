@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.5.4] - 2026-12-13
+
+### Security
+- **Zero-Secret User Env Backup Sanitization (`internal/uninstaller`)**: Filtered secret-shaped environment variable names (`*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASS*`, etc.) and suspicious secret values via `redact.HasSuspiciousSecret` before writing `$KITATLAS_HOME/backups/env-*.json`.
+- **Complete Secret Audit Coverage (`internal/engine`)**: Extended `kitatlas doctor` (`SUSPICIOUS_SECRET`) to inspect `InstallCmd` and `InstallRoot` in addition to `Usage`, `Notes`, `Path`, and `EnvKeys`.
+
+### Fixed
+- **Official Uninstaller Fallback for Protected `C:\Program Files\*` Apps**: Preserved the strict `IsProtectedPath` trash blocklist while allowing path-verified official uninstallers (`msiexec /x` or existing non-shell `.exe`) to run via `ActionOfficialUninstaller` with zero directory-trash steps; preserved Windows Uninstall Registry `InstallRoot` during `PostToolUse` auto-capture.
+- **Package-Manager Uninstall Coverage & Process Stop Scope**: Added `choco`, `pnpm-global`, `bun-global`, and `cargo-install` to `resolvePkgManagerUninstall`; passed the resolved install root (instead of a single executable path) when stopping running processes during package-manager uninstall.
+- **Hook Detection & Scoped npm Version Parsing**: Enabled `reSetupExec` to capture quoted installer paths containing spaces (e.g. `& "C:\My Downloads\Google Drive Setup.exe"`); stripped `@version` suffixes from scoped npm packages (e.g. `@openai/codex@latest` → `@openai/codex` / `codex`).
+- **Dashboard UX, IME Composition & MCP Bridge Timeouts**:
+  - Fixed the Overview "Recent Installs → View All" (`查看全部`) button click handler.
+  - Aligned MCP App bridge timeouts with backend self-update (`210 s`) and deep-uninstall (`150 s`) durations instead of prematurely timing out at `30 s`.
+  - Updated `#list-search` to re-render only `.list-card` rows in place so Chinese IME composition is never interrupted.
+- **Cache Preservation & Dual-Stack Localhost Probe**: Stopped `handleMCPToggle` and non-rescan `handleConfig` saves from flushing the entire disk-size cache; added parallel IPv4/IPv6 (`127.0.0.1` + `[::1]`) probing for `localhost` URLs within the existing `40 ms` budget.
+
+---
+
 ## [0.5.3] - 2026-12-12
 
 ### Performance & Zero-Idle Hardware Efficiency

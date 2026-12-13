@@ -233,7 +233,7 @@ $KITATLAS_HOME/          # 默认：~/.kitatlas
 - [x] **v0.3.0 — 内嵌零依赖看板与发布体系**：单页内嵌 UI（`//go:embed`）+ 6 平台 Release 构建 + `npx` 校验启动器
 - [x] **v0.4.0–v0.4.2 — AI 安装管家与官方左侧栏**：安装根目录与体积引擎、Geek 级多步彻底卸载、Antigravity 官方 SEP-1865 左侧栏 MCP App、纯 SVG 环形图与浅/深色精修
 - [x] **v0.5.0–v0.5.1 — 无感知闭环、热同步与自更新**：`~50 ms` `PostToolUse` 静默直写、监控目录配置与噪声过滤、卸载历史与增量环境变量一键回滚、MCP 原地零密钥启停、SHA-256 校验自更新与 `< 0.2 ms` `if_rev` 自动热同步
-- [x] **v0.5.2–v0.5.3 — 极致原生性能与 Windows 注册表联动**：原生 Win32 进程与注册表 API（`< 50 ms` 冷启看板、`~15 MB` 常驻内存、隐藏零负担）、持久化 `sizecache.json` 后台低载刷新、MCP 并发分发、防误匹配官方卸载器、防降级自动捕获与 24 小时 `新装` 标签，详见 [CHANGELOG.md](./CHANGELOG.md)
+- [x] **v0.5.2–v0.5.4 — 极致原生性能、Windows 注册表联动与安全加固**：原生 Win32 进程与注册表 API（`< 50 ms` 冷启看板、`~15 MB` 常驻内存、隐藏零负担）、持久化 `sizecache.json` 后台低载刷新、MCP 并发分发、环境变量备份 Zero-Secret 脱敏、受保护目录官方卸载器兜底、中文 IME 搜索防打断与 24 小时 `新装` 标签，详见 [CHANGELOG.md](./CHANGELOG.md)
 
 ---
 
