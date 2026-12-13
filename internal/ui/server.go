@@ -186,6 +186,7 @@ type Server struct {
 	token         string
 	preloadJS     []byte
 	mu            sync.Mutex
+	uninstallMu   sync.Mutex
 	revealFn      func(string) error
 	launchFn      func(model.Asset) error
 	stopFn        func(ctx context.Context, root string, pids []int) ([]int, error)
@@ -565,8 +566,11 @@ func (s *Server) handleUninstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if !s.uninstallMu.TryLock() {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "已有卸载任务正在进行，请等待完成后重试"})
+		return
+	}
+	defer s.uninstallMu.Unlock()
 
 	asset, ok, err := s.findAssetByID(id)
 	if err != nil {
@@ -583,6 +587,9 @@ func (s *Server) handleUninstall(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	// Clean matching manual entry in registry.json when the main software/MCP/pkg step succeeded.
 	shouldRemoveRecord := len(req.SelectedIDs) == 0
@@ -1311,12 +1318,16 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 			}
 			if ads, rerr := adapter.Resolve(ps.Harness); rerr == nil {
 				for _, ad := range ads {
-					_, _ = ad.Plug(adapter.PlugOptions{
+					pOpts := adapter.PlugOptions{
 						HomeDir:    s.homeDir,
 						BinaryPath: res.BinaryPath,
 						StoreHome:  s.store.HomeDir,
 						Version:    res.NewVersion,
-					})
+					}
+					if ad.ID() == "antigravity" {
+						pOpts.WithMCP, pOpts.NoSidecar = adapter.InferAntigravityPlugMode(s.homeDir)
+					}
+					_, _ = ad.Plug(pOpts)
 				}
 			}
 		}

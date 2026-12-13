@@ -54,6 +54,7 @@ Local-First AI & Dev Asset Atlas — fast discovery, zero secrets, minimal token
   kitatlas unplug <agy|codex|claude|cursor|all>  Cleanly remove KitAtlas plugin
   kitatlas ui [--port N] [--no-open] [--sidecar] Launch embedded local dashboard (0 LLM tokens)
   kitatlas mcp                                   Run optional minimal 2-tool stdio MCP server
+  kitatlas update [--check] [--json]             Check or install SHA-256 verified GitHub Release
   kitatlas version                               Print version
 
 %s

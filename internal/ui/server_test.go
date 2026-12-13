@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SuperWeili/kitatlas/internal/model"
 	"github.com/SuperWeili/kitatlas/internal/scanner"
@@ -585,5 +586,69 @@ func TestV05MCPToggleAndHistoryAPI(t *testing.T) {
 	recFresh := doReq(h, http.MethodGet, "/api/state", tok, nil)
 	if recFresh.Code != http.StatusOK || !strings.Contains(recFresh.Body.String(), `"NewApp"`) {
 		t.Fatalf("fresh GET /api/state after invalidation failed: %d", recFresh.Code)
+	}
+}
+
+func TestUninstallDoesNotBlockStateReadsAndRejectsConcurrentUninstall(t *testing.T) {
+	srv, baseDir := newTestServer(t, false)
+	h := srv.Handler()
+	tok := srv.Token()
+
+	appDir := filepath.Join(baseDir, "SlowApp")
+	appExe := filepath.Join(appDir, "slow.exe")
+	_ = os.MkdirAll(appDir, 0o755)
+	_ = os.WriteFile(appExe, []byte("exe"), 0o644)
+	_ = srv.store.UpsertManual(model.Asset{
+		ID:            "local:app:slowapp",
+		Name:          "SlowApp",
+		Kind:          model.KindApp,
+		Harness:       "local",
+		Path:          appExe,
+		InstallMethod: "zip-extract",
+		Enabled:       true,
+	})
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	srv.trashFn = func(p string) error {
+		close(started)
+		<-release
+		return os.RemoveAll(p)
+	}
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		done <- doReq(h, http.MethodPost, "/api/uninstall", tok, map[string]any{"id": "local:app:slowapp"})
+	}()
+
+	<-started
+
+	// 1. Concurrent GET /api/state must return immediately without blocking on uninstall.
+	stateDone := make(chan int, 1)
+	go func() {
+		rec := doReq(h, http.MethodGet, "/api/state", tok, nil)
+		stateDone <- rec.Code
+	}()
+	select {
+	case code := <-stateDone:
+		if code != http.StatusOK {
+			t.Fatalf("concurrent GET /api/state returned %d, want 200", code)
+		}
+	case <-time.After(500 * time.Millisecond):
+		close(release)
+		t.Fatal("GET /api/state was blocked while uninstall was running")
+	}
+
+	// 2. Concurrent second POST /api/uninstall must be rejected with 409 Conflict.
+	recDup := doReq(h, http.MethodPost, "/api/uninstall", tok, map[string]any{"id": "local:app:slowapp"})
+	if recDup.Code != http.StatusConflict {
+		close(release)
+		t.Fatalf("expected 409 Conflict for concurrent uninstall, got %d (%s)", recDup.Code, recDup.Body.String())
+	}
+
+	close(release)
+	recFirst := <-done
+	if recFirst.Code != http.StatusOK {
+		t.Fatalf("first uninstall failed: %d %s", recFirst.Code, recFirst.Body.String())
 	}
 }

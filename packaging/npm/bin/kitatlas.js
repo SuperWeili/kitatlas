@@ -43,24 +43,38 @@ function cacheDir() {
   return path.join(base, 'bin', `v${VERSION}`);
 }
 
-function downloadBuffer(url, redirects = 5) {
+function downloadBuffer(url, redirects = 5, timeoutMs = 180000) {
   return new Promise((resolve, reject) => {
     if (redirects < 0) return reject(new Error('Too many HTTP redirects'));
     if (!/^https:\/\//i.test(url)) return reject(new Error(`Refusing non-HTTPS download URL: ${url}`));
-    https.get(url, { headers: { 'User-Agent': `kitatlas-npm/${VERSION}` } }, res => {
+    let settled = false;
+    const done = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn(val);
+    };
+    const req = https.get(url, { headers: { 'User-Agent': `kitatlas-npm/${VERSION}` }, timeout: 20000 }, res => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
-        return resolve(downloadBuffer(res.headers.location, redirects - 1));
+        return done(resolve, downloadBuffer(res.headers.location, redirects - 1, timeoutMs));
       }
       if (res.statusCode !== 200) {
         res.resume();
-        return reject(new Error(`GET ${url} returned HTTP ${res.statusCode}`));
+        return done(reject, new Error(`GET ${url} returned HTTP ${res.statusCode}`));
       }
       const chunks = [];
       res.on('data', c => chunks.push(c));
-      res.on('end', () => resolve(Buffer.concat(chunks)));
-      res.on('error', reject);
-    }).on('error', reject);
+      res.on('end', () => done(resolve, Buffer.concat(chunks)));
+      res.on('error', err => done(reject, err));
+    });
+    const timer = setTimeout(() => {
+      req.destroy(new Error(`Download timed out after ${Math.round(timeoutMs / 1000)}s: ${url}`));
+    }, timeoutMs);
+    req.on('timeout', () => {
+      req.destroy(new Error(`Connection timed out: ${url}`));
+    });
+    req.on('error', err => done(reject, err));
   });
 }
 
@@ -105,20 +119,34 @@ async function ensureBinary() {
     throw new Error(`SHA-256 mismatch for ${target.archive}: expected ${expectedHash}, got ${actualHash}`);
   }
 
-  fs.mkdirSync(dir, { recursive: true });
-  const tmpArchive = path.join(dir, `.tmp-${process.pid}-${target.archive}`);
+  const parentDir = path.dirname(dir);
+  fs.mkdirSync(parentDir, { recursive: true });
+  const stageDir = path.join(parentDir, `.stage-${VERSION}-${process.pid}-${Date.now()}`);
+  const tmpArchive = path.join(stageDir, target.archive);
   try {
+    fs.mkdirSync(stageDir, { recursive: true });
     fs.writeFileSync(tmpArchive, archiveBuf);
-    extractArchive(tmpArchive, dir, target.ext === 'zip');
-  } finally {
+    extractArchive(tmpArchive, stageDir, target.ext === 'zip');
     try { fs.unlinkSync(tmpArchive); } catch {}
+
+    const stageBin = path.join(stageDir, target.binName);
+    if (!fs.existsSync(stageBin)) {
+      throw new Error(`Expected binary ${stageBin} after extraction`);
+    }
+    if (process.platform !== 'win32') {
+      fs.chmodSync(stageBin, 0o755);
+    }
+    try {
+      fs.renameSync(stageDir, dir);
+    } catch (renameErr) {
+      if (!fs.existsSync(binPath)) throw renameErr;
+    }
+  } finally {
+    try { fs.rmSync(stageDir, { recursive: true, force: true }); } catch {}
   }
 
   if (!fs.existsSync(binPath)) {
     throw new Error(`Expected binary ${binPath} after extraction`);
-  }
-  if (process.platform !== 'win32') {
-    fs.chmodSync(binPath, 0o755);
   }
   return binPath;
 }

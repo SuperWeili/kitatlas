@@ -56,32 +56,38 @@ func RunAll(ctx context.Context, opts Options, scanners []Scanner) (Result, erro
 		return Result{}, fmt.Errorf("invalid extra_redact_patterns: %w", err)
 	}
 
-	var (
-		mu       sync.Mutex
-		wg       sync.WaitGroup
-		raw      []model.Asset
-		warnings []string
-	)
+	var wg sync.WaitGroup
+	perScanner := make([][]model.Asset, len(scanners))
+	perWarn := make([]string, len(scanners))
 
-	for _, sc := range scanners {
+	for idx, sc := range scanners {
 		if opts.Config.IsScannerDisabled(sc.ID()) {
 			continue
 		}
 		wg.Add(1)
-		go func(s Scanner) {
+		go func(i int, s Scanner) {
 			defer wg.Done()
 			sctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 			defer cancel()
 			found, serr := s.Scan(sctx, opts)
-			mu.Lock()
-			defer mu.Unlock()
 			if serr != nil {
-				warnings = append(warnings, fmt.Sprintf("scanner %s: %v", s.ID(), serr))
+				perWarn[i] = fmt.Sprintf("scanner %s: %v", s.ID(), serr)
 			}
-			raw = append(raw, found...)
-		}(sc)
+			perScanner[i] = found
+		}(idx, sc)
 	}
 	wg.Wait()
+
+	var (
+		raw      []model.Asset
+		warnings []string
+	)
+	for i := range perScanner {
+		if perWarn[i] != "" {
+			warnings = append(warnings, perWarn[i])
+		}
+		raw = append(raw, perScanner[i]...)
+	}
 
 	now := model.NowRFC3339()
 	seenID := make(map[string]struct{}, len(raw))

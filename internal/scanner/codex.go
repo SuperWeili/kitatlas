@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -78,8 +79,14 @@ func parseCodexToml(path, scope string, disabledSkills map[string]bool) []model.
 			disabledSkills[normKey(sc.Path)] = true
 		}
 	}
+	names := make([]string, 0, len(cfg.MCPServers))
+	for name := range cfg.MCPServers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 	var assets []model.Asset
-	for name, srv := range cfg.MCPServers {
+	for _, name := range names {
+		srv := cfg.MCPServers[name]
 		enabled := true
 		if srv.Enabled != nil {
 			enabled = *srv.Enabled

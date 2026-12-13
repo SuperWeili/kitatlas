@@ -789,12 +789,16 @@ func refreshPluggedHarnesses(homeOverride, newVersion, binPath string) {
 			continue
 		}
 		for _, ad := range ads {
-			_, _ = ad.Plug(adapter.PlugOptions{
+			pOpts := adapter.PlugOptions{
 				HomeDir:    homeDir,
 				BinaryPath: binPath,
 				StoreHome:  st.HomeDir,
 				Version:    newVersion,
-			})
+			}
+			if ad.ID() == "antigravity" {
+				pOpts.WithMCP, pOpts.NoSidecar = adapter.InferAntigravityPlugMode(homeDir)
+			}
+			_, _ = ad.Plug(pOpts)
 		}
 	}
 }

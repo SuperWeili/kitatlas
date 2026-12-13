@@ -105,3 +105,32 @@ func TestRunAllMultiHarnessAndRedaction(t *testing.T) {
 		t.Fatalf("expected watchdirs scanner to extract script summary and quote spaces in usage")
 	}
 }
+
+func TestRunAllDeterministicIDsOnSlugCollision(t *testing.T) {
+	home := t.TempDir()
+	// "my-mcp" and "my mcp" normalize to the exact same slug "my-mcp"; repeated runs must yield identical IDs.
+	writeTestFile(t, filepath.Join(home, ".gemini", "config", "mcp_config.json"),
+		`{"mcpServers":{"my-mcp":{"command":"a"},"my mcp":{"command":"b"}}}`)
+
+	cfg := model.DefaultConfig()
+	cfg.DisabledScanners = []string{"runtimes", "watchdirs"}
+
+	var baseline []string
+	for run := 0; run < 15; run++ {
+		res, err := RunAll(context.Background(), Options{HomeDir: home, Config: cfg}, DefaultScanners())
+		if err != nil {
+			t.Fatalf("RunAll run %d: %v", run, err)
+		}
+		var ids []string
+		for _, a := range res.Assets {
+			ids = append(ids, a.Name+"="+a.ID)
+		}
+		if run == 0 {
+			baseline = ids
+			continue
+		}
+		if strings.Join(ids, ",") != strings.Join(baseline, ",") {
+			t.Fatalf("non-deterministic IDs on run %d: got %v, want %v", run, ids, baseline)
+		}
+	}
+}

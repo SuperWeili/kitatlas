@@ -105,6 +105,7 @@ func InspectStatus(homeDir string) []HarnessPlugStatus {
 		plugAt   []string
 		cfgDir   string
 	}
+	codexDir := codexRoot(PlugOptions{HomeDir: homeDir})
 	specs := []spec{
 		{
 			id:       "antigravity",
@@ -116,9 +117,9 @@ func InspectStatus(homeDir string) []HarnessPlugStatus {
 		{
 			id:       "codex",
 			label:    "Codex CLI",
-			detectAt: []string{filepath.Join(homeDir, ".codex")},
-			plugAt:   []string{filepath.Join(homeDir, ".codex", "skills", "kitatlas", "SKILL.md")},
-			cfgDir:   filepath.Join(homeDir, ".codex"),
+			detectAt: []string{codexDir},
+			plugAt:   []string{filepath.Join(codexDir, "skills", "kitatlas", "SKILL.md")},
+			cfgDir:   codexDir,
 		},
 		{
 			id:       "claude",
@@ -161,6 +162,44 @@ func InspectStatus(homeDir string) []HarnessPlugStatus {
 		})
 	}
 	return out
+}
+
+// InferAntigravityPlugMode inspects an existing Antigravity KitAtlas plugin installation to preserve
+// the user's chosen MCP/sidebar mode (--with-mcp vs default --ui-only vs --no-sidecar) across updates.
+func InferAntigravityPlugMode(homeDir string) (withMCP, noSidecar bool) {
+	if strings.TrimSpace(homeDir) == "" {
+		homeDir, _ = os.UserHomeDir()
+	}
+	plugDir := agyPluginDir(PlugOptions{HomeDir: homeDir})
+	if _, err := os.Stat(filepath.Join(plugDir, "plugin.json")); err != nil {
+		return false, false
+	}
+	mcpPath := filepath.Join(plugDir, "mcp_config.json")
+	data, err := os.ReadFile(mcpPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, true
+		}
+		return false, false
+	}
+	var root struct {
+		MCPServers map[string]struct {
+			Args []string `json:"args"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(data, &root); err != nil {
+		return false, false
+	}
+	srv, ok := root.MCPServers["kitatlas"]
+	if !ok {
+		return false, false
+	}
+	for _, arg := range srv.Args {
+		if strings.TrimSpace(arg) == "--ui-only" {
+			return false, false
+		}
+	}
+	return true, false
 }
 
 func quoteArg(s string) string {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/SuperWeili/kitatlas/internal/model"
@@ -149,8 +150,14 @@ func parseMCPConfigFile(path, harness, scope string, enabledOverride *bool) []mo
 	if err := json.Unmarshal(data, &root); err != nil || len(root.MCPServers) == 0 {
 		return nil
 	}
+	names := make([]string, 0, len(root.MCPServers))
+	for name := range root.MCPServers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 	var assets []model.Asset
-	for name, srv := range root.MCPServers {
+	for _, name := range names {
+		srv := root.MCPServers[name]
 		enabled := !srv.Disabled
 		if enabledOverride != nil && !*enabledOverride {
 			enabled = false

@@ -184,6 +184,56 @@ func TestAllAdaptersDryRunIdempotencyAndLosslessUnplug(t *testing.T) {
 	}
 }
 
+func TestInspectStatusRespectsCodexHomeAndInferAGYMode(t *testing.T) {
+	home := t.TempDir()
+	customCodex := filepath.Join(t.TempDir(), "custom-codex")
+	t.Setenv("CODEX_HOME", customCodex)
+
+	// 1. Plug Codex into custom CODEX_HOME; InspectStatus must detect & report plugged=true.
+	if _, err := (codexAdapter{}).Plug(PlugOptions{HomeDir: home, BinaryPath: "kitatlas"}); err != nil {
+		t.Fatalf("plug codex: %v", err)
+	}
+	var foundCodex *HarnessPlugStatus
+	for _, st := range InspectStatus(home) {
+		if st.Harness == "codex" {
+			cp := st
+			foundCodex = &cp
+			break
+		}
+	}
+	if foundCodex == nil || !foundCodex.Detected || !foundCodex.Plugged || foundCodex.ConfigAt != customCodex {
+		t.Fatalf("expected InspectStatus to honor CODEX_HOME=%q, got %+v", customCodex, foundCodex)
+	}
+
+	// 2. InferAntigravityPlugMode preserves --ui-only, --with-mcp, and --no-sidecar across updates.
+	base := PlugOptions{HomeDir: home, BinaryPath: "kitatlas", StoreHome: filepath.Join(home, "store")}
+	// Default --ui-only
+	if _, err := (antigravityAdapter{}).Plug(base); err != nil {
+		t.Fatal(err)
+	}
+	if wm, ns := InferAntigravityPlugMode(home); wm || ns {
+		t.Fatalf("default mode inferred (%v,%v), want (false,false)", wm, ns)
+	}
+	// --with-mcp
+	full := base
+	full.WithMCP = true
+	if _, err := (antigravityAdapter{}).Plug(full); err != nil {
+		t.Fatal(err)
+	}
+	if wm, ns := InferAntigravityPlugMode(home); !wm || ns {
+		t.Fatalf("--with-mcp mode inferred (%v,%v), want (true,false)", wm, ns)
+	}
+	// --no-sidecar
+	noSc := base
+	noSc.NoSidecar = true
+	if _, err := (antigravityAdapter{}).Plug(noSc); err != nil {
+		t.Fatal(err)
+	}
+	if wm, ns := InferAntigravityPlugMode(home); wm || !ns {
+		t.Fatalf("--no-sidecar mode inferred (%v,%v), want (false,true)", wm, ns)
+	}
+}
+
 func mustWrite(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
