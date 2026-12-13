@@ -149,8 +149,9 @@ jobs:
             dist/checksums.txt
 
   publish-npm:
-    name: Publish npm Thin Launcher (optional)
+    name: Publish npm Thin Launcher (Trusted Publishing)
     needs: build-and-release
+    if: github.repository == 'SuperWeili/kitatlas'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -159,22 +160,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js (npm 11+ for OIDC Trusted Publishing)
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
-          registry-url: 'https://registry.npmjs.org'
+          node-version: '24'
 
-      - name: Publish kitatlas npm package if NPM_TOKEN is set
+      - name: Publish kitatlas via npm Trusted Publishing (OIDC)
         working-directory: packaging/npm
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           VERSION: ${{ needs.build-and-release.outputs.version }}
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "NPM_TOKEN secret is not configured; skipping npm publish."
-            exit 0
-          fi
+          node --version
+          npm --version
           node --check bin/kitatlas.js
           PKG_VER=$(node -p "require('./package.json').version")
           if [ "$PKG_VER" != "$VERSION" ]; then
