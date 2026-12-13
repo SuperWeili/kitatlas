@@ -82,7 +82,7 @@ func ParseUninstallCommand(raw string) ([]string, bool) {
 		return nil, false
 	}
 	exe := strings.TrimSpace(args[0])
-	if exe == "" || strings.HasPrefix(exe, "-") || strings.HasPrefix(exe, "/") {
+	if isFlagLikeExe(exe) {
 		return nil, false
 	}
 
@@ -116,7 +116,7 @@ func splitByWindowsExeExt(s string) (string, string, bool) {
 			if end == len(s) || s[end] == ' ' || s[end] == '\t' {
 				exe := strings.TrimSpace(s[:end])
 				rest := strings.TrimSpace(s[end:])
-				if exe != "" && !strings.HasPrefix(exe, "-") && !strings.HasPrefix(exe, "/") {
+				if !isFlagLikeExe(exe) {
 					return exe, rest, true
 				}
 			}
@@ -124,6 +124,13 @@ func splitByWindowsExeExt(s string) (string, string, bool) {
 		}
 	}
 	return "", "", false
+}
+
+func isFlagLikeExe(exe string) bool {
+	if exe == "" || strings.HasPrefix(exe, "-") {
+		return true
+	}
+	return strings.HasPrefix(exe, "/") && !strings.Contains(exe[1:], "/")
 }
 
 func splitSimpleArgs(s string) ([]string, bool) {
