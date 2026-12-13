@@ -20,11 +20,12 @@ import (
 type ActionKind string
 
 const (
-	ActionTrashDir    ActionKind = "trash_dir"
-	ActionTrashFile   ActionKind = "trash_file"
-	ActionRemoveMCP   ActionKind = "remove_mcp"
-	ActionPkgManager  ActionKind = "pkg_manager"
-	ActionUnsupported ActionKind = "unsupported"
+	ActionTrashDir            ActionKind = "trash_dir"
+	ActionTrashFile           ActionKind = "trash_file"
+	ActionRemoveMCP           ActionKind = "remove_mcp"
+	ActionPkgManager          ActionKind = "pkg_manager"
+	ActionOfficialUninstaller ActionKind = "official_uninstaller"
+	ActionUnsupported         ActionKind = "unsupported"
 )
 
 // CleanupCategory groups individual uninstall checklist steps.
@@ -221,6 +222,21 @@ func BuildDeepPlan(ctx context.Context, a model.Asset, opts Options) Plan {
 			Reversible: false,
 		})
 
+	case ActionOfficialUninstaller:
+		if len(plan.Command) > 0 {
+			items = append(items, CleanupItem{
+				ID:         "uninstaller:official",
+				Category:   CatUninstaller,
+				Label:      fmt.Sprintf("运行官方卸载程序：%s", a.Name),
+				LabelEN:    fmt.Sprintf("Run official uninstaller: %s", a.Name),
+				Detail:     strings.TrimSpace(a.Uninstall),
+				TargetPath: plan.Command[0],
+				Command:    plan.Command,
+				Checked:    true,
+				Reversible: false,
+			})
+		}
+
 	case ActionRemoveMCP:
 		items = append(items, CleanupItem{
 			ID:         "mcp_config",
@@ -313,7 +329,17 @@ func executePlan(ctx context.Context, a model.Asset, plan Plan, selectedIDs []st
 		}
 	}
 	if len(procPIDs) > 0 {
-		_, err := stopProcFn(ctx, plan.TargetPath, procPIDs)
+		procRoot := plan.TargetPath
+		if plan.Action == ActionPkgManager {
+			home := strings.TrimSpace(opts.HomeDir)
+			if home == "" {
+				home, _ = os.UserHomeDir()
+			}
+			if rr := sysprobe.ResolveInstallRoot(a, home, opts.StoreHome); rr.Root != "" && !rr.IsProtected {
+				procRoot = rr.Root
+			}
+		}
+		_, err := stopProcFn(ctx, procRoot, procPIDs)
 		for _, it := range procItems {
 			sr := StepResult{ID: it.ID, Category: it.Category, Label: it.Label, OK: err == nil}
 			if err != nil {
@@ -357,8 +383,13 @@ func executePlan(ctx context.Context, a model.Asset, plan Plan, selectedIDs []st
 			sr := StepResult{ID: it.ID, Category: it.Category, Label: it.Label, OK: err == nil}
 			if err != nil {
 				sr.Error = err.Error()
+				res.Steps = append(res.Steps, sr)
+				if plan.Action == ActionOfficialUninstaller {
+					return res, errors.New(sr.Error)
+				}
+			} else {
+				res.Steps = append(res.Steps, sr)
 			}
-			res.Steps = append(res.Steps, sr)
 		}
 	}
 
@@ -453,6 +484,9 @@ func executePlan(ctx context.Context, a model.Asset, plan Plan, selectedIDs []st
 	case ActionPkgManager:
 		res.Message = fmt.Sprintf("已通过 %s 卸载 %s", plan.Command[0], a.Name)
 		res.MessageEN = fmt.Sprintf("Uninstalled %s via %s", a.Name, plan.Command[0])
+	case ActionOfficialUninstaller:
+		res.Message = fmt.Sprintf("已运行官方卸载程序卸载 %s", a.Name)
+		res.MessageEN = fmt.Sprintf("Ran official uninstaller for %s", a.Name)
 	default:
 		if okSteps > 1 {
 			res.Message = fmt.Sprintf("已彻底卸载 %s（完成 %d 项清理，文件已移入回收站）", a.Name, okSteps)
@@ -638,6 +672,16 @@ func planSoftwareOrScript(a model.Asset, p Plan, home, storeHome string) Plan {
 		return p
 	}
 	if res.IsProtected {
+		if cmd, ok := resolveOfficialUninstaller(a); ok {
+			p.CanUninstall = true
+			p.Action = ActionOfficialUninstaller
+			p.Command = cmd
+			p.TargetPath = cmd[0]
+			p.Reversible = false
+			p.Summary = fmt.Sprintf("将运行官方卸载程序卸载 %s（受保护目录不会被直接删除）", a.Name)
+			p.SummaryEN = fmt.Sprintf("Runs the official uninstaller for %s (protected directory is never trashed directly).", a.Name)
+			return p
+		}
 		p.BlockReason = "系统受保护或共享工具目录，为防误删已拦截"
 		p.BlockReasonEN = "Protected system or shared toolchain directory cannot be deleted."
 		return p
@@ -687,10 +731,18 @@ func resolvePkgManagerUninstall(a model.Asset) ([]string, string) {
 		return []string{"winget", "uninstall", "--id", pkg, "--silent", "--accept-source-agreements"}, "winget"
 	case "scoop":
 		return []string{"scoop", "uninstall", pkg}, "scoop"
+	case "choco":
+		return []string{"choco", "uninstall", pkg, "-y"}, "choco"
 	case "brew":
 		return []string{"brew", "uninstall", pkg}, "brew"
 	case "npm-global":
 		return []string{"npm", "uninstall", "-g", pkg}, "npm"
+	case "pnpm-global":
+		return []string{"pnpm", "remove", "-g", pkg}, "pnpm"
+	case "bun-global":
+		return []string{"bun", "remove", "-g", pkg}, "bun"
+	case "cargo-install":
+		return []string{"cargo", "uninstall", pkg}, "cargo"
 	case "uv-tool":
 		return []string{"uv", "tool", "uninstall", pkg}, "uv"
 	case "pipx":
@@ -698,6 +750,45 @@ func resolvePkgManagerUninstall(a model.Asset) ([]string, string) {
 	default:
 		return nil, ""
 	}
+}
+
+func resolveOfficialUninstaller(a model.Asset) ([]string, bool) {
+	raw := strings.TrimSpace(a.Uninstall)
+	if raw == "" {
+		return nil, false
+	}
+	args, ok := sysprobe.ParseUninstallCommand(raw)
+	if !ok || len(args) == 0 {
+		return nil, false
+	}
+	exe := strings.TrimSpace(args[0])
+	base := strings.ToLower(filepath.Base(strings.ReplaceAll(exe, `\`, `/`)))
+	if base == "msiexec.exe" {
+		hasX := false
+		for _, arg := range args[1:] {
+			low := strings.ToLower(strings.TrimSpace(arg))
+			if low == "/x" || strings.HasPrefix(low, "/x{") {
+				hasX = true
+				break
+			}
+		}
+		if hasX && len(args) >= 2 {
+			return args, true
+		}
+		return nil, false
+	}
+	switch base {
+	case "cmd.exe", "powershell.exe", "pwsh.exe", "rundll32.exe", "explorer.exe", "reg.exe", "wscript.exe", "cscript.exe", "sh", "bash":
+		return nil, false
+	}
+	if !filepath.IsAbs(exe) || !strings.EqualFold(filepath.Ext(exe), ".exe") {
+		return nil, false
+	}
+	fi, err := os.Stat(exe)
+	if err != nil || fi.IsDir() {
+		return nil, false
+	}
+	return args, true
 }
 
 func extractPackageTarget(a model.Asset) string {

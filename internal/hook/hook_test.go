@@ -50,6 +50,8 @@ func TestClassifyCommandPrecision(t *testing.T) {
 	}{
 		{"winget install --id Gyan.FFmpeg -e", EventInstall, "winget", "Gyan.FFmpeg", "winget uninstall Gyan.FFmpeg"},
 		{"npm install -g @openai/codex", EventInstall, "npm-global", "@openai/codex", "npm uninstall -g @openai/codex"},
+		{"npm install -g @openai/codex@latest", EventInstall, "npm-global", "@openai/codex", "npm uninstall -g @openai/codex"},
+		{`& "C:\My Downloads\Google Drive Setup.exe" --silent`, EventInstall, "installer", "Google Drive", "uninstaller"},
 		{"npm -g install typescript", EventInstall, "npm-global", "typescript", "npm uninstall -g typescript"},
 		{"uv tool install ruff", EventInstall, "uv-tool", "ruff", "uv tool uninstall ruff"},
 		{"brew install --cask raycast", EventInstall, "brew", "raycast", "brew uninstall raycast"},
@@ -411,5 +413,8 @@ func TestAutoCaptureEnrichesGUIInstallerFromWindowsRegistry(t *testing.T) {
 	}
 	if reg[0].Uninstall != `C:\Program Files\Google\Drive File Stream\134.0.1.0\uninstall.exe` {
 		t.Fatalf("unexpected UninstallString: %q", reg[0].Uninstall)
+	}
+	if reg[0].InstallRoot != `C:\Program Files\Google\Drive File Stream\134.0.1.0` {
+		t.Fatalf("expected registry InstallRoot preserved for Program Files app, got %q", reg[0].InstallRoot)
 	}
 }

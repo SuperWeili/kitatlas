@@ -446,6 +446,169 @@ func TestExecutePlanRunsRegistryUninstallerCommand(t *testing.T) {
 	}
 }
 
+func TestSanitizeEnvBackupMapZeroSecret(t *testing.T) {
+	safe := sanitizeEnvBackupMap(map[string]string{
+		"Path":              `D:\Tools\gh\bin;D:\go\bin`,
+		"JAVA_HOME":         `D:\jdk17\jdk-17.0.12`,
+		"OPENAI_API_KEY":    "sk-proj-secret12345678901234567890",
+		"MY_CUSTOM_TOKEN":   "plain-but-secret-key-name",
+		"UNEXPECTED_HEADER": "ghp_1234567890abcdefghijklmnopqrstuv",
+	})
+	if safe["Path"] == "" || safe["JAVA_HOME"] != `D:\jdk17\jdk-17.0.12` {
+		t.Fatalf("expected non-secret env vars preserved, got %+v", safe)
+	}
+	for _, k := range []string{"OPENAI_API_KEY", "MY_CUSTOM_TOKEN", "UNEXPECTED_HEADER"} {
+		if _, leaked := safe[k]; leaked {
+			t.Fatalf("secret env var %q must be stripped from backup snapshot", k)
+		}
+	}
+}
+
+func TestProtectedDirOfficialUninstallerFallback(t *testing.T) {
+	home := t.TempDir()
+	storeHome := filepath.Join(home, "kitatlas-store")
+	// Simulate an asset whose path is under protected storeHome (works identically on all OSes without touching C:\Program Files).
+	protectedExe := filepath.Join(storeHome, "app.exe")
+	fakeUnins := filepath.Join(t.TempDir(), "uninstall.exe")
+	mustMkWrite(t, protectedExe, "app")
+	mustMkWrite(t, fakeUnins, "unins")
+
+	// 1. Without a valid official uninstaller, protected path stays strictly blocked.
+	blockedAsset := model.Asset{
+		ID:          "local:app:prot-blocked",
+		Name:        "ProtBlocked",
+		Kind:        model.KindApp,
+		Source:      "manual",
+		Path:        protectedExe,
+		InstallRoot: storeHome,
+		Uninstall:   "Delete " + storeHome,
+	}
+	if p := BuildPlan(blockedAsset, Options{HomeDir: home, StoreHome: storeHome}); p.CanUninstall {
+		t.Fatalf("protected asset with prose uninstall must stay blocked: %+v", p)
+	}
+
+	// 2. With a real verified official uninstaller .exe (or msiexec /x), ActionOfficialUninstaller is planned with ZERO CatFiles steps.
+	var ran []string
+	var trashed []string
+	opts := Options{
+		HomeDir:          home,
+		StoreHome:        storeHome,
+		SkipOSInspect:    true,
+		SkipProcessProbe: true,
+		ExecFn: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			ran = append([]string{name}, args...)
+			return []byte("ok"), nil
+		},
+		TrashFn: func(p string) error {
+			trashed = append(trashed, p)
+			return nil
+		},
+	}
+	officialAsset := model.Asset{
+		ID:            "local:app:prot-official",
+		Name:          "ProtOfficial",
+		Kind:          model.KindApp,
+		Source:        "manual",
+		Path:          protectedExe,
+		InstallRoot:   storeHome,
+		InstallMethod: "installer",
+		Uninstall:     `"` + fakeUnins + `" /S`,
+	}
+	deep := BuildDeepPlan(context.Background(), officialAsset, opts)
+	if !deep.CanUninstall || deep.Action != ActionOfficialUninstaller || len(deep.Items) != 1 || deep.Items[0].Category != CatUninstaller {
+		t.Fatalf("unexpected official uninstaller deep plan: %+v", deep)
+	}
+	if _, err := Execute(context.Background(), officialAsset, opts); err != nil {
+		t.Fatalf("execute official uninstaller failed: %v", err)
+	}
+	if len(trashed) != 0 {
+		t.Fatalf("official uninstaller must NEVER trash protected directory, got %v", trashed)
+	}
+	if !reflect.DeepEqual(ran, []string{fakeUnins, "/S"}) {
+		t.Fatalf("executed %v, want %v", ran, []string{fakeUnins, "/S"})
+	}
+
+	// 3. msiexec /I {GUID} normalized to /x works too; cmd.exe is rejected.
+	msiAsset := model.Asset{
+		ID:          "local:app:prot-msi",
+		Name:        "ProtMSI",
+		Kind:        model.KindApp,
+		Source:      "manual",
+		Path:        protectedExe,
+		InstallRoot: storeHome,
+		Uninstall:   "msiexec /I {12345678-1234-1234-1234-1234567890AB} /qn",
+	}
+	msiPlan := BuildPlan(msiAsset, opts)
+	if !msiPlan.CanUninstall || msiPlan.Action != ActionOfficialUninstaller || !reflect.DeepEqual(msiPlan.Command, []string{"msiexec.exe", "/x", "{12345678-1234-1234-1234-1234567890AB}", "/qn"}) {
+		t.Fatalf("unexpected msiexec plan: %+v", msiPlan)
+	}
+}
+
+func TestAdditionalPkgManagersAndPkgManagerStopRoot(t *testing.T) {
+	home := t.TempDir()
+	cases := []struct {
+		method    string
+		uninstall string
+		wantCmd   []string
+	}{
+		{"choco", "choco uninstall jq", []string{"choco", "uninstall", "jq", "-y"}},
+		{"pnpm-global", "pnpm remove -g @openai/codex", []string{"pnpm", "remove", "-g", "@openai/codex"}},
+		{"bun-global", "bun remove -g tsx", []string{"bun", "remove", "-g", "tsx"}},
+		{"cargo-install", "cargo uninstall ripgrep", []string{"cargo", "uninstall", "ripgrep"}},
+	}
+	for _, tc := range cases {
+		a := model.Asset{
+			ID:            "local:app:" + tc.method,
+			Name:          "demo",
+			Kind:          model.KindApp,
+			Source:        "manual",
+			InstallMethod: tc.method,
+			Uninstall:     tc.uninstall,
+		}
+		p := BuildPlan(a, Options{HomeDir: home})
+		if !p.CanUninstall || p.Action != ActionPkgManager || !reflect.DeepEqual(p.Command, tc.wantCmd) {
+			t.Fatalf("method %s: got plan %+v, want cmd %v", tc.method, p, tc.wantCmd)
+		}
+	}
+
+	// Verify ActionPkgManager passes resolved install root (not single exe file) to StopProcFn.
+	pkgRoot := filepath.Join(home, "scoop", "apps", "demo", "current")
+	pkgExe := filepath.Join(pkgRoot, "bin", "demo.exe")
+	mustMkWrite(t, pkgExe, "bin")
+
+	var stoppedRoot string
+	pkgAsset := model.Asset{
+		ID:            "local:app:demo-scoop",
+		Name:          "demo",
+		Kind:          model.KindApp,
+		Source:        "manual",
+		Path:          pkgExe,
+		InstallMethod: "scoop",
+		Uninstall:     "scoop uninstall demo",
+	}
+	plan := BuildPlan(pkgAsset, Options{HomeDir: home})
+	plan.Items = []CleanupItem{
+		{ID: "proc:999", Category: CatProcess, Label: "worker", PID: 999, Checked: true},
+		{ID: "pkg_manager", Category: CatPkgManager, Label: "scoop", Command: plan.Command, Checked: true},
+	}
+	_, err := executePlan(context.Background(), pkgAsset, plan, nil, Options{
+		HomeDir: home,
+		StopProcFn: func(_ context.Context, root string, pids []int) ([]int, error) {
+			stoppedRoot = root
+			return pids, nil
+		},
+		ExecFn: func(_ context.Context, _ string, _ ...string) ([]byte, error) {
+			return []byte("ok"), nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("executePlan failed: %v", err)
+	}
+	if stoppedRoot != pkgRoot {
+		t.Fatalf("StopProcFn got root %q, want %q", stoppedRoot, pkgRoot)
+	}
+}
+
 func mustMkWrite(t *testing.T, p, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {

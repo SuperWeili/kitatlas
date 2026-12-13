@@ -1170,7 +1170,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	state, err := s.buildStateLockedOpts(wsDir, true)
+	state, err := s.buildStateLockedOpts(wsDir, req.Rescan)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
@@ -1259,7 +1259,7 @@ func (s *Server) handleMCPToggle(w http.ResponseWriter, r *http.Request) {
 	}
 	wsDir := s.resolveWorkspace(req.Workspace)
 	_, _ = s.runScanLocked(r.Context(), wsDir)
-	state, err := s.buildStateLockedOpts(wsDir, true)
+	state, err := s.buildStateLocked(wsDir)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return

@@ -1,6 +1,7 @@
 package sysprobe
 
 import (
+	"context"
 	"io/fs"
 	"net"
 	"net/url"
@@ -481,12 +482,43 @@ func DetectWebURL(a model.Asset) (rawURL string, alive bool) {
 	if found == "" || port == "" {
 		return "", false
 	}
+	u, err := url.Parse(found)
+	if err == nil && strings.EqualFold(u.Hostname(), "localhost") {
+		return found, probeLoopbackDualStack(port, 40*time.Millisecond)
+	}
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", port), 40*time.Millisecond)
 	if err == nil {
 		_ = conn.Close()
 		return found, true
 	}
 	return found, false
+}
+
+func probeLoopbackDualStack(port string, timeout time.Duration) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	resCh := make(chan bool, 2)
+	dialOne := func(host string) {
+		var d net.Dialer
+		conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, port))
+		if err == nil {
+			_ = conn.Close()
+			resCh <- true
+			return
+		}
+		resCh <- false
+	}
+	go dialOne("127.0.0.1")
+	go dialOne("::1")
+
+	for i := 0; i < 2; i++ {
+		if <-resCh {
+			cancel()
+			return true
+		}
+	}
+	return false
 }
 
 // ExtractDrive returns the drive label ("D:", "C:") on Windows or root ("/") on POSIX.

@@ -30,10 +30,10 @@ active: false,
 seq: 1,
 pending: new Map(),
 readyPromise: null,
-send(method, params) {
+send(method, params, timeoutMs) {
 return new Promise((resolve, reject) => {
 const id = this.seq++;
-const timer = setTimeout(() => { this.pending.delete(id); reject(new Error('MCP 请求超时: ' + method)); }, 30000);
+const timer = setTimeout(() => { this.pending.delete(id); reject(new Error('MCP 请求超时: ' + method)); }, timeoutMs || 30000);
 this.pending.set(id, { resolve, reject, timer });
 window.parent.postMessage({ jsonrpc: '2.0', id, method, params: params || {} }, '*');
 });
@@ -122,10 +122,11 @@ if (MCP.active) {
 if (MCP.readyPromise) await MCP.readyPromise;
 let bodyObj = null;
 if (opts.body) { try { bodyObj = JSON.parse(opts.body); } catch (_) { bodyObj = null; } }
+const timeoutMs = path === '/api/update/apply' ? 210000 : (path === '/api/uninstall' ? 150000 : 30000);
 const res = await MCP.send('tools/call', {
 name: 'kitatlas_app_api',
 arguments: { method: (opts.method || 'GET').toUpperCase(), path, body: bodyObj },
-});
+}, timeoutMs);
 let data = (res && res.structuredContent) || null;
 if (!data && res && Array.isArray(res.content) && res.content[0] && res.content[0].text) {
 try { data = JSON.parse(res.content[0].text); } catch (_) { data = { error: res.content[0].text }; }
@@ -456,22 +457,65 @@ ${a.install_cmd ? `<div class="r-block full"><div class="r-hd"><span class="r-lb
 ${(a.env_keys && a.env_keys.length) || a.notes || a.uninstall ? `<div class="r-block full"><div class="r-hd"><span class="r-lbl">环境、备注与清理线索</span></div>${a.env_keys && a.env_keys.length ? `<div class="r-meta-row" style="margin-bottom:6px">${a.env_keys.map((k) => `<span class="tag tag-blue">${esc(k)}</span>`).join('')}</div>` : ''}${a.notes ? `<div class="r-text">${esc(a.notes)}</div>` : ''}${a.uninstall ? `<div class="chk-detail" style="margin-top:5px">清理线索：${esc(a.uninstall)}</div>` : ''}</div>` : ''}
 </div>${metaParts.length ? `<div class="r-meta-row">${metaParts.map((m) => `<span>${esc(m)}</span>`).join('<span>·</span>')}</div>` : ''}</div>`;
 }
+function updateListRows() {
+const card = document.querySelector('.list-card');
+if (!card) { render(); return; }
+const list = filteredAssets();
+card.innerHTML = list.length ? list.map((a) => renderAssetRow(a)).join('') : '<div class="empty">没有匹配的条目。</div>';
+bindActionEvents(card);
+}
+function bindActionEvents(scope) {
+qa('[data-toggle]', scope).forEach((el) => {
+el.onclick = (e) => {
+if (e.target.closest('button')) return;
+const id = el.dataset.toggle;
+S.expandedId = (S.expandedId === id) ? '' : id;
+render();
+};
+});
+qa('[data-copy]', scope).forEach((el) => { el.onclick = (e) => { e.stopPropagation(); copyText(el.dataset.copy, '已复制到剪贴板'); }; });
+qa('[data-open-url]', scope).forEach((el) => {
+el.onclick = (e) => {
+e.stopPropagation();
+const u = el.dataset.openUrl;
+if (MCP.active) MCP.send('ui/open-link', { url: u }).catch(() => window.open(u, '_blank', 'noopener'));
+else window.open(u, '_blank', 'noopener');
+};
+});
+qa('[data-act]', scope).forEach((el) => {
+el.onclick = async (e) => {
+e.stopPropagation();
+const act = el.dataset.act;
+const id = el.dataset.id;
+if (act === 'clear-loc') { S.locationFilter = ''; render(); return; }
+if (act === 'clear-drv') { S.driveFilter = ''; render(); return; }
+if (act === 'open-plug') { openPlugModal(); return; }
+if (act === 'open-watch') { openCfgModal('watch'); return; }
+if (act === 'mcp-toggle') { await toggleMCP(id, el.dataset.enable === '1', el); return; }
+if (act === 'view-dups') { S.tab = 'extensions'; S.filter = 'dups'; S.locationFilter = ''; S.driveFilter = ''; render(); return; }
+if (act === 'cleanup-stale') { await runCleanupStale(); return; }
+if (act === 'open-dir') { await postSimple('/api/open-dir', { id }, '已打开所在目录'); return; }
+if (act === 'terminal') { await postSimple('/api/action/terminal', { id }, '已在目录中打开终端'); return; }
+if (act === 'launch') { await postSimple('/api/action/launch', { id }, null, true); return; }
+if (act === 'stop') { await postStop(id); return; }
+if (act === 'uninstall') { await openUninstallModal(id); return; }
+};
+});
+}
 function bindViewEvents() {
 const srch = $('list-search');
 if (srch) {
 srch.oninput = (e) => {
 S.query = e.target.value;
-const pos = srch.selectionStart;
-render();
-const next = $('list-search');
-if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+updateListRows();
 };
 }
 const sel = $('list-sort');
 if (sel) sel.onchange = (e) => { S.sort = e.target.value; render(); };
 qa('[data-go-tab]').forEach((el) => {
 el.onclick = (e) => {
-if (e.target.closest('button')) return;
+const b = e.target.closest('button');
+if (b && b !== el) return;
 S.tab = el.dataset.goTab; S.filter = 'all'; S.locationFilter = ''; S.driveFilter = ''; render(); $('scroller').scrollTop = 0;
 };
 });
@@ -510,42 +554,7 @@ render(); $('scroller').scrollTop = 0;
 };
 });
 qa('[data-jump]').forEach((el) => { el.onclick = (e) => { if (!e.target.closest('button')) jumpToAsset(el.dataset.jump); }; });
-qa('[data-toggle]').forEach((el) => {
-el.onclick = (e) => {
-if (e.target.closest('button')) return;
-const id = el.dataset.toggle;
-S.expandedId = (S.expandedId === id) ? '' : id;
-render();
-};
-});
-qa('[data-copy]').forEach((el) => { el.onclick = (e) => { e.stopPropagation(); copyText(el.dataset.copy, '已复制到剪贴板'); }; });
-qa('[data-open-url]').forEach((el) => {
-el.onclick = (e) => {
-e.stopPropagation();
-const u = el.dataset.openUrl;
-if (MCP.active) MCP.send('ui/open-link', { url: u }).catch(() => window.open(u, '_blank', 'noopener'));
-else window.open(u, '_blank', 'noopener');
-};
-});
-qa('[data-act]').forEach((el) => {
-el.onclick = async (e) => {
-e.stopPropagation();
-const act = el.dataset.act;
-const id = el.dataset.id;
-if (act === 'clear-loc') { S.locationFilter = ''; render(); return; }
-if (act === 'clear-drv') { S.driveFilter = ''; render(); return; }
-if (act === 'open-plug') { openPlugModal(); return; }
-if (act === 'open-watch') { openCfgModal('watch'); return; }
-if (act === 'mcp-toggle') { await toggleMCP(id, el.dataset.enable === '1', el); return; }
-if (act === 'view-dups') { S.tab = 'extensions'; S.filter = 'dups'; S.locationFilter = ''; S.driveFilter = ''; render(); return; }
-if (act === 'cleanup-stale') { await runCleanupStale(); return; }
-if (act === 'open-dir') { await postSimple('/api/open-dir', { id }, '已打开所在目录'); return; }
-if (act === 'terminal') { await postSimple('/api/action/terminal', { id }, '已在目录中打开终端'); return; }
-if (act === 'launch') { await postSimple('/api/action/launch', { id }, null, true); return; }
-if (act === 'stop') { await postStop(id); return; }
-if (act === 'uninstall') { await openUninstallModal(id); return; }
-};
-});
+bindActionEvents(document);
 }
 function jumpToAsset(id) {
 const a = (S.state && S.state.assets || []).find((x) => x.id === id);

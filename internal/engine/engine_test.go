@@ -167,6 +167,17 @@ func TestAuditAndDoctor(t *testing.T) {
 			EnvKeys: []string{"API_KEY=raw_leaked_secret"},
 		},
 		{
+			ID:         "local:app:cmdleak",
+			Name:       "cmdleak",
+			Kind:       model.KindApp,
+			Source:     "manual",
+			Harness:    "local",
+			Path:       existingFile,
+			InstallCmd: "curl -H 'Authorization: Bearer sk-proj-1234567890abcdef1234567890' https://example.com",
+			Enabled:    true,
+			Usage:      "run",
+		},
+		{
 			ID:              "antigravity:skill:dup-skill-1",
 			Name:            "harness-creator",
 			Kind:            model.KindSkill,
@@ -210,7 +221,7 @@ func TestAuditAndDoctor(t *testing.T) {
 			secretCount++
 		}
 	}
-	if !foundMissing || secretCount < 2 {
-		t.Fatalf("expected MISSING_PATH and >=2 SUSPICIOUS_SECRET issues (usage + env_keys), got %+v", doc.Issues)
+	if !foundMissing || secretCount < 3 {
+		t.Fatalf("expected MISSING_PATH and >=3 SUSPICIOUS_SECRET issues (usage + env_keys + install_cmd), got %+v", doc.Issues)
 	}
 }

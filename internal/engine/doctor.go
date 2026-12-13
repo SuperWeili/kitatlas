@@ -92,7 +92,7 @@ func Doctor(assets []model.Asset) DoctorReport {
 }
 
 func assetHasSuspiciousSecret(a model.Asset) bool {
-	for _, field := range []string{a.Name, a.Summary, a.Usage, a.Uninstall, a.Notes, a.Path} {
+	for _, field := range []string{a.Name, a.Summary, a.Usage, a.Uninstall, a.Notes, a.Path, a.InstallRoot, a.InstallCmd} {
 		if redact.HasSuspiciousSecret(field) {
 			return true
 		}

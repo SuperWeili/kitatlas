@@ -150,6 +150,17 @@ func sanitizeHistoryRecord(rec UninstallRecord) UninstallRecord {
 	return rec
 }
 
+func sanitizeEnvBackupMap(raw map[string]string) map[string]string {
+	safe := make(map[string]string, len(raw))
+	for k, v := range raw {
+		if isSecretEnvKeyName(k) || redact.HasSuspiciousSecret(v) {
+			continue
+		}
+		safe[k] = v
+	}
+	return safe
+}
+
 func isSecretEnvKeyName(k string) bool {
 	up := strings.ToUpper(strings.TrimSpace(k))
 	for _, kw := range []string{"KEY", "TOKEN", "SECRET", "PASS", "AUTH", "CREDENTIAL", "COOKIE", "PRIVATE"} {

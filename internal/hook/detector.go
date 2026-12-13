@@ -56,7 +56,7 @@ var (
 	reSkillsAdd    = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)(?:npx\s+skills|git\s+skill)\s+add\b([^\n;&|]+)`)
 	reArchiveDest  = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)(?:Expand-Archive|\[System\.IO\.Compression\.ZipFile\]::ExtractToDirectory|tar(?:\.exe)?\s+-[a-z]*x[a-z]*f)\b([^\n;&|]+)`)
 	reMsiExec      = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)msiexec(?:\.exe)?\s+[^;&|\n]*?/i\s+("[^"]+"|'[^']+'|[^\s;&|]+)([^\n;&|]*)`)
-	reSetupExec    = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)(?:Start-Process\s+(?:-FilePath\s+)?)?["']?([^\s"';&|]*(?:setup|installer)[^\s"';&|]*\.(?:exe|msi))["']?([^\n;&|]*)`)
+	reSetupExec    = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)(?:Start-Process\s+(?:-FilePath\s+)?)?("[^"\r\n;&|]*(?:setup|installer)[^"\r\n;&|]*\.(?:exe|msi)"|'[^'\r\n;&|]*(?:setup|installer)[^'\r\n;&|]*\.(?:exe|msi)'|[^\s"';&|]*(?:setup|installer)[^\s"';&|]*\.(?:exe|msi))([^\n;&|]*)`)
 	reDirectExeDL  = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)(?:Invoke-WebRequest|iwr|curl(?:\.exe)?)\b([^\n;&|]*)`)
 
 	// Uninstalls (mirrors every supported global install manager + AI extensions, anchored to command start)
@@ -127,15 +127,15 @@ func ClassifyCommand(rawCmd string) Detection {
 		return installDet("brew", pkg, "brew uninstall "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 	if m := reNPMGlobal.FindStringSubmatch(cmd); len(m) > 2 && (m[1] != "" || hasGlobalFlag(m[2])) {
-		pkg := extractPkgName(m[2])
+		pkg := stripPackageVersion(extractPkgName(m[2]))
 		return installDet("npm-global", pkg, "npm uninstall -g "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 	if m := rePNPMGlobal.FindStringSubmatch(cmd); len(m) > 2 && (m[1] != "" || hasGlobalFlag(m[2])) {
-		pkg := extractPkgName(m[2])
+		pkg := stripPackageVersion(extractPkgName(m[2]))
 		return installDet("pnpm-global", pkg, "pnpm remove -g "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 	if m := reBunGlobal.FindStringSubmatch(cmd); len(m) > 2 && (m[1] != "" || hasGlobalFlag(m[2])) {
-		pkg := extractPkgName(m[2])
+		pkg := stripPackageVersion(extractPkgName(m[2]))
 		return installDet("bun-global", pkg, "bun remove -g "+pkg, sanitizeMatchedCmd(m[0]))
 	}
 	if m := rePipxInstall.FindStringSubmatch(cmd); len(m) > 1 {
@@ -346,6 +346,14 @@ func hasGlobalFlag(args string) bool {
 		}
 	}
 	return false
+}
+
+func stripPackageVersion(pkg string) string {
+	t := strings.TrimSpace(pkg)
+	if idx := strings.LastIndex(t, "@"); idx > 0 {
+		return t[:idx]
+	}
+	return t
 }
 
 func firstNonEmptyArg(parts ...string) string {

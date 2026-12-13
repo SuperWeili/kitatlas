@@ -48,6 +48,7 @@ func TryAutoCapture(opts HandleOptions, det Detection) (CaptureOutcome, error) {
 
 	// For Windows GUI/MSI/unresolved winget installs, query the Windows Uninstall Registry
 	// to obtain the authoritative DisplayName, install path/root, and official UninstallString.
+	resolvedFromReg := false
 	if det.Method == "installer" || det.Method == "msi-install" || (!resolved && det.Method == "winget") {
 		if entries := queryInstalledAppsFn(context.Background()); len(entries) > 0 {
 			if matched, ok := sysprobe.MatchInstalledApp(entries, name, resolvedPath, resolvedRoot); ok {
@@ -68,6 +69,7 @@ func TryAutoCapture(opts HandleOptions, det Detection) (CaptureOutcome, error) {
 				}
 				if resolvedRoot == "" && regRoot != "" {
 					resolvedRoot = regRoot
+					resolvedFromReg = true
 				}
 				if u := matched.PreferredUninstallString(); u != "" {
 					uninstallHint = u
@@ -100,7 +102,7 @@ func TryAutoCapture(opts HandleOptions, det Detection) (CaptureOutcome, error) {
 	if resolvedRoot == "" && det.InstallRoot != "" && !sysprobe.IsProtectedPath(det.InstallRoot, homeDir, st.HomeDir) && !sysprobe.IsSharedToolRoot(det.InstallRoot) {
 		resolvedRoot = det.InstallRoot
 	}
-	if resolvedRoot != "" && (sysprobe.IsProtectedPath(resolvedRoot, homeDir, st.HomeDir) || sysprobe.IsSharedToolRoot(resolvedRoot)) {
+	if resolvedRoot != "" && ((sysprobe.IsProtectedPath(resolvedRoot, homeDir, st.HomeDir) && !(resolvedFromReg && isProgramFilesAppSubdir(resolvedRoot))) || sysprobe.IsSharedToolRoot(resolvedRoot)) {
 		resolvedRoot = ""
 	}
 
@@ -174,6 +176,16 @@ func TryAutoRemove(opts HandleOptions, det Detection) bool {
 	return false
 }
 
+func isProgramFilesAppSubdir(p string) bool {
+	sl := strings.TrimRight(strings.ReplaceAll(strings.ToLower(strings.TrimSpace(p)), `\`, `/`), `/`)
+	for _, pref := range []string{"c:/program files/", "c:/program files (x86)/"} {
+		if strings.HasPrefix(sl, pref) && len(sl) > len(pref) {
+			return true
+		}
+	}
+	return false
+}
+
 func isGenericPkgSuffix(s string) bool {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "", "cli", "app", "tool", "bin", "core", "client", "desktop", "installer", "setup":
@@ -192,9 +204,7 @@ func deriveDisplayName(det Detection) string {
 			return base
 		}
 	}
-	if strings.Contains(t, "@") && !strings.HasPrefix(t, "@") {
-		t = strings.SplitN(t, "@", 2)[0]
-	}
+	t = stripPackageVersion(t)
 	if strings.Contains(t, "/") {
 		parts := strings.Split(strings.TrimRight(t, "/"), "/")
 		last := parts[len(parts)-1]
@@ -300,10 +310,7 @@ func candidateBinNames(det Detection) []string {
 		out = append(out, s)
 	}
 
-	t := strings.TrimSpace(det.Target)
-	if strings.Contains(t, "@") && !strings.HasPrefix(t, "@") {
-		t = strings.SplitN(t, "@", 2)[0]
-	}
+	t := stripPackageVersion(det.Target)
 	// Known winget/npm aliases
 	known := map[string]string{
 		"github.cli":                "gh",

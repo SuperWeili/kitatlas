@@ -1,6 +1,8 @@
 package sysprobe
 
 import (
+	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -146,5 +148,17 @@ func TestDetectWebURL(t *testing.T) {
 	}
 	if u2, _ := DetectWebURL(model.Asset{Usage: "open https://example.com:8080"}); u2 != "" {
 		t.Fatalf("non-loopback URL must be ignored, got %q", u2)
+	}
+
+	// Verify IPv6-only [::1] listener is detected as alive for localhost URLs.
+	ln, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skipf("IPv6 loopback unavailable: %v", err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+	u6, alive := DetectWebURL(model.Asset{Usage: fmt.Sprintf("open http://localhost:%d", port)})
+	if u6 == "" || !alive {
+		t.Fatalf("expected IPv6 localhost:%d alive=true, got url=%q alive=%v", port, u6, alive)
 	}
 }

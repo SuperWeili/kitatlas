@@ -392,7 +392,7 @@ func removeUserEnvItems(ctx context.Context, storeHome string, items []CleanupIt
 		return "", nil
 	}
 
-	// 1. Snapshot current User environment before making any change.
+	// 1. Snapshot current non-secret User environment before making any change (Zero-Secret compliant).
 	backupPath := ""
 	if strings.TrimSpace(storeHome) != "" {
 		qctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -400,10 +400,16 @@ func removeUserEnvItems(ctx context.Context, storeHome string, items []CleanupIt
 			`[Environment]::GetEnvironmentVariables('User') | ConvertTo-Json -Compress`).Output()
 		cancel()
 		if err == nil && len(strings.TrimSpace(string(raw))) > 0 {
-			backupDir := filepath.Join(storeHome, "backups")
-			_ = os.MkdirAll(backupDir, 0o755)
-			backupPath = filepath.Join(backupDir, fmt.Sprintf("env-%s.json", time.Now().Format("20060102-150405")))
-			_ = atomicWrite(backupPath, append(raw, '\n'))
+			var rawMap map[string]string
+			if jerr := json.Unmarshal(raw, &rawMap); jerr == nil {
+				safeMap := sanitizeEnvBackupMap(rawMap)
+				if safeBytes, merr := json.MarshalIndent(safeMap, "", "  "); merr == nil {
+					backupDir := filepath.Join(storeHome, "backups")
+					_ = os.MkdirAll(backupDir, 0o755)
+					backupPath = filepath.Join(backupDir, fmt.Sprintf("env-%s.json", time.Now().Format("20060102-150405")))
+					_ = atomicWrite(backupPath, append(safeBytes, '\n'))
+				}
+			}
 		}
 	}
 
