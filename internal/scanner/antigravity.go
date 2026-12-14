@@ -23,11 +23,11 @@ func (antigravityScanner) Scan(_ context.Context, opts Options) ([]model.Asset, 
 	assets = append(assets, scanSkillDir(filepath.Join(opts.HomeDir, ".agents", "skills"), "antigravity", "global", nil)...)
 
 	// 2. Global MCP config
-	assets = append(assets, parseMCPConfigFile(filepath.Join(configRoot, "mcp_config.json"), "antigravity", "global", nil)...)
+	assets = append(assets, parseMCPConfigFileWithOpts(filepath.Join(configRoot, "mcp_config.json"), opts.HomeDir, "antigravity", "global", "", nil)...)
 
 	// 3. Global plugins (~/.gemini/config/plugins/*) + plugin enabled overrides from config.json
 	pluginOverrides := readAGYPluginOverrides(filepath.Join(configRoot, "config.json"))
-	assets = append(assets, scanAGYPlugins(filepath.Join(configRoot, "plugins"), "global", pluginOverrides)...)
+	assets = append(assets, scanAGYPlugins(filepath.Join(configRoot, "plugins"), opts.HomeDir, "global", pluginOverrides)...)
 
 	// 4. Global rule if present
 	if r := scanRuleFile(filepath.Join(opts.HomeDir, ".gemini", "GEMINI.md"), "antigravity", "global", "GEMINI.md", true); r != nil {
@@ -39,7 +39,7 @@ func (antigravityScanner) Scan(_ context.Context, opts Options) ([]model.Asset, 
 		for _, root := range []string{".agents", ".agent"} {
 			wsRoot := filepath.Join(opts.WorkspaceDir, root)
 			assets = append(assets, scanSkillDir(filepath.Join(wsRoot, "skills"), "antigravity", "workspace", nil)...)
-			assets = append(assets, scanAGYPlugins(filepath.Join(wsRoot, "plugins"), "workspace", pluginOverrides)...)
+			assets = append(assets, scanAGYPlugins(filepath.Join(wsRoot, "plugins"), opts.HomeDir, "workspace", pluginOverrides)...)
 		}
 		for _, ruleName := range []string{"GEMINI.md", "AGENTS.md"} {
 			if r := scanRuleFile(filepath.Join(opts.WorkspaceDir, ruleName), "antigravity", "workspace", ruleName, true); r != nil {
@@ -72,7 +72,7 @@ func readAGYPluginOverrides(configPath string) map[string]bool {
 	return out
 }
 
-func scanAGYPlugins(pluginsDir, scope string, overrides map[string]bool) []model.Asset {
+func scanAGYPlugins(pluginsDir, homeDir, scope string, overrides map[string]bool) []model.Asset {
 	entries, err := os.ReadDir(pluginsDir)
 	if err != nil {
 		return nil
@@ -98,11 +98,12 @@ func scanAGYPlugins(pluginsDir, scope string, overrides map[string]bool) []model
 			continue
 		}
 		var manifest struct {
-			Name        string `json:"name"`
-			DisplayName string `json:"displayName"`
-			Description string `json:"description"`
-			Version     string `json:"version"`
-			Disabled    bool   `json:"disabled"`
+			Name             string   `json:"name"`
+			DisplayName      string   `json:"displayName"`
+			Description      string   `json:"description"`
+			Version          string   `json:"version"`
+			Disabled         bool     `json:"disabled"`
+			SuggestedPrompts []string `json:"suggestedPrompts"`
 		}
 		_ = json.Unmarshal(data, &manifest)
 
@@ -121,6 +122,7 @@ func scanAGYPlugins(pluginsDir, scope string, overrides map[string]bool) []model
 		if summary == "" {
 			summary = "Antigravity plugin (" + entry.Name() + ")"
 		}
+		notes := readPluginNotes(pDir, manifest.Description, manifest.SuggestedPrompts, 440)
 		tags := []string{"plugin", "antigravity"}
 		if manifest.Version != "" {
 			tags = append(tags, "v"+manifest.Version)
@@ -135,7 +137,7 @@ func scanAGYPlugins(pluginsDir, scope string, overrides map[string]bool) []model
 			Path:    pDir,
 			Enabled: enabled,
 			Summary: summary,
-			Usage:   "Plugin folder: " + pDir,
+			Notes:   notes,
 			Tags:    tags,
 			Bytes:   int64(len(data)),
 		})
@@ -144,7 +146,7 @@ func scanAGYPlugins(pluginsDir, scope string, overrides map[string]bool) []model
 		if enabled {
 			assets = append(assets, scanSkillDir(filepath.Join(pDir, "skills"), "antigravity", scope, nil)...)
 		}
-		assets = append(assets, parseMCPConfigFile(filepath.Join(pDir, "mcp_config.json"), "antigravity", scope, &enabled)...)
+		assets = append(assets, parseMCPConfigFileWithOpts(filepath.Join(pDir, "mcp_config.json"), homeDir, "antigravity", scope, entry.Name(), &enabled)...)
 	}
 	return assets
 }

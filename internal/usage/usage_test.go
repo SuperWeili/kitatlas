@@ -318,3 +318,141 @@ func TestAntigravityDoubleEncodedArgsAndTwoPassAttribution(t *testing.T) {
 	assertCalls(7, 1) // branch-session skill
 	assertCalls(8, 1) // harness-creator relocated skill
 }
+
+func TestRefreshSyncSkipsEmptyAssetsWithoutPoisoningCursors(t *testing.T) {
+	storeHome := t.TempDir()
+	userHome := t.TempDir()
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+
+	logDir := filepath.Join(userHome, ".gemini", "antigravity", "brain", "conv-mac-cold", ".system_generated", "logs")
+	_ = os.MkdirAll(logDir, 0o755)
+	_ = os.WriteFile(filepath.Join(logDir, "transcript.jsonl"), []byte(
+		`{"type":"PLANNER_RESPONSE","created_at":"2026-12-14T10:00:00Z","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"go test ./...\""}}]}`+"\n",
+	), 0o644)
+
+	// 1. Empty asset catalog (e.g. cold Warmup before initial scan) MUST NOT poison cursors or write cache.
+	_, resEmpty, err := RefreshSync(RefreshOptions{HomeDir: storeHome, UserHomeDir: userHome, Now: now}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resEmpty.FilesScanned != 0 {
+		t.Fatalf("expected 0 files scanned for empty assets, got %d", resEmpty.FilesScanned)
+	}
+	if _, statErr := os.Stat(CachePath(storeHome)); !os.IsNotExist(statErr) {
+		t.Fatalf("empty-asset refresh must not create usage_cache.json")
+	}
+
+	// 2. Subsequent scan with real assets must backfill all historical calls cleanly.
+	assets := []model.Asset{{ID: "local:runtime:go", Name: "Go", Kind: model.KindRuntime, Source: "auto", Harness: "local", Path: "/opt/homebrew/bin/go", Enabled: true}}
+	c, res, err := RefreshSync(RefreshOptions{HomeDir: storeHome, UserHomeDir: userHome, Now: now}, assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EventsAdded != 1 || c.TrackedAssets != 1 {
+		t.Fatalf("expected 1 backfilled event & TrackedAssets=1, got events=%d tracked=%d", res.EventsAdded, c.TrackedAssets)
+	}
+	if got := EvaluateAssetUsage(c, assets[0], 30, now).CallCount; got != 1 {
+		t.Fatalf("expected 1 call after cold backfill, got %d", got)
+	}
+}
+
+func TestUsageCacheAutoHealsPoisonedV2OrZeroTrackedCache(t *testing.T) {
+	storeHome := t.TempDir()
+	userHome := t.TempDir()
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+
+	logDir := filepath.Join(userHome, ".gemini", "antigravity", "brain", "conv-poisoned", ".system_generated", "logs")
+	_ = os.MkdirAll(logDir, 0o755)
+	logPath := filepath.Join(logDir, "transcript.jsonl")
+	rawLine := `{"type":"PLANNER_RESPONSE","created_at":"2026-12-14T10:00:00Z","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"brew list\""}}]}` + "\n"
+	_ = os.WriteFile(logPath, []byte(rawLine), 0o644)
+	fi, _ := os.Stat(logPath)
+
+	// Poisoned v3 cache with TrackedAssets=0 and cursor already at EOF.
+	poisoned := fmt.Sprintf(`{"schema_version":%d,"updated_at":"2026-12-14T09:00:00Z","tracked_assets":0,"cursors":{%q:{"size":%d,"mod_unix":%d,"byte_offset":%d}},"stats":{}}`,
+		CacheSchemaVersion, logPath, fi.Size(), fi.ModTime().Unix(), fi.Size())
+	_ = os.WriteFile(CachePath(storeHome), []byte(poisoned), 0o644)
+
+	assets := []model.Asset{{ID: "local:app:brew", Name: "Homebrew", Kind: model.KindApp, Source: "auto", Harness: "local", Path: "/opt/homebrew/bin/brew", Enabled: true}}
+	c, res, err := RefreshSync(RefreshOptions{HomeDir: storeHome, UserHomeDir: userHome, Now: now}, assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EventsAdded != 1 || !res.InitialBackfill {
+		t.Fatalf("expected self-healing backfill of poisoned cache, got events=%d initial=%v", res.EventsAdded, res.InitialBackfill)
+	}
+	if got := EvaluateAssetUsage(c, assets[0], 30, now).CallCount; got != 1 {
+		t.Fatalf("expected 1 brew call after self-heal, got %d", got)
+	}
+}
+
+func TestMacOSHomebrewCLIAndAppDataDirAttribution(t *testing.T) {
+	storeHome := t.TempDir()
+	userHome := t.TempDir()
+	customAppData := filepath.Join(userHome, "Library", "Application Support", "Antigravity")
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", customAppData)
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+
+	// Simulate macOS Homebrew EvalSymlinks targets (pnpm.cjs, python3.12) where a.ID preserves canonical bin token.
+	assets := []model.Asset{
+		{ID: "local:runtime:pnpm", Name: "pnpm", Kind: model.KindRuntime, Source: "auto", Harness: "local", Path: "/opt/homebrew/lib/node_modules/pnpm/bin/pnpm.cjs", Usage: "/opt/homebrew/lib/node_modules/pnpm/bin/pnpm.cjs --version", Enabled: true},
+		{ID: "local:runtime:python3", Name: "Python 3", Kind: model.KindRuntime, Source: "auto", Harness: "local", Path: "/opt/homebrew/Cellar/python@3.12/3.12.7/bin/python3.12", Usage: "/opt/homebrew/Cellar/python@3.12/3.12.7/bin/python3.12 --version", Enabled: true},
+	}
+
+	logDir := filepath.Join(customAppData, "brain", "conv-custom-appdata", ".system_generated", "logs")
+	_ = os.MkdirAll(logDir, 0o755)
+	lines := strings.Join([]string{
+		`{"type":"PLANNER_RESPONSE","created_at":"2026-12-14T11:00:00Z","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"pnpm install && python3 script.py\""}}]}`,
+	}, "\n") + "\n"
+	_ = os.WriteFile(filepath.Join(logDir, "transcript.jsonl"), []byte(lines), 0o644)
+
+	c, _, err := RefreshSync(RefreshOptions{HomeDir: storeHome, UserHomeDir: userHome, Now: now}, assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := EvaluateAssetUsage(c, assets[0], 30, now).CallCount; got != 1 {
+		t.Fatalf("expected pnpm=1 via canonical ID fallback, got %d", got)
+	}
+	if got := EvaluateAssetUsage(c, assets[1], 30, now).CallCount; got != 1 {
+		t.Fatalf("expected python3=1 via canonical ID fallback, got %d", got)
+	}
+}
+
+func TestPureChatLinesSkipDiskSpamAndRedundantCallbacks(t *testing.T) {
+	storeHome := t.TempDir()
+	userHome := t.TempDir()
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+
+	assets := []model.Asset{{ID: "local:runtime:go", Name: "Go", Kind: model.KindRuntime, Source: "auto", Harness: "local", Path: "/usr/local/go/bin/go", Enabled: true}}
+	logDir := filepath.Join(userHome, ".gemini", "antigravity", "brain", "conv-chat-only", ".system_generated", "logs")
+	_ = os.MkdirAll(logDir, 0o755)
+	logPath := filepath.Join(logDir, "transcript.jsonl")
+	_ = os.WriteFile(logPath, []byte(`{"type":"USER_MESSAGE","text":"hello"}`+"\n"), 0o644)
+
+	// Initial backfill writes cache once.
+	_, res1, err := RefreshSync(RefreshOptions{HomeDir: storeHome, UserHomeDir: userHome, Now: now}, assets)
+	if err != nil || !res1.InitialBackfill {
+		t.Fatalf("expected initial backfill, res=%+v err=%v", res1, err)
+	}
+	fi1, _ := os.Stat(CachePath(storeHome))
+
+	// Append small pure-chat line (<64 KiB, zero tool calls) and verify RefreshAsyncWithDone does NOT invoke onUpdated.
+	f, _ := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0o644)
+	_, _ = f.WriteString(`{"type":"ASSISTANT_MESSAGE","text":"just chatting without tool calls"}` + "\n")
+	_ = f.Close()
+
+	updatedCalled := false
+	_, done := RefreshAsyncWithDone(RefreshOptions{HomeDir: storeHome, UserHomeDir: userHome, Now: now}, assets, func() {
+		updatedCalled = true
+	})
+	if done != nil {
+		<-done
+	}
+	if updatedCalled {
+		t.Fatalf("pure chat append without tool calls must not trigger onUpdated UI re-render")
+	}
+	fi2, _ := os.Stat(CachePath(storeHome))
+	if !fi2.ModTime().Equal(fi1.ModTime()) || fi2.Size() != fi1.Size() {
+		t.Fatalf("expected zero disk churn on tiny pure-chat append")
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -53,13 +54,24 @@ var curatedTools = []curatedTool{
 	{Bin: "brew", Name: "Homebrew", Kind: model.KindApp, Summary: "macOS/Linux package manager", Tags: []string{"macos", "linux", "pkg", "brew"}},
 }
 
-func (runtimesScanner) Scan(ctx context.Context, _ Options) ([]model.Asset, error) {
+func (runtimesScanner) Scan(ctx context.Context, opts Options) ([]model.Asset, error) {
 	type probeResult struct {
 		asset    *model.Asset
 		resolved string
 	}
 	results := make([]probeResult, len(curatedTools))
 	var wg sync.WaitGroup
+	var extraPOSIXDirs []string
+	if runtime.GOOS != "windows" {
+		extraPOSIXDirs = []string{"/opt/homebrew/bin", "/usr/local/bin"}
+		if h := strings.TrimSpace(opts.HomeDir); h != "" {
+			extraPOSIXDirs = append(extraPOSIXDirs,
+				filepath.Join(h, ".local", "bin"),
+				filepath.Join(h, "go", "bin"),
+				filepath.Join(h, ".cargo", "bin"),
+			)
+		}
+	}
 
 	for idx, tool := range curatedTools {
 		wg.Add(1)
@@ -69,6 +81,16 @@ func (runtimesScanner) Scan(ctx context.Context, _ Options) ([]model.Asset, erro
 				return
 			}
 			binPath, err := exec.LookPath(t.Bin)
+			if err != nil && len(extraPOSIXDirs) > 0 {
+				for _, dir := range extraPOSIXDirs {
+					cand := filepath.Join(dir, t.Bin)
+					if fi, serr := os.Stat(cand); serr == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
+						binPath = cand
+						err = nil
+						break
+					}
+				}
+			}
 			var envKeys []string
 			rootDir := ""
 

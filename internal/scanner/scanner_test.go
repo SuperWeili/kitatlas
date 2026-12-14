@@ -177,3 +177,151 @@ func TestScannersIgnoreHiddenTempDirsAndBackupFiles(t *testing.T) {
 		t.Fatalf("expected exactly 1 pptx skill (zero ghost duplicates), got %d", pptxCount)
 	}
 }
+
+func TestAntigravityMCPSchemaMeasurementNoFake1800(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", filepath.Join(home, ".gemini", "antigravity"))
+
+	// Global MCP config: chrome-devtools (cached locally) + node_repl (no local schema cache).
+	writeTestFile(t, filepath.Join(home, ".gemini", "config", "mcp_config.json"), `{
+  "mcpServers": {
+    "chrome-devtools": {"command": "npx", "args": ["-y", "chrome-devtools-mcp"]},
+    "node_repl": {"command": "npx", "args": ["-y", "node-repl-mcp"]}
+  }
+}`)
+	// Plugin-bundled MCP: kitatlas plugin -> kitatlas_kitatlas cached dir.
+	writeTestFile(t, filepath.Join(home, ".gemini", "config", "plugins", "kitatlas", "plugin.json"), `{"name":"kitatlas","displayName":"KitAtlas"}`)
+	writeTestFile(t, filepath.Join(home, ".gemini", "config", "plugins", "kitatlas", "mcp_config.json"), `{
+  "mcpServers": {
+    "kitatlas": {"command": "kitatlas", "args": ["mcp", "--ui-only"]}
+  }
+}`)
+
+	// Seed real Antigravity local MCP schema cache files.
+	writeTestFile(t, filepath.Join(home, ".gemini", "antigravity", "mcp", "chrome_devtools", "click.json"), `{"name":"click","description":"Clicks on the provided element","parameters":{"type":"object","properties":{"uid":{"type":"string"}}}}`)
+	writeTestFile(t, filepath.Join(home, ".gemini", "antigravity", "mcp", "chrome_devtools", "navigate_page.json"), `{"name":"navigate_page","description":"Navigates the selected page to a URL","parameters":{"type":"object","properties":{"url":{"type":"string"}}}}`)
+	writeTestFile(t, filepath.Join(home, ".gemini", "antigravity", "mcp", "kitatlas_kitatlas", "kitatlas_dashboard.json"), `{"name":"kitatlas_dashboard","description":"Open dashboard","parameters":{"type":"object","properties":{}}}`)
+
+	cfg := model.DefaultConfig()
+	cfg.DisabledScanners = []string{"runtimes", "claude-code", "codex", "cursor", "watch-dirs"}
+	res, err := RunAll(context.Background(), Options{HomeDir: home, Config: cfg}, DefaultScanners())
+	if err != nil {
+		t.Fatalf("RunAll failed: %v", err)
+	}
+
+	byName := make(map[string]model.Asset)
+	for _, a := range res.Assets {
+		if a.Kind == model.KindMCP {
+			byName[a.Name] = a
+		}
+	}
+
+	cd, ok := byName["chrome-devtools"]
+	if !ok {
+		t.Fatalf("missing chrome-devtools MCP asset")
+	}
+	if cd.ToolCount != 2 || cd.TokenSource != "measured_lazy" || cd.EstimatedTokens <= 0 || cd.SchemaTokens <= cd.EstimatedTokens {
+		t.Fatalf("unexpected chrome-devtools measurement: %+v", cd)
+	}
+	if cd.EstimatedTokens == 1800 {
+		t.Fatalf("chrome-devtools must not use hardcoded 1800 baseline")
+	}
+
+	ka, ok := byName["kitatlas"]
+	if !ok {
+		t.Fatalf("missing plugin-bundled kitatlas MCP asset")
+	}
+	if ka.ToolCount != 1 || ka.TokenSource != "measured_lazy" || ka.EstimatedTokens <= 0 {
+		t.Fatalf("expected plugin-prefixed schema measurement for kitatlas, got %+v", ka)
+	}
+
+	nr, ok := byName["node_repl"]
+	if !ok {
+		t.Fatalf("missing node_repl MCP asset")
+	}
+	if nr.EstimatedTokens != 0 || nr.ToolCount != 0 || nr.TokenSource != "unmeasured" {
+		t.Fatalf("uncached MCP must report 0 tokens + unmeasured (never 1800), got %+v", nr)
+	}
+	if !strings.Contains(cd.Notes, "共提供 2 个工具") || !strings.Contains(cd.Notes, "click") {
+		t.Fatalf("expected MCP tool capability summary in Notes, got %q", cd.Notes)
+	}
+	if cd.Usage == "" {
+		t.Fatalf("expected MCP to preserve real launch command in Usage")
+	}
+}
+
+func TestScannerExtractsCleanNotesForSkillPluginAndClearsDummyUsage(t *testing.T) {
+	home := t.TempDir()
+	// 1. Skill with rich frontmatter description (>140 chars) + noisy markdown body.
+	longDesc := "Use this skill whenever working with PowerPoint decks, pitch slides, layouts, speaker notes, or templates. Supports creating new decks, editing unpacked XML, and validating output."
+	writeTestFile(t, filepath.Join(home, ".agents", "skills", "pptx", "SKILL.md"), "---\nname: pptx\ndescription: \""+longDesc+"\"\n---\n\n# PPTX\n\n| Col | Val |\n|---|---|\n| a | b |\n")
+
+	// 2. Plugin with description + suggestedPrompts.
+	writeTestFile(t, filepath.Join(home, ".gemini", "config", "plugins", "power", "plugin.json"), `{
+  "name": "power",
+  "displayName": "Power Helper",
+  "description": "Session branching and telemetry dashboard for Antigravity.",
+  "suggestedPrompts": ["Branch this session", "Inspect token speed"]
+}`)
+
+	// 3. Rule file.
+	writeTestFile(t, filepath.Join(home, ".gemini", "GEMINI.md"), "# Core Rules\n\nAlways install developer runtimes on drive D or E instead of C.\n")
+
+	cfg := model.DefaultConfig()
+	cfg.DisabledScanners = []string{"runtimes", "claude-code", "codex", "cursor", "watch-dirs"}
+	res, err := RunAll(context.Background(), Options{HomeDir: home, Config: cfg}, DefaultScanners())
+	if err != nil {
+		t.Fatalf("RunAll failed: %v", err)
+	}
+
+	byID := make(map[string]model.Asset)
+	for _, a := range res.Assets {
+		byID[a.ID] = a
+	}
+
+	sk := byID["antigravity:skill:pptx"]
+	if sk.Usage != "" {
+		t.Fatalf("skill Usage must be empty (no dummy Read SKILL.md path), got %q", sk.Usage)
+	}
+	if !strings.Contains(sk.Notes, "validating output") {
+		t.Fatalf("skill Notes must preserve untruncated description, got %q", sk.Notes)
+	}
+
+	pl := byID["antigravity:plugin:power"]
+	if pl.Usage != "" {
+		t.Fatalf("plugin Usage must be empty (no dummy Plugin folder path), got %q", pl.Usage)
+	}
+	if !strings.Contains(pl.Notes, "Session branching") || !strings.Contains(pl.Notes, "典型用法：Branch this session") {
+		t.Fatalf("plugin Notes missing description or suggestedPrompts: %q", pl.Notes)
+	}
+
+	rl := byID["antigravity:rule:gemini.md-global"]
+	if rl.Usage != "" {
+		t.Fatalf("rule Usage must be empty (no dummy Auto-loaded path), got %q", rl.Usage)
+	}
+	if !strings.Contains(rl.Notes, "Always install developer runtimes") {
+		t.Fatalf("rule Notes missing extracted prose: %q", rl.Notes)
+	}
+}
+
+func TestWatchDirsScannerDiscoversMacAppBundleWithoutRecursing(t *testing.T) {
+	watchDir := t.TempDir()
+	// Simulate a macOS .app bundle with nested helper scripts/binaries inside Contents/.
+	writeTestFile(t, filepath.Join(watchDir, "Raycast.app", "Contents", "Info.plist"), "<plist/>")
+	writeTestFile(t, filepath.Join(watchDir, "Raycast.app", "Contents", "Resources", "helper.sh"), "#!/bin/sh\necho hi\n")
+
+	cfg := model.DefaultConfig()
+	cfg.DisabledScanners = []string{"antigravity", "claude-code", "codex", "cursor", "runtimes"}
+	cfg.WatchDirs = []model.WatchDir{{Path: watchDir, Kind: model.KindApp, MaxDepth: 2}}
+
+	res, err := RunAll(context.Background(), Options{HomeDir: t.TempDir(), Config: cfg}, DefaultScanners())
+	if err != nil {
+		t.Fatalf("RunAll failed: %v", err)
+	}
+	if len(res.Assets) != 1 {
+		t.Fatalf("expected exactly 1 Raycast.app asset (without recursing into Contents), got %d: %+v", len(res.Assets), res.Assets)
+	}
+	if res.Assets[0].Name != "Raycast" || res.Assets[0].Kind != model.KindApp || !strings.HasPrefix(res.Assets[0].Usage, "open ") {
+		t.Fatalf("unexpected macOS .app asset: %+v", res.Assets[0])
+	}
+}

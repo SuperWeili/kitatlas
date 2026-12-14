@@ -150,6 +150,13 @@ func LaunchAsset(a model.Asset) error {
 		return fmt.Errorf("executable not found on disk: %w", err)
 	}
 	if fi.IsDir() {
+		if runtime.GOOS == "darwin" && strings.HasSuffix(strings.ToLower(clean), ".app") {
+			if err := exec.Command("open", clean).Start(); err != nil {
+				return fmt.Errorf("failed to launch %s: %w", filepath.Base(clean), err)
+			}
+			InvalidateProcessCache()
+			return nil
+		}
 		return fmt.Errorf("asset path is a directory; use Open Folder or Open Terminal instead")
 	}
 	cmd := exec.Command(clean)

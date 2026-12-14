@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/SuperWeili/kitatlas/internal/model"
 	"github.com/SuperWeili/kitatlas/internal/store"
+	"github.com/SuperWeili/kitatlas/internal/sysprobe"
 	"github.com/SuperWeili/kitatlas/internal/updater"
 )
 
@@ -986,86 +986,11 @@ func (f *dedupFetcher) saveETags(homeDir string) {
 
 func newHTTPClient(timeout time.Duration) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.Proxy = resolveHTTPProxy
+	tr.Proxy = sysprobe.ResolveHTTPProxy
 	return &http.Client{
 		Timeout:   timeout,
 		Transport: tr,
 	}
-}
-
-var (
-	winProxyOnce sync.Once
-	winProxyURL  *url.URL
-)
-
-func resolveHTTPProxy(req *http.Request) (*url.URL, error) {
-	if u, err := http.ProxyFromEnvironment(req); err == nil && u != nil {
-		return u, nil
-	}
-	if runtime.GOOS != "windows" {
-		return nil, nil
-	}
-	// Localhost test servers must bypass system proxy.
-	host := strings.ToLower(req.URL.Hostname())
-	if host == "127.0.0.1" || host == "localhost" || host == "::1" {
-		return nil, nil
-	}
-	winProxyOnce.Do(func() {
-		winProxyURL = detectWindowsSystemProxy()
-	})
-	return winProxyURL, nil
-}
-
-func detectWindowsSystemProxy() *url.URL {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	cmdReg := exec.CommandContext(ctx, "reg.exe", "query", `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`)
-	hideCommandWindow(cmdReg)
-	out, err := cmdReg.Output()
-	if err != nil {
-		return nil
-	}
-	txt := string(out)
-	reEn := regexp.MustCompile(`(?m)^\s*ProxyEnable\s+REG_DWORD\s+0x([0-9a-fA-F]+)`)
-	mEn := reEn.FindStringSubmatch(txt)
-	if len(mEn) < 2 || strings.TrimLeft(mEn[1], "0") != "1" {
-		return nil
-	}
-	reSrv := regexp.MustCompile(`(?m)^\s*ProxyServer\s+REG_SZ\s+(.+)$`)
-	mSrv := reSrv.FindStringSubmatch(txt)
-	if len(mSrv) < 2 {
-		return nil
-	}
-	raw := strings.TrimSpace(mSrv[1])
-	if strings.Contains(raw, "=") {
-		picked := ""
-		for _, seg := range strings.Split(raw, ";") {
-			k, v, ok := strings.Cut(seg, "=")
-			if !ok {
-				continue
-			}
-			kl := strings.ToLower(strings.TrimSpace(k))
-			if kl == "https" {
-				picked = strings.TrimSpace(v)
-				break
-			}
-			if kl == "http" && picked == "" {
-				picked = strings.TrimSpace(v)
-			}
-		}
-		raw = picked
-	}
-	if raw == "" {
-		return nil
-	}
-	if !strings.Contains(raw, "://") {
-		raw = "http://" + raw
-	}
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil
-	}
-	return u
 }
 
 var (

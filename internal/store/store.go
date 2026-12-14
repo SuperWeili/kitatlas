@@ -301,6 +301,15 @@ func mergeManual(auto, manual model.Asset) model.Asset {
 	if merged.EstimatedTokens == 0 {
 		merged.EstimatedTokens = auto.EstimatedTokens
 	}
+	if merged.SchemaTokens == 0 {
+		merged.SchemaTokens = auto.SchemaTokens
+	}
+	if merged.ToolCount == 0 {
+		merged.ToolCount = auto.ToolCount
+	}
+	if merged.TokenSource == "" {
+		merged.TokenSource = auto.TokenSource
+	}
 	if merged.Bytes == 0 {
 		merged.Bytes = auto.Bytes
 	}

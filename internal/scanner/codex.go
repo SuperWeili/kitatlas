@@ -99,9 +99,9 @@ func parseCodexToml(path, scope string, disabledSkills map[string]bool) []model.
 		} else if srv.Command != "" {
 			usage = strings.TrimSpace(srv.Command + " " + strings.Join(redact.ScrubArgs(srv.Args, nil), " "))
 		}
-		estTokens := 0
+		tokenSource := ""
 		if enabled {
-			estTokens = defaultMCPTokenBaseline
+			tokenSource = "unmeasured"
 		}
 		assets = append(assets, model.Asset{
 			ID:              model.MakeID("codex", model.KindMCP, name),
@@ -117,7 +117,8 @@ func parseCodexToml(path, scope string, disabledSkills map[string]bool) []model.
 			Tags:            []string{"mcp", "codex"},
 			EnvKeys:         redact.EnvKeysFromAny(srv.Env),
 			Endpoints:       endpoints,
-			EstimatedTokens: estTokens,
+			EstimatedTokens: 0,
+			TokenSource:     tokenSource,
 			Bytes:           int64(len(data)),
 		})
 	}
@@ -151,8 +152,9 @@ func readManifestPlugin(manifestPath, harness, scope string) *model.Asset {
 		return nil
 	}
 	var m struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
+		Name             string   `json:"name"`
+		Description      string   `json:"description"`
+		SuggestedPrompts []string `json:"suggestedPrompts"`
 	}
 	_ = json.Unmarshal(data, &m)
 	pDir := filepath.Dir(manifestPath)
@@ -177,7 +179,7 @@ func readManifestPlugin(manifestPath, harness, scope string) *model.Asset {
 		Path:    pDir,
 		Enabled: true,
 		Summary: summary,
-		Usage:   "Plugin folder: " + pDir,
+		Notes:   readPluginNotes(pDir, m.Description, m.SuggestedPrompts, 440),
 		Tags:    []string{"plugin", harness},
 		Bytes:   int64(len(data)),
 	}

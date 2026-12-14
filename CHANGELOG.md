@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.6.1] - 2026-12-14
+
+### Fixed
+- **P0 Asset Receipt `[object Object]` Shadowing Bug (`internal/ui`)**: Renamed `AssetView.Usage` (`*usage.AssetUsage`) to `UsageStats` (`json:"usage_stats,omitempty"`) so embedded `model.Asset.Usage` command strings are never overwritten during JSON serialization. Assets without launch commands now hide the empty command block instead of displaying filler text.
+- **macOS Fresh Cold-Start Cursor Poisoning & Auto-Backfill (`internal/usage`, `internal/ui`)**:
+  - Blocked `RefreshSync` and `RefreshAsync` from scanning or advancing transcript cursors when the asset catalog is empty (`len(assets) == 0`), and updated `Warmup()` on fresh stores to scan assets before usage backfill.
+  - Upgraded `CacheSchemaVersion` to `3` with `TrackedAssets` self-healing so previously poisoned v2 caches automatically rebuild and recover full history on first open.
+  - Added `ANTIGRAVITY_APP_DATA_DIR` support (with strict home-directory isolation), symlink canonicalization (`filepath.EvalSymlinks`) for macOS skill/plugin paths, and canonical CLI binary extraction from `local:*:*` asset IDs (fixing macOS Homebrew/nvm symlink targets like `pnpm.cjs` and `python3.12`).
+- **Real-Time Auto-Sync Without Manual Refresh (`internal/ui`, `internal/usage`)**:
+  - Broke the `GET /api/state?if_rev=...` deadlock by running a bounded single-flight incremental check (`maybeRefreshUsage` with a 40 ms non-blocking wait window; steady-state idle checks finish in ~8–9 ms with zero disk reads/writes).
+  - Replaced fixed 8 s polling with an adaptive scheduler: `600 ms` fast catch-up during cold backfill, `3 s` live sync on the Activity tab (auto-backing off to `10 s` after 30 s idle and snapping back to `3 s` on new events/tab switch/focus), `8 s` on other tabs, plus subtle row highlights when live call counts increment.
+- **Honest Local MCP Schema Token Measurement (`internal/scanner`, `internal/model`, `internal/store`)**:
+  - Removed the hardcoded `defaultMCPTokenBaseline = 1800` placeholder across all scanners.
+  - Measured real `ToolCount`, Antigravity lazy-index baseline tokens (`EstimatedTokens`), and full JSON schema weight (`SchemaTokens`, shown in tooltips) directly from local `<appDataDir>/mcp/<server>/*.json` caches with zero subprocess spawning; uncached MCP servers honestly display `未缓存 Schema`.
+- **Ignored-Update Restore Closure (`internal/ui`)**: Fixed ignored-update visibility checks (`a.update && a.update.ignored`) and added one-click restore buttons in both expanded asset receipts and the Updatable view.
+
+### Added & Improved
+- **Local Zero-Network "Purpose & Usage Guide" Extraction (`internal/scanner`, `internal/ui`)**:
+  - Removed dummy path strings (`Read SKILL.md on demand:...`, `Plugin folder:...`, `Auto-loaded rule file:...`) from `Usage` and automatically extracted clean, redacted purpose guides into `Notes` from local `SKILL.md`, `plugin.json` (`description` + `suggestedPrompts`) / `README.md`, MCP `instructions.md` + tool capability previews, and rule files — displayed in a dedicated full-width receipt section and indexed by Quick Search.
+- **Bidirectional AI Auto-Recording (`POST /api/harness/unplug`) & Dedicated Watch-Dir Modal**:
+  - Added `POST /api/harness/unplug` (reusing `adapter.Unplug`) with post-plug/unplug snapshot refresh, one-click disconnect for `Codex CLI` / `Claude Code` / `Cursor`, and sandbox-safe two-click inline confirmation for self-hosted `Antigravity`.
+  - Decoupled the Settings modal into four clean tabs (`常规 / 监控目录 / 历史与回滚 / 关于`), added a dedicated standalone **「管理监控目录」** modal for the Overview location card, and added `~/` home expansion + directory existence validation to `POST /api/config`.
+- **Full macOS Parity & Cross-Platform System Proxy (`internal/sysprobe`, `internal/scanner`, `internal/hook`, `internal/updater`, `internal/upstream`, `packaging/npm`)**:
+  - Added shared zero-dependency system proxy detection (`sysprobe.ResolveHTTPProxy`: env vars → Windows WinINET → macOS `scutil --proxy` + bypass rules) for both `updater` and `upstream`, plus matching `readMacSystemProxy()` in `packaging/npm/bin/kitatlas.js`.
+  - Enabled macOS `.app` bundle discovery in `watchDirsScanner` (without recursing into `Contents/`) and native `open <.app>` launching, POSIX executable bit (`0o111`) validation in `watchDirsScanner` and `autocapture`, and macOS `/opt/homebrew/bin` / `/usr/local/bin` / `/Applications/*.app` fallbacks for GUI-launched Antigravity environments.
+  - Exposed `platform` in `/api/state` so macOS/Linux dashboards default to the Category donut, replace `/ 盘` with `本机磁盘 (/)`, display `⌘K`, and jump mixed location buckets to the tab with the highest asset match count.
+
+---
+
 ## [0.6.0] - 2026-12-13
 
 ### Added

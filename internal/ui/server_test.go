@@ -8,8 +8,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -181,6 +183,7 @@ func TestSecurityAuthHostAndOriginGuards(t *testing.T) {
 		{http.MethodPost, "/api/action/terminal"},
 		{http.MethodPost, "/api/cleanup/stale"},
 		{http.MethodPost, "/api/harness/plug"},
+		{http.MethodPost, "/api/harness/unplug"},
 		{http.MethodGet, "/api/uninstall/plan?id=foo"},
 		{http.MethodPost, "/api/uninstall"},
 		{http.MethodGet, "/api/history"},
@@ -887,5 +890,332 @@ func TestConfigAutoUpdateAndBatchDisableIdleMCP(t *testing.T) {
 	}
 	if rec := doReq(h, http.MethodPost, "/api/updates/backups/clear", tok, map[string]any{}); rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on /api/updates/backups/clear, got %d", rec.Code)
+	}
+}
+
+func TestHandleStateIfRevBreaksDeadlockAndRefreshesLiveUsage(t *testing.T) {
+	storeHome := t.TempDir()
+	fakeUserHome := t.TempDir()
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", filepath.Join(fakeUserHome, ".gemini", "antigravity"))
+
+	srv, err := NewServer(Options{
+		StoreHome:      storeHome,
+		Version:        "0.6.1-test",
+		SkipAutoScan:   true,
+		SkipLiveProbes: false,
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	srv.homeDir = fakeUserHome
+
+	goAsset := model.Asset{
+		ID:      "local:runtime:go",
+		Name:    "Go",
+		Kind:    model.KindRuntime,
+		Source:  "auto",
+		Harness: "local",
+		Path:    filepath.Join(fakeUserHome, "go"),
+		Usage:   "go version",
+		Enabled: true,
+	}
+	if err := srv.store.SaveSnapshot([]model.Asset{goAsset}); err != nil {
+		t.Fatal(err)
+	}
+
+	logDir := filepath.Join(fakeUserHome, ".gemini", "antigravity", "brain", "conv-live-sync", ".system_generated", "logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	logPath := filepath.Join(logDir, "transcript.jsonl")
+	if err := os.WriteFile(logPath, []byte(
+		`{"type":"PLANNER_RESPONSE","created_at":"2026-12-14T10:00:00Z","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"go test ./...\""}}]}`+"\n",
+	), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tok := srv.Token()
+	h := srv.Handler()
+
+	// 1. Initial GET /api/state triggers historical backfill within the bounded wait window.
+	rec1 := doReq(h, http.MethodGet, "/api/state?touch_usage=1", tok, nil)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("GET /api/state failed: %d %s", rec1.Code, rec1.Body.String())
+	}
+	var st1 StatePayload
+	if err := json.Unmarshal(rec1.Body.Bytes(), &st1); err != nil {
+		t.Fatal(err)
+	}
+	if len(st1.Assets) != 1 || st1.Assets[0].UsageStats == nil || st1.Assets[0].UsageStats.CallCount != 1 {
+		t.Fatalf("expected initial live backfill call_count=1, got %+v", st1.Assets)
+	}
+
+	// 2. Append a new tool call in the background while polling with ?if_rev=<prev>&touch_usage=1.
+	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString(`{"type":"PLANNER_RESPONSE","created_at":"2026-12-14T10:05:00Z","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"go build ./cmd/kitatlas\""}}]}` + "\n")
+	_ = f.Close()
+
+	rec2 := doReq(h, http.MethodGet, "/api/state?if_rev="+url.QueryEscape(st1.StoreRevision)+"&touch_usage=1", tok, nil)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("GET /api/state?if_rev failed: %d %s", rec2.Code, rec2.Body.String())
+	}
+	var st2 StatePayload
+	if err := json.Unmarshal(rec2.Body.Bytes(), &st2); err != nil {
+		t.Fatal(err)
+	}
+	if len(st2.Assets) != 1 || st2.Assets[0].UsageStats == nil || st2.Assets[0].UsageStats.CallCount != 2 {
+		t.Fatalf("expected live incremental update to break if_rev deadlock and report call_count=2, got body=%s", rec2.Body.String())
+	}
+}
+
+func TestWarmupOnFreshStoreScansAssetsBeforeUsageBackfill(t *testing.T) {
+	storeHome := t.TempDir()
+	fakeUserHome := t.TempDir()
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", filepath.Join(fakeUserHome, ".gemini", "antigravity"))
+
+	logDir := filepath.Join(fakeUserHome, ".gemini", "antigravity", "brain", "conv-fresh-mac", ".system_generated", "logs")
+	_ = os.MkdirAll(logDir, 0o755)
+	_ = os.WriteFile(filepath.Join(logDir, "transcript.jsonl"), []byte(
+		`{"type":"PLANNER_RESPONSE","created_at":"2026-12-14T10:00:00Z","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"go vet ./...\""}}]}`+"\n",
+	), 0o644)
+
+	srv, err := NewServer(Options{
+		StoreHome:      storeHome,
+		Version:        "0.6.1-test",
+		SkipAutoScan:   false,
+		SkipLiveProbes: false,
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	srv.homeDir = fakeUserHome
+	srv.scanFn = func(_ context.Context, _ scanner.Options) (scanner.Result, error) {
+		return scanner.Result{
+			Assets: []model.Asset{
+				{ID: "local:runtime:go", Name: "Go", Kind: model.KindRuntime, Source: "auto", Harness: "local", Path: "/opt/homebrew/bin/go", Enabled: true},
+			},
+		}, nil
+	}
+
+	// Warmup on a brand-new empty store must scan assets first, then backfill usage cleanly.
+	srv.Warmup(context.Background())
+
+	rec := doReq(srv.Handler(), http.MethodGet, "/api/state?touch_usage=1", srv.Token(), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/state after Warmup failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var st StatePayload
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Assets) != 1 || st.Assets[0].UsageStats == nil || st.Assets[0].UsageStats.CallCount != 1 {
+		t.Fatalf("expected Warmup on fresh store to scan assets and backfill call_count=1, got %+v", st.Assets)
+	}
+}
+
+func TestHarnessPlugAndUnplugLifecycle(t *testing.T) {
+	srv, _ := newTestServer(t, false)
+	tok := srv.Token()
+	fakeHome := t.TempDir()
+	srv.homeDir = fakeHome
+	h := srv.Handler()
+
+	// 1. Plug Cursor into isolated fakeHome.
+	recPlug := doReq(h, http.MethodPost, "/api/harness/plug", tok, map[string]any{"harness": "cursor"})
+	if recPlug.Code != http.StatusOK {
+		t.Fatalf("POST /api/harness/plug failed: %d %s", recPlug.Code, recPlug.Body.String())
+	}
+	skillPath := filepath.Join(fakeHome, ".cursor", "skills", "kitatlas", "SKILL.md")
+	if _, err := os.Stat(skillPath); err != nil {
+		t.Fatalf("expected cursor SKILL.md after plug: %v", err)
+	}
+	var plugResp struct {
+		OK    bool         `json:"ok"`
+		State StatePayload `json:"state"`
+	}
+	if err := json.Unmarshal(recPlug.Body.Bytes(), &plugResp); err != nil {
+		t.Fatal(err)
+	}
+	findCursorPlugged := func(st StatePayload) bool {
+		for _, p := range st.PlugStatus {
+			if p.Harness == "cursor" {
+				return p.Plugged
+			}
+		}
+		return false
+	}
+	if !findCursorPlugged(plugResp.State) {
+		t.Fatalf("expected cursor plugged=true after plug")
+	}
+
+	// 2. Unplug Cursor via POST /api/harness/unplug and verify clean removal.
+	recUnplug := doReq(h, http.MethodPost, "/api/harness/unplug", tok, map[string]any{"harness": "cursor"})
+	if recUnplug.Code != http.StatusOK {
+		t.Fatalf("POST /api/harness/unplug failed: %d %s", recUnplug.Code, recUnplug.Body.String())
+	}
+	if _, err := os.Stat(skillPath); !os.IsNotExist(err) {
+		t.Fatalf("expected cursor SKILL.md removed after unplug, err=%v", err)
+	}
+	var unplugResp struct {
+		OK    bool         `json:"ok"`
+		State StatePayload `json:"state"`
+	}
+	if err := json.Unmarshal(recUnplug.Body.Bytes(), &unplugResp); err != nil {
+		t.Fatal(err)
+	}
+	if findCursorPlugged(unplugResp.State) {
+		t.Fatalf("expected cursor plugged=false after unplug")
+	}
+}
+
+func TestConfigWatchDirExpandsTildeAndRejectsMissingDir(t *testing.T) {
+	srv, _ := newTestServer(t, false)
+	tok := srv.Token()
+	fakeHome := t.TempDir()
+	srv.homeDir = fakeHome
+	h := srv.Handler()
+
+	// 1. Non-existent directory must be rejected with 400.
+	recBad := doReq(h, http.MethodPost, "/api/config", tok, map[string]any{
+		"watch_dirs": []map[string]any{
+			{"path": filepath.Join(fakeHome, "does-not-exist"), "kind": "app", "max_depth": 2},
+		},
+	})
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for non-existent watch dir, got %d %s", recBad.Code, recBad.Body.String())
+	}
+
+	// 2. Existing ~/MyTools expands ~ and deduplicates cleanly.
+	myTools := filepath.Join(fakeHome, "MyTools")
+	if err := os.MkdirAll(myTools, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	recOK := doReq(h, http.MethodPost, "/api/config", tok, map[string]any{
+		"watch_dirs": []map[string]any{
+			{"path": "~/MyTools", "kind": "app", "max_depth": 2},
+			{"path": myTools, "kind": "app", "max_depth": 2},
+		},
+	})
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 for ~/MyTools, got %d %s", recOK.Code, recOK.Body.String())
+	}
+	cfg, err := srv.store.LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.WatchDirs) != 1 || filepath.Clean(cfg.WatchDirs[0].Path) != filepath.Clean(myTools) {
+		t.Fatalf("expected single expanded watch dir %q, got %+v", myTools, cfg.WatchDirs)
+	}
+}
+
+func TestStateIncludesPlatformField(t *testing.T) {
+	srv, _ := newTestServer(t, false)
+	tok := srv.Token()
+	rec := doReq(srv.Handler(), http.MethodGet, "/api/state", tok, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/state failed: %d", rec.Code)
+	}
+	var st StatePayload
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Platform != runtime.GOOS {
+		t.Fatalf("expected platform=%q, got %q", runtime.GOOS, st.Platform)
+	}
+}
+
+func TestStateAssetUsageCommandNotShadowedByUsageStats(t *testing.T) {
+	srv, _ := newTestServer(t, false)
+	tok := srv.Token()
+	if err := srv.store.SaveSnapshot([]model.Asset{
+		{
+			ID:      "local:runtime:java",
+			Name:    "Java 17",
+			Kind:    model.KindRuntime,
+			Path:    `D:\jdk17\jdk-17.0.12`,
+			Usage:   `JAVA_HOME=D:\jdk17\jdk-17.0.12 | java -version`,
+			Notes:   "Fixed local JDK 17 runtime",
+			Enabled: true,
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := doReq(srv.Handler(), http.MethodGet, "/api/state", tok, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/state failed: %d", rec.Code)
+	}
+	var raw struct {
+		Assets []map[string]any `json:"assets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if len(raw.Assets) != 1 {
+		t.Fatalf("expected 1 asset, got %d", len(raw.Assets))
+	}
+	usageVal, ok := raw.Assets[0]["usage"].(string)
+	if !ok || usageVal != `JAVA_HOME=D:\jdk17\jdk-17.0.12 | java -version` {
+		t.Fatalf("asset.usage must remain a string command (never shadowed by object), got %T %#v", raw.Assets[0]["usage"], raw.Assets[0]["usage"])
+	}
+	if _, ok := raw.Assets[0]["usage_stats"].(map[string]any); !ok {
+		t.Fatalf("expected usage_stats object on asset JSON, got %#v", raw.Assets[0]["usage_stats"])
+	}
+}
+
+func TestUpstreamIgnoreAndRestoreLifecycle(t *testing.T) {
+	srv, _ := newTestServer(t, false)
+	tok := srv.Token()
+	h := srv.Handler()
+
+	asset := model.Asset{
+		ID:      "antigravity:skill:demo",
+		Name:    "demo",
+		Kind:    model.KindSkill,
+		Path:    filepath.Join(t.TempDir(), "SKILL.md"),
+		Enabled: true,
+	}
+	if err := srv.store.SaveSnapshot([]model.Asset{asset}); err != nil {
+		t.Fatal(err)
+	}
+	// Seed cached upstream update directly in updates_cache.json.
+	cacheJSON := `{"schema_version":1,"last_checked_at":"2026-12-14T10:00:00Z","items":{"antigravity:skill:demo":{"asset_id":"antigravity:skill:demo","asset_name":"demo","provider":"skill-lock","current_ref":"aaa1111","latest_ref":"bbb2222","has_update":true}}}`
+	if err := os.WriteFile(upstream.CachePath(srv.store.HomeDir), []byte(cacheJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Ignore update -> ignored=true, has_update=false.
+	rec1 := doReq(h, http.MethodPost, "/api/updates/ignore", tok, map[string]any{"id": asset.ID, "ignore": true})
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("ignore=true failed: %d %s", rec1.Code, rec1.Body.String())
+	}
+	var resp1 struct {
+		State StatePayload `json:"state"`
+	}
+	if err := json.Unmarshal(rec1.Body.Bytes(), &resp1); err != nil {
+		t.Fatal(err)
+	}
+	u1 := resp1.State.Assets[0].Update
+	if u1 == nil || !u1.Ignored || u1.HasUpdate {
+		t.Fatalf("expected ignored=true & has_update=false after ignore, got %+v", u1)
+	}
+
+	// 2. Restore update -> ignored=false, has_update=true.
+	rec2 := doReq(h, http.MethodPost, "/api/updates/ignore", tok, map[string]any{"id": asset.ID, "ignore": false})
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("ignore=false failed: %d %s", rec2.Code, rec2.Body.String())
+	}
+	var resp2 struct {
+		State StatePayload `json:"state"`
+	}
+	if err := json.Unmarshal(rec2.Body.Bytes(), &resp2); err != nil {
+		t.Fatal(err)
+	}
+	u2 := resp2.State.Assets[0].Update
+	if u2 == nil || u2.Ignored || !u2.HasUpdate {
+		t.Fatalf("expected ignored=false & has_update=true after restore, got %+v", u2)
 	}
 }

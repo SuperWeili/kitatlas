@@ -462,7 +462,10 @@ func (s *Server) handleMCPDisableIdle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	msg := fmt.Sprintf("已原地停用 %d 个长期闲置 MCP（每轮释放约 %d tokens，已保留 .kitatlas.bak 备份）", disabledCount, savedTokens)
+	msg := fmt.Sprintf("已原地停用 %d 个长期闲置 MCP（已保留 .kitatlas.bak 备份）", disabledCount)
+	if savedTokens > 0 {
+		msg = fmt.Sprintf("已原地停用 %d 个长期闲置 MCP（每轮释放约 %d tokens，已保留 .kitatlas.bak 备份）", disabledCount, savedTokens)
+	}
 	if len(failed) > 0 {
 		msg += fmt.Sprintf("；%d 项跳过", len(failed))
 	}

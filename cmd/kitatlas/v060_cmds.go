@@ -105,12 +105,18 @@ func cmdUsage(homeOverride string, args []string) int {
 		return 0
 	}
 
+	idleMCPLabel := fmt.Sprintf("%d tokens/turn (%d MCPs)", summary.IdleMCPTokens, summary.IdleMCPCount)
+	if summary.IdleMCPTokens > 0 && summary.IdleMCPUnmeasured > 0 {
+		idleMCPLabel = fmt.Sprintf("%d tokens/turn (%d MCPs, %d unmeasured)", summary.IdleMCPTokens, summary.IdleMCPCount, summary.IdleMCPUnmeasured)
+	} else if summary.IdleMCPTokens == 0 && summary.IdleMCPCount > 0 {
+		idleMCPLabel = fmt.Sprintf("%d idle MCPs (schema unmeasured)", summary.IdleMCPCount)
+	}
 	fmt.Printf("\n  %s  %s\n", cBold(cCyan("KitAtlas Usage & Activity")), cDim(fmt.Sprintf("(%dms, %d logs scanned)", res.DurationMS, res.FilesScanned)))
 	fmt.Printf("  Active (30d): %s / %d   Inactive (%dd+): %s   Idle MCP overhead: %s\n\n",
 		cGreen(fmt.Sprintf("%d", summary.Active30dCount)), summary.TrackedCount,
 		thresh,
 		cYellow(fmt.Sprintf("%d", summary.InactiveCount)),
-		cBold(fmt.Sprintf("%d tokens/turn (%d MCPs)", summary.IdleMCPTokens, summary.IdleMCPCount)),
+		cBold(idleMCPLabel),
 	)
 	for _, it := range items {
 		idleStr := "never"

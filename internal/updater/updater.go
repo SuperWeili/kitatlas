@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/SuperWeili/kitatlas/internal/sysprobe"
 )
 
 const (
@@ -318,7 +320,7 @@ func normalizeOpts(opts Options) Options {
 	}
 	if opts.HTTPClient == nil {
 		tr := http.DefaultTransport.(*http.Transport).Clone()
-		tr.Proxy = http.ProxyFromEnvironment
+		tr.Proxy = sysprobe.ResolveHTTPProxy
 		tr.TLSHandshakeTimeout = 15 * time.Second
 		tr.ResponseHeaderTimeout = 20 * time.Second
 		opts.HTTPClient = &http.Client{

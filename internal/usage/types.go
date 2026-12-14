@@ -3,7 +3,7 @@ package usage
 import "time"
 
 const (
-	CacheSchemaVersion = 2
+	CacheSchemaVersion = 3
 
 	StatusFrequent = "frequent" // High activity: >=10 calls in 30d or >=5 distinct sessions
 	StatusRecent   = "recent"   // Used within the last 7 days
@@ -43,6 +43,7 @@ type FileCursor struct {
 type UsageCache struct {
 	SchemaVersion int                       `json:"schema_version"`
 	UpdatedAt     string                    `json:"updated_at"`
+	TrackedAssets int                       `json:"tracked_assets,omitempty"`
 	Cursors       map[string]FileCursor     `json:"cursors"`
 	DailyBuckets  map[string]map[string]int `json:"daily_buckets,omitempty"` // asset_id -> YYYY-MM-DD -> count
 	SessionsSeen  map[string][]string       `json:"sessions_seen,omitempty"` // asset_id -> deduped short session ids
@@ -69,6 +70,7 @@ type ActivitySummary struct {
 	NeverUsedCount    int             `json:"never_used_count"`
 	IdleMCPCount      int             `json:"idle_mcp_count"`
 	IdleMCPTokens     int             `json:"idle_mcp_tokens"`
+	IdleMCPUnmeasured int             `json:"idle_mcp_unmeasured,omitempty"`
 	ReclaimableBytes  int64           `json:"reclaimable_bytes"`
 	IdleMCPIDs        []string        `json:"idle_mcp_ids,omitempty"`
 	Buckets           ActivityBuckets `json:"buckets"`
@@ -95,8 +97,9 @@ type RefreshOptions struct {
 
 // RefreshResult reports work done during an incremental usage refresh pass.
 type RefreshResult struct {
-	FilesScanned int
-	EventsAdded  int
-	HasMore      bool
-	DurationMS   int64
+	FilesScanned    int
+	EventsAdded     int
+	HasMore         bool
+	InitialBackfill bool
+	DurationMS      int64
 }

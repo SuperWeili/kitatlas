@@ -25,9 +25,11 @@ const (
 )
 
 var (
-	cacheMu    sync.Mutex
-	refreshMu  sync.Mutex
-	refreshing atomic.Bool
+	cacheMu       sync.Mutex
+	refreshMu     sync.Mutex
+	refreshing    atomic.Bool
+	refreshWaitMu sync.Mutex
+	refreshDone   chan struct{}
 )
 
 // CachePath returns $KITATLAS_HOME/usage_cache.json.
@@ -140,6 +142,10 @@ func loadCacheLocked(homeDir string) (*UsageCache, error) {
 	if err := json.Unmarshal(data, c); err != nil || c.SchemaVersion != CacheSchemaVersion {
 		return newEmptyCache(), nil
 	}
+	// Self-heal caches poisoned by an empty-asset scan (cursors advanced to EOF with 0 tracked assets).
+	if c.TrackedAssets == 0 && len(c.Cursors) > 0 {
+		return newEmptyCache(), nil
+	}
 	ensureCacheMaps(c)
 	return c, nil
 }
@@ -187,6 +193,14 @@ func RefreshSync(opts RefreshOptions, assets []model.Asset) (*UsageCache, Refres
 	defer refreshMu.Unlock()
 
 	start := time.Now()
+	// Never scan or advance transcript cursors with an empty asset catalog (prevents cold-start EOF poisoning).
+	if len(assets) == 0 {
+		cacheMu.Lock()
+		c, err := loadCacheLocked(opts.HomeDir)
+		cacheMu.Unlock()
+		return c, RefreshResult{DurationMS: time.Since(start).Milliseconds()}, err
+	}
+
 	now := opts.Now
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -213,6 +227,7 @@ func RefreshSync(opts RefreshOptions, assets []model.Asset) (*UsageCache, Refres
 		cacheMu.Unlock()
 		return nil, RefreshResult{}, err
 	}
+	wasEmpty := c.UpdatedAt == ""
 	// Snapshot existing cursors so file I/O happens outside cacheMu.
 	prevCursors := make(map[string]FileCursor, len(c.Cursors))
 	for k, v := range c.Cursors {
@@ -338,10 +353,13 @@ func RefreshSync(opts RefreshOptions, assets []model.Asset) (*UsageCache, Refres
 		applyEventToCache(c, ev, now)
 	}
 	res.EventsAdded = len(allEvents)
+	res.InitialBackfill = wasEmpty
+	c.TrackedAssets = len(assets)
 	pruneOldDailyBuckets(c, now)
 	recomputeAllStats(c, assets, opts.IdleThresholdDays, now)
 
-	if len(updatedCursors) > 0 || len(staleCursors) > 0 || len(allEvents) > 0 || c.UpdatedAt == "" {
+	// Avoid writing usage_cache.json on tiny non-tool chat appends (<64 KiB) to keep live polling zero-churn.
+	if len(allEvents) > 0 || len(staleCursors) > 0 || wasEmpty || totalBytes >= 64*1024 {
 		_ = saveCacheLocked(opts.HomeDir, c)
 	}
 
@@ -350,21 +368,46 @@ func RefreshSync(opts RefreshOptions, assets []model.Asset) (*UsageCache, Refres
 }
 
 // RefreshAsync launches a single-flight background incremental scan (Stale-While-Revalidate).
-// If another scan is already running, it returns false immediately without blocking.
+// If another scan is already running or assets is empty, it returns false immediately without blocking.
 func RefreshAsync(opts RefreshOptions, assets []model.Asset, onUpdated func()) bool {
-	if !refreshing.CompareAndSwap(false, true) {
-		return false
+	started, _ := RefreshAsyncWithDone(opts, assets, onUpdated)
+	return started
+}
+
+// RefreshAsyncWithDone launches (or joins) a single-flight background incremental scan and returns
+// a channel closed when the active scan finishes so callers can optionally wait a short bounded window.
+func RefreshAsyncWithDone(opts RefreshOptions, assets []model.Asset, onUpdated func()) (bool, <-chan struct{}) {
+	if len(assets) == 0 {
+		return false, nil
 	}
+	refreshWaitMu.Lock()
+	if !refreshing.CompareAndSwap(false, true) {
+		done := refreshDone
+		refreshWaitMu.Unlock()
+		return false, done
+	}
+	done := make(chan struct{})
+	refreshDone = done
+	refreshWaitMu.Unlock()
+
 	assetsCopy := make([]model.Asset, len(assets))
 	copy(assetsCopy, assets)
 	go func() {
-		defer refreshing.Store(false)
+		defer func() {
+			refreshWaitMu.Lock()
+			refreshing.Store(false)
+			if refreshDone == done {
+				refreshDone = nil
+			}
+			close(done)
+			refreshWaitMu.Unlock()
+		}()
 		_, res, err := RefreshSync(opts, assetsCopy)
-		if err == nil && (res.EventsAdded > 0 || res.FilesScanned > 0) && onUpdated != nil {
+		if err == nil && (res.EventsAdded > 0 || res.InitialBackfill) && onUpdated != nil {
 			onUpdated()
 		}
 	}()
-	return true
+	return true, done
 }
 
 func scanHookShardIncremental(path string, startOffset int64, matcher *AssetMatcher) (int64, int64, []observedEvent, error) {
@@ -699,7 +742,11 @@ func ComputeActivitySummaryFromMap(c *UsageCache, pre map[string]AssetUsage, ass
 			}
 			if a.Kind == model.KindMCP && a.Enabled {
 				sum.IdleMCPCount++
-				sum.IdleMCPTokens += a.EstimatedTokens
+				if a.EstimatedTokens > 0 {
+					sum.IdleMCPTokens += a.EstimatedTokens
+				} else {
+					sum.IdleMCPUnmeasured++
+				}
 				sum.IdleMCPIDs = append(sum.IdleMCPIDs, a.ID)
 			}
 		}

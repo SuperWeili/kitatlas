@@ -46,6 +46,7 @@ function cacheDir() {
 }
 
 let cachedWinProxy;
+let cachedMacProxy;
 let warnedUnsupportedProxy = false;
 
 function normalizeProxyURL(raw) {
@@ -117,6 +118,49 @@ function readWindowsSystemProxy() {
   return cachedWinProxy;
 }
 
+function readMacSystemProxy() {
+  if (cachedMacProxy !== undefined) return cachedMacProxy;
+  cachedMacProxy = { url: null, override: '' };
+  if (process.platform !== 'darwin') return cachedMacProxy;
+  try {
+    const res = spawnSync('scutil', ['--proxy'], { encoding: 'utf8', timeout: 2000 });
+    if (res.status !== 0 || !res.stdout) return cachedMacProxy;
+    const kv = {};
+    const exceptions = [];
+    let inExc = false;
+    for (const rawLine of res.stdout.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (inExc) {
+        if (line === '}') { inExc = false; continue; }
+        const idx = line.indexOf(':');
+        if (idx > 0) {
+          const rule = line.slice(idx + 1).trim();
+          if (rule) exceptions.push(rule);
+        }
+        continue;
+      }
+      const idx = line.indexOf(':');
+      if (idx <= 0) continue;
+      const k = line.slice(0, idx).trim();
+      const v = line.slice(idx + 1).trim();
+      if (k === 'ExceptionsList' && v.includes('<array>')) { inExc = true; continue; }
+      kv[k] = v;
+    }
+    let raw = '';
+    if (kv.HTTPSEnable === '1' && kv.HTTPSProxy) {
+      raw = kv.HTTPSProxy + (kv.HTTPSPort && kv.HTTPSPort !== '0' ? `:${kv.HTTPSPort}` : '');
+    } else if (kv.HTTPEnable === '1' && kv.HTTPProxy) {
+      raw = kv.HTTPProxy + (kv.HTTPPort && kv.HTTPPort !== '0' ? `:${kv.HTTPPort}` : '');
+    }
+    cachedMacProxy = {
+      url: normalizeProxyURL(raw),
+      override: exceptions.join(',')
+    };
+  } catch {}
+  return cachedMacProxy;
+}
+
 function resolveProxyURL(targetURL) {
   let host = '';
   try { host = new URL(targetURL).hostname; } catch { return null; }
@@ -131,6 +175,10 @@ function resolveProxyURL(targetURL) {
   const win = readWindowsSystemProxy();
   if (win.url && !hostMatchesBypass(host, win.override, ';')) {
     return win.url;
+  }
+  const mac = readMacSystemProxy();
+  if (mac.url && !hostMatchesBypass(host, mac.override, ',')) {
+    return mac.url;
   }
   return null;
 }

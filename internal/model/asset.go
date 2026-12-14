@@ -62,6 +62,9 @@ type Asset struct {
 	EnvKeys         []string       `json:"env_keys,omitempty"` // Keys ONLY; values are never stored.
 	Endpoints       []string       `json:"endpoints,omitempty"`
 	EstimatedTokens int            `json:"estimated_tokens,omitempty"`
+	SchemaTokens    int            `json:"schema_tokens,omitempty"` // Full JSON tool schemas + instructions token count (measured from local cache).
+	ToolCount       int            `json:"tool_count,omitempty"`    // Exact MCP tool count discovered from local schema cache.
+	TokenSource     string         `json:"token_source,omitempty"`  // "measured_lazy" | "measured_full" | "unmeasured"
 	Bytes           int64          `json:"bytes,omitempty"`
 	Health          string         `json:"health,omitempty"` // "ok" | "missing_path" | "warning"
 	Ext             map[string]any `json:"ext,omitempty"`    // Reserved for future external extensions.

@@ -27,6 +27,7 @@ type AssetMatcher struct {
 	pluginDirs    []string          // sorted longest-first
 	mcpNameToIDs  map[string][]string
 	cliExeToID    map[string]string
+	symlinkCache  map[string]string // raw normalized path -> resolved real normalized path (macOS/Linux symlinks)
 }
 
 // IsSelfKitAtlasAsset reports whether an asset represents KitAtlas itself and should be
@@ -73,26 +74,50 @@ func NewAssetMatcher(assets []model.Asset) *AssetMatcher {
 		pluginDirToID: make(map[string]string),
 		mcpNameToIDs:  make(map[string][]string),
 		cliExeToID:    make(map[string]string),
+		symlinkCache:  make(map[string]string),
+	}
+	registerSkillPath := func(rawPath, id string) {
+		np := normSlashPath(rawPath)
+		if np == "" {
+			return
+		}
+		m.skillFileToID[np] = id
+		dir := np
+		if strings.HasSuffix(dir, "/skill.md") {
+			dir = strings.TrimSuffix(dir, "skill.md")
+		} else if !strings.HasSuffix(dir, "/") {
+			dir += "/"
+		}
+		if dir != "" && dir != "/" {
+			if _, exists := m.skillDirToID[dir]; !exists {
+				m.skillDirToID[dir] = id
+				m.skillDirs = append(m.skillDirs, dir)
+			}
+		}
+	}
+	registerPluginDir := func(rawPath, id string) {
+		np := normSlashPath(rawPath)
+		if np == "" {
+			return
+		}
+		dir := np
+		if !strings.HasSuffix(dir, "/") {
+			dir += "/"
+		}
+		if dir != "/" {
+			if _, exists := m.pluginDirToID[dir]; !exists {
+				m.pluginDirToID[dir] = id
+				m.pluginDirs = append(m.pluginDirs, dir)
+			}
+		}
 	}
 	var cliAssets []model.Asset
 	for _, a := range assets {
 		switch a.Kind {
 		case model.KindSkill:
-			np := normSlashPath(a.Path)
-			if np != "" {
-				m.skillFileToID[np] = a.ID
-				dir := np
-				if strings.HasSuffix(dir, "/skill.md") {
-					dir = strings.TrimSuffix(dir, "skill.md")
-				} else if !strings.HasSuffix(dir, "/") {
-					dir += "/"
-				}
-				if dir != "" && dir != "/" {
-					if _, exists := m.skillDirToID[dir]; !exists {
-						m.skillDirToID[dir] = a.ID
-						m.skillDirs = append(m.skillDirs, dir)
-					}
-				}
+			registerSkillPath(a.Path, a.ID)
+			if realPath, err := filepath.EvalSymlinks(a.Path); err == nil && realPath != "" {
+				registerSkillPath(realPath, a.ID)
 			}
 			sname := strings.ToLower(strings.TrimSpace(a.Name))
 			if sname != "" && sname != "kitatlas" {
@@ -107,19 +132,9 @@ func NewAssetMatcher(assets []model.Asset) *AssetMatcher {
 			if IsSelfKitAtlasAsset(a) {
 				continue
 			}
-			np := normSlashPath(a.Path)
-			if np == "" {
-				continue
-			}
-			dir := np
-			if !strings.HasSuffix(dir, "/") {
-				dir += "/"
-			}
-			if dir != "/" {
-				if _, exists := m.pluginDirToID[dir]; !exists {
-					m.pluginDirToID[dir] = a.ID
-					m.pluginDirs = append(m.pluginDirs, dir)
-				}
+			registerPluginDir(a.Path, a.ID)
+			if realPath, err := filepath.EvalSymlinks(a.Path); err == nil && realPath != "" {
+				registerPluginDir(realPath, a.ID)
 			}
 
 		case model.KindMCP:
@@ -197,8 +212,28 @@ func (m *AssetMatcher) MatchPathAssets(rawPath string) []string {
 	if np == "" {
 		return nil
 	}
+	ids := m.matchNormalizedPathAssets(np)
+	if len(ids) > 0 {
+		return ids
+	}
+	// Resolve macOS/Linux symlinks lazily (e.g. /var -> /private/var or symlinked skill folders) with caching.
+	realNP, cached := m.symlinkCache[np]
+	if !cached {
+		cleaned := strings.TrimSpace(strings.Trim(rawPath, `"'`))
+		if resolved, err := filepath.EvalSymlinks(cleaned); err == nil && resolved != "" {
+			realNP = normSlashPath(resolved)
+		}
+		m.symlinkCache[np] = realNP
+	}
+	if realNP != "" && realNP != np {
+		return m.matchNormalizedPathAssets(realNP)
+	}
+	return nil
+}
+
+func (m *AssetMatcher) matchNormalizedPathAssets(np string) []string {
 	var ids []string
-	if sid := m.MatchSkillPath(rawPath); sid != "" {
+	if sid := m.MatchSkillPath(np); sid != "" {
 		ids = append(ids, sid)
 	}
 	for _, pdir := range m.pluginDirs {
@@ -369,6 +404,16 @@ func cleanExeToken(token string) string {
 
 func extractPrimaryExeNames(a model.Asset) []string {
 	var out []string
+	// For curated auto-probed local runtimes/CLIs (e.g. local:runtime:pnpm, local:app:brew, local:runtime:python3),
+	// preserve the canonical command token from a.ID even when macOS Homebrew/nvm EvalSymlinks resolves
+	// the binary path to a versioned or .cjs/.js target (e.g. pnpm.cjs, python3.12).
+	if a.Source == "auto" && a.Harness == "local" {
+		if idx := strings.LastIndexByte(a.ID, ':'); idx >= 0 && idx+1 < len(a.ID) {
+			if tok := cleanExeToken(a.ID[idx+1:]); tok != "" && !strings.Contains(tok, ".") {
+				out = appendUniqueStr(out, tok)
+			}
+		}
+	}
 	if p := strings.TrimSpace(a.Path); p != "" {
 		base := cleanExeToken(p)
 		if base != "" && !strings.Contains(base, ".") {
@@ -487,16 +532,37 @@ func DiscoverTranscriptFiles(userHome string) []transcriptFile {
 	}
 	var out []transcriptFile
 
-	// 1. Antigravity: ~/.gemini/antigravity/brain/<convID>/.system_generated/logs/transcript.jsonl
+	// 1. Antigravity: <appDataDir>/brain/<convID>/.system_generated/logs/transcript.jsonl
+	// Honors ANTIGRAVITY_APP_DATA_DIR when scanning the live OS home (or when it resides under userHome)
+	// and always checks <userHome>/.gemini/antigravity/brain.
 	// Strictly skips transcript_full.jsonl and scratch/media folders.
-	agyBrain := filepath.Join(userHome, ".gemini", "antigravity", "brain")
-	if entries, err := os.ReadDir(agyBrain); err == nil {
+	var agyBrains []string
+	if appData := strings.TrimSpace(os.Getenv("ANTIGRAVITY_APP_DATA_DIR")); appData != "" {
+		realHome, _ := os.UserHomeDir()
+		uNorm := normSlashPath(userHome)
+		aNorm := normSlashPath(appData)
+		if realHome == "" || uNorm == normSlashPath(realHome) || aNorm == uNorm || strings.HasPrefix(aNorm, uNorm+"/") {
+			agyBrains = append(agyBrains, filepath.Join(appData, "brain"))
+		}
+	}
+	agyBrains = append(agyBrains, filepath.Join(userHome, ".gemini", "antigravity", "brain"))
+	seenPaths := make(map[string]bool)
+	for _, agyBrain := range agyBrains {
+		entries, err := os.ReadDir(agyBrain)
+		if err != nil {
+			continue
+		}
 		for _, e := range entries {
 			if !e.IsDir() {
 				continue
 			}
 			p := filepath.Join(agyBrain, e.Name(), ".system_generated", "logs", "transcript.jsonl")
+			key := normSlashPath(p)
+			if seenPaths[key] {
+				continue
+			}
 			if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Size() > 0 {
+				seenPaths[key] = true
 				out = append(out, transcriptFile{
 					Path:      p,
 					SessionID: canonicalSessionHash("antigravity", e.Name()),

@@ -1,6 +1,6 @@
 {
   "name": "kitatlas",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Never lose track of what your AI installed — local-first AI install manager & asset atlas.",
   "license": "MIT",
   "repository": {

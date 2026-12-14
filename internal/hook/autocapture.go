@@ -280,6 +280,9 @@ func resolveCapturedPath(det Detection, homeDir string) (string, string) {
 	if nvmLink := strings.TrimSpace(os.Getenv("NVM_SYMLINK")); nvmLink != "" {
 		probeDirs = append(probeDirs, nvmLink)
 	}
+	if runtime.GOOS != "windows" {
+		probeDirs = append(probeDirs, "/opt/homebrew/bin", "/usr/local/bin")
+	}
 
 	exts := []string{""}
 	if runtime.GOOS == "windows" {
@@ -291,6 +294,33 @@ func resolveCapturedPath(det Detection, homeDir string) (string, string) {
 				cand := filepath.Join(dir, c+ext)
 				if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
 					return cand, ""
+				}
+			}
+		}
+	}
+	// macOS Homebrew cask / GUI .app fallback (/Applications/<Name>.app and ~/Applications/<Name>.app).
+	if runtime.GOOS == "darwin" {
+		appDirs := []string{"/Applications"}
+		if homeDir != "" {
+			appDirs = append(appDirs, filepath.Join(homeDir, "Applications"))
+		}
+		for _, dir := range appDirs {
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				continue
+			}
+			for _, e := range entries {
+				if !e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".app") {
+					continue
+				}
+				stem := strings.ToLower(strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())))
+				compactStem := strings.NewReplacer(" ", "", "-", "", "_", "").Replace(stem)
+				for _, c := range cands {
+					compactC := strings.NewReplacer(" ", "", "-", "", "_", "").Replace(c)
+					if stem == c || compactStem == compactC {
+						appPath := filepath.Join(dir, e.Name())
+						return appPath, appPath
+					}
 				}
 			}
 		}
@@ -356,6 +386,18 @@ func findMainExecutableInDir(root, hintName string) string {
 			depth = strings.Count(rel, string(filepath.Separator)) + 1
 		}
 		if d.IsDir() {
+			if depth > 0 && strings.HasSuffix(strings.ToLower(d.Name()), ".app") {
+				stem := strings.ToLower(strings.TrimSuffix(d.Name(), filepath.Ext(d.Name())))
+				score := 12 - depth
+				if lowHint != "" && (stem == lowHint || strings.Contains(stem, lowHint) || strings.Contains(lowHint, stem)) {
+					score += 20
+				}
+				if score > bestScore {
+					bestScore = score
+					best = p
+				}
+				return filepath.SkipDir
+			}
 			if depth > 2 {
 				return filepath.SkipDir
 			}
@@ -366,8 +408,15 @@ func findMainExecutableInDir(root, hintName string) string {
 			if ext != ".exe" && ext != ".cmd" && ext != ".bat" {
 				return nil
 			}
-		} else if ext != "" && ext != ".sh" && ext != ".appimage" {
-			return nil
+		} else {
+			if ext != "" && ext != ".sh" && ext != ".appimage" {
+				return nil
+			}
+			if ext == "" {
+				if fi, ierr := d.Info(); ierr != nil || fi.Mode()&0o111 == 0 {
+					return nil
+				}
+			}
 		}
 		low := strings.ToLower(d.Name())
 		if strings.HasPrefix(low, "unins") || strings.Contains(low, "uninstall") || strings.Contains(low, "crashpad") || strings.Contains(low, "vc_redist") {

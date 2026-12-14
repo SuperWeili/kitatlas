@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode/utf8"
 
@@ -63,6 +64,34 @@ func (watchDirsScanner) Scan(ctx context.Context, opts Options) ([]model.Asset, 
 				if depth > 0 && (ignores[strings.ToLower(d.Name())] || strings.HasPrefix(d.Name(), ".")) {
 					return filepath.SkipDir
 				}
+				// Recognize macOS .app application bundles as single apps instead of recursing into Contents/.
+				if depth > 0 && strings.HasSuffix(strings.ToLower(d.Name()), ".app") {
+					if !isNoiseExecutable(d.Name()) {
+						name := strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
+						quotedPath := p
+						if strings.ContainsAny(p, " \t") {
+							quotedPath = `"` + p + `"`
+						}
+						kind := wd.Kind
+						if kind == "" {
+							kind = model.KindApp
+						}
+						assets = append(assets, model.Asset{
+							ID:      model.MakeID("local", kind, name),
+							Name:    name,
+							Kind:    kind,
+							Source:  "auto",
+							Harness: "local",
+							Scope:   "global",
+							Path:    p,
+							Enabled: true,
+							Summary: "macOS application in " + filepath.Base(root),
+							Usage:   "open " + quotedPath,
+							Tags:    []string{string(kind), "app"},
+						})
+					}
+					return filepath.SkipDir
+				}
 				if depth > maxDepth {
 					return filepath.SkipDir
 				}
@@ -79,6 +108,13 @@ func (watchDirsScanner) Scan(ctx context.Context, opts Options) ([]model.Asset, 
 			kind := wd.Kind
 			runner, isScript := scriptExts[ext]
 			isApp := appExts[ext]
+			var info fs.FileInfo
+			if !isScript && !isApp && runtime.GOOS != "windows" && ext == "" {
+				if fi, ierr := d.Info(); ierr == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
+					info = fi
+					isApp = true
+				}
+			}
 			if !isScript && !isApp {
 				return nil
 			}
@@ -107,10 +143,16 @@ func (watchDirsScanner) Scan(ctx context.Context, opts Options) ([]model.Asset, 
 					summary = c
 				}
 			}
-			info, _ := d.Info()
+			if info == nil {
+				info, _ = d.Info()
+			}
 			var size int64
 			if info != nil {
 				size = info.Size()
+			}
+			tags := []string{string(kind)}
+			if extTag := strings.TrimPrefix(ext, "."); extTag != "" {
+				tags = append(tags, extTag)
 			}
 			assets = append(assets, model.Asset{
 				ID:      model.MakeID("local", kind, name),
@@ -123,7 +165,7 @@ func (watchDirsScanner) Scan(ctx context.Context, opts Options) ([]model.Asset, 
 				Enabled: true,
 				Summary: summary,
 				Usage:   usage,
-				Tags:    []string{string(kind), strings.TrimPrefix(ext, ".")},
+				Tags:    tags,
 				Bytes:   size,
 			})
 			return nil

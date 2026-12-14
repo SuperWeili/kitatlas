@@ -192,7 +192,7 @@ type AssetView struct {
 	UninstallAction string               `json:"uninstall_action,omitempty"`
 	BlockReason     string               `json:"block_reason,omitempty"`
 	BlockReasonEN   string               `json:"block_reason_en,omitempty"`
-	Usage           *usage.AssetUsage    `json:"usage,omitempty"`
+	UsageStats      *usage.AssetUsage    `json:"usage_stats,omitempty"`
 	Update          *upstream.UpdateInfo `json:"update,omitempty"`
 }
 
@@ -273,19 +273,21 @@ type Server struct {
 	upstreamApplyFn func(ctx context.Context, opts upstream.CheckOptions, a model.Asset, info upstream.UpdateInfo) (upstream.ApplyResult, error)
 	homeDir         string
 
-	stateCacheValid bool
-	stateCacheRev   string
-	stateCacheAt    time.Time
-	stateCache      StatePayload
-	sizeGen         atomic.Int64
-	usageGen        atomic.Int64
-	updateGen       atomic.Int64
-	autoUpChecking  atomic.Bool
+	stateCacheValid    bool
+	stateCacheRev      string
+	stateCacheAt       time.Time
+	stateCache         StatePayload
+	sizeGen            atomic.Int64
+	usageGen           atomic.Int64
+	updateGen          atomic.Int64
+	autoUpChecking     atomic.Bool
+	lastUsageCheckNano atomic.Int64
 }
 
 // StatePayload is the unified initial/refreshed state snapshot returned by GET /api/state and mutations.
 type StatePayload struct {
 	Version           string                        `json:"version"`
+	Platform          string                        `json:"platform"`
 	RepoURL           string                        `json:"repo_url"`
 	ReleasesURL       string                        `json:"releases_url"`
 	IssuesURL         string                        `json:"issues_url"`
@@ -325,7 +327,7 @@ func NewServer(opts Options) (*Server, error) {
 		}
 	}
 	if strings.TrimSpace(opts.Version) == "" {
-		opts.Version = "0.6.0"
+		opts.Version = "0.6.1"
 	}
 	if opts.Stdout == nil {
 		opts.Stdout = os.Stdout
@@ -373,7 +375,8 @@ func (s *Server) Warmup(ctx context.Context) {
 		return
 	}
 	// Populate the first-frame state micro-cache FIRST before housekeeping sweeps.
-	_, _ = s.buildState(ctx, false)
+	// Allow initial auto-scan on a brand-new machine so historical usage backfill never sees 0 assets.
+	_, _ = s.buildState(ctx, !s.opts.SkipAutoScan)
 	upstream.PruneStaleStagingDirs(s.store.HomeDir, time.Hour)
 	upstream.PruneUpdateBackups(s.store.HomeDir, upstream.DefaultBackupMaxAge, upstream.DefaultBackupMaxCount)
 }
@@ -424,6 +427,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/action/terminal", s.requireAuth(s.handleActionTerminal))
 	mux.HandleFunc("/api/cleanup/stale", s.requireAuth(s.handleCleanupStale))
 	mux.HandleFunc("/api/harness/plug", s.requireAuth(s.handleHarnessPlug))
+	mux.HandleFunc("/api/harness/unplug", s.requireAuth(s.handleHarnessUnplug))
 	mux.HandleFunc("/api/uninstall/plan", s.requireAuth(s.handleUninstallPlan))
 	mux.HandleFunc("/api/uninstall", s.requireAuth(s.handleUninstall))
 	mux.HandleFunc("/api/history", s.requireAuth(s.handleHistory))
@@ -581,10 +585,21 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		return
 	}
+	touchUsage := r.URL.Query().Get("touch_usage") == "1"
+	minInterval := 2500 * time.Millisecond
+	if touchUsage {
+		minInterval = 0
+	}
+	scanningUsage := s.maybeRefreshUsage(minInterval, 40*time.Millisecond)
+
 	if ifRev := strings.TrimSpace(r.URL.Query().Get("if_rev")); ifRev != "" {
 		curRev := s.storeRevision()
 		if curRev == ifRev {
-			writeJSON(w, http.StatusOK, map[string]any{"unchanged": true, "store_revision": curRev})
+			writeJSON(w, http.StatusOK, map[string]any{
+				"unchanged":      true,
+				"store_revision": curRev,
+				"scanning_usage": scanningUsage,
+			})
 			return
 		}
 	}
@@ -594,6 +609,66 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, state)
+}
+
+// maybeRefreshUsage triggers a bounded, single-flight incremental usage scan outside the if_rev
+// early-return path so live tool calls appear automatically without manual refreshes.
+// Regular incremental passes take ~1-5ms and finish within maxWait; heavy cold backfills exit
+// at maxWait cleanly and report scanning=true so the UI fast-polls until completion.
+func (s *Server) maybeRefreshUsage(minInterval, maxWait time.Duration) bool {
+	if s.opts.SkipLiveProbes {
+		return false
+	}
+	nowNano := time.Now().UnixNano()
+	if minInterval > 0 && !usage.IsRefreshing() {
+		if prev := s.lastUsageCheckNano.Load(); prev > 0 && nowNano-prev < minInterval.Nanoseconds() {
+			return false
+		}
+	}
+
+	var assets []model.Asset
+	idleDays := 30
+	s.mu.Lock()
+	if s.stateCacheValid && len(s.stateCache.Assets) > 0 {
+		assets = make([]model.Asset, len(s.stateCache.Assets))
+		for i, av := range s.stateCache.Assets {
+			assets[i] = av.Asset
+		}
+		idleDays = s.stateCache.Config.EffectiveIdleThresholdDays()
+	} else {
+		if loaded, err := s.store.LoadAll(); err == nil {
+			assets = loaded
+		}
+		if cfg, err := s.store.LoadConfig(); err == nil {
+			idleDays = cfg.EffectiveIdleThresholdDays()
+		}
+	}
+	s.mu.Unlock()
+
+	if len(assets) == 0 {
+		return false
+	}
+	s.lastUsageCheckNano.Store(nowNano)
+
+	_, done := usage.RefreshAsyncWithDone(usage.RefreshOptions{
+		HomeDir:           s.store.HomeDir,
+		UserHomeDir:       s.homeDir,
+		IdleThresholdDays: idleDays,
+	}, assets, func() {
+		s.usageGen.Add(1)
+		s.invalidateStateCache()
+	})
+	if done != nil && maxWait > 0 {
+		timer := time.NewTimer(maxWait)
+		defer timer.Stop()
+		select {
+		case <-done:
+			return false
+		case <-timer.C:
+			return usage.IsRefreshing()
+		}
+	}
+	return usage.IsRefreshing()
 }
 
 func (s *Server) storeRevision() string {
@@ -1222,7 +1297,12 @@ func (s *Server) handleHarnessPlug(w http.ResponseWriter, r *http.Request) {
 		}
 		allActions = append(allActions, acts...)
 	}
-	state, err := s.buildStateLocked(s.opts.WorkspaceDir)
+	wsDir := s.resolveWorkspace("")
+	if !s.opts.SkipAutoScan {
+		_, _ = s.runScanLocked(r.Context(), wsDir)
+	}
+	s.invalidateStateCacheLocked()
+	state, err := s.buildStateLocked(wsDir)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
@@ -1231,6 +1311,63 @@ func (s *Server) handleHarnessPlug(w http.ResponseWriter, r *http.Request) {
 		"ok":      true,
 		"actions": allActions,
 		"message": fmt.Sprintf("已为 %s 开启自动记录", req.Harness),
+		"state":   state,
+	})
+}
+
+func (s *Server) handleHarnessUnplug(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	var req struct {
+		Harness string `json:"harness"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	adapters, err := adapter.Resolve(req.Harness)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	plugOpts := adapter.PlugOptions{
+		HomeDir:   s.homeDir,
+		StoreHome: s.store.HomeDir,
+		Version:   s.opts.Version,
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var allActions []adapter.Action
+	for _, ad := range adapters {
+		acts, uerr := ad.Unplug(plugOpts)
+		if uerr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": uerr.Error()})
+			return
+		}
+		allActions = append(allActions, acts...)
+	}
+	wsDir := s.resolveWorkspace("")
+	if !s.opts.SkipAutoScan {
+		_, _ = s.runScanLocked(r.Context(), wsDir)
+	}
+	s.invalidateStateCacheLocked()
+	state, err := s.buildStateLocked(wsDir)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	msg := fmt.Sprintf("已取消 %s 自动记录接入（本地档案不受影响）", req.Harness)
+	if strings.EqualFold(strings.TrimSpace(req.Harness), "antigravity") {
+		msg = "已移除 Antigravity 插件目录（重启/重载后侧边栏不再显示，本地档案已完整保留）"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"actions": allActions,
+		"message": msg,
 		"state":   state,
 	})
 }
@@ -1271,12 +1408,36 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	cur, err := s.store.LoadConfig()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+
+	existingWatch := make(map[string]bool, len(cur.WatchDirs))
+	for _, wd := range cur.WatchDirs {
+		if k := sysprobe.NormKey(wd.Path); k != "" {
+			existingWatch[k] = true
+		}
+	}
+
 	cleanDirs := make([]model.WatchDir, 0, len(req.WatchDirs))
+	seenWatch := make(map[string]bool, len(req.WatchDirs))
 	for _, wd := range req.WatchDirs {
-		p := strings.TrimSpace(wd.Path)
+		p := expandUserHome(strings.TrimSpace(wd.Path), s.homeDir)
 		if p == "" {
 			continue
 		}
+		cleanPath := filepath.Clean(p)
+		key := sysprobe.NormKey(cleanPath)
+		if seenWatch[key] {
+			continue
+		}
+		seenWatch[key] = true
+
 		k := strings.ToLower(strings.TrimSpace(string(wd.Kind)))
 		if k == "" {
 			k = string(model.KindApp)
@@ -1284,6 +1445,17 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		if !model.ValidKind(k) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("invalid watch_dir kind %q", k)})
 			return
+		}
+		if !existingWatch[key] {
+			fi, serr := os.Stat(cleanPath)
+			if serr != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("目录不存在：%s，请检查路径是否正确", cleanPath)})
+				return
+			}
+			if !fi.IsDir() {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("路径不是文件夹：%s", cleanPath)})
+				return
+			}
 		}
 		depth := wd.MaxDepth
 		if depth <= 0 {
@@ -1293,19 +1465,10 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			depth = 5
 		}
 		cleanDirs = append(cleanDirs, model.WatchDir{
-			Path:     filepath.Clean(p),
+			Path:     cleanPath,
 			Kind:     model.AssetKind(k),
 			MaxDepth: depth,
 		})
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	cur, err := s.store.LoadConfig()
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-		return
 	}
 	ignorePatterns := cleanStringSlice(req.IgnorePatterns)
 	if len(ignorePatterns) == 0 {
@@ -1538,7 +1701,9 @@ func (s *Server) buildState(ctx context.Context, allowInitialScan bool) (StatePa
 
 	curRev := s.storeRevision()
 	if s.stateCacheValid && s.stateCacheRev == curRev && time.Since(s.stateCacheAt) < stateMicroCacheTTL {
-		return s.stateCache, nil
+		if !allowInitialScan || s.opts.SkipAutoScan || len(s.stateCache.Assets) > 0 {
+			return s.stateCache, nil
+		}
 	}
 
 	if allowInitialScan && !s.opts.SkipAutoScan {
@@ -1729,7 +1894,11 @@ func (s *Server) buildStateLockedOpts(wsDir string, forceFreshSizes bool) (State
 		canLaunch := false
 		if isSoftware && a.Path != "" && !isHeadlessCLIBinary(a) {
 			ext := strings.ToLower(filepath.Ext(a.Path))
-			if ext == ".exe" || ext == ".bat" || ext == ".cmd" || ext == ".lnk" {
+			if runtime.GOOS == "darwin" && ext == ".app" {
+				if fi, serr := os.Stat(a.Path); serr == nil && fi.IsDir() {
+					canLaunch = true
+				}
+			} else if ext == ".exe" || ext == ".bat" || ext == ".cmd" || ext == ".lnk" {
 				if fi, serr := os.Stat(a.Path); serr == nil && !fi.IsDir() {
 					canLaunch = true
 				}
@@ -1873,7 +2042,7 @@ func (s *Server) buildStateLockedOpts(wsDir string, forceFreshSizes bool) (State
 			UninstallAction: string(plan.Action),
 			BlockReason:     plan.BlockReason,
 			BlockReasonEN:   plan.BlockReasonEN,
-			Usage:           &uCopy,
+			UsageStats:      &uCopy,
 			Update:          upPtr,
 		})
 	}
@@ -1962,26 +2131,31 @@ func (s *Server) buildStateLockedOpts(wsDir string, forceFreshSizes bool) (State
 
 	// Stale-While-Revalidate background triggers (never block cold dashboard open):
 	if !s.opts.SkipLiveProbes {
-		usageStale := usageCache == nil || usageCache.UpdatedAt == ""
-		if !usageStale {
-			if ut, uerr := time.Parse(time.RFC3339, usageCache.UpdatedAt); uerr != nil || time.Since(ut) >= 60*time.Second {
-				usageStale = true
+		if len(assets) > 0 {
+			usageStale := usageCache == nil || usageCache.UpdatedAt == ""
+			if !usageStale {
+				prev := s.lastUsageCheckNano.Load()
+				if prev == 0 || time.Since(time.Unix(0, prev)) >= 2500*time.Millisecond {
+					usageStale = true
+				}
 			}
-		}
-		if usageStale {
-			usage.RefreshAsync(usage.RefreshOptions{
-				HomeDir:           s.store.HomeDir,
-				UserHomeDir:       s.homeDir,
-				IdleThresholdDays: idleDays,
-			}, assets, func() {
-				s.usageGen.Add(1)
-				s.invalidateStateCache()
-			})
+			if usageStale {
+				s.lastUsageCheckNano.Store(time.Now().UnixNano())
+				usage.RefreshAsync(usage.RefreshOptions{
+					HomeDir:           s.store.HomeDir,
+					UserHomeDir:       s.homeDir,
+					IdleThresholdDays: idleDays,
+				}, assets, func() {
+					s.usageGen.Add(1)
+					s.invalidateStateCache()
+				})
+			}
 		}
 		if cfg.AutoCheckUpdates && upstream.ShouldAutoCheck(updateCache, 24*time.Hour) {
 			s.triggerAutoUpstreamCheck(assets)
 		}
 	}
+	actSummary.Scanning = usage.IsRefreshing()
 
 	plugStatus := adapter.InspectStatus(s.homeDir)
 	sort.SliceStable(plugStatus, func(i, j int) bool {
@@ -1999,6 +2173,7 @@ func (s *Server) buildStateLockedOpts(wsDir string, forceFreshSizes bool) (State
 
 	payload := StatePayload{
 		Version:           s.opts.Version,
+		Platform:          runtime.GOOS,
 		RepoURL:           updater.RepoURL,
 		ReleasesURL:       updater.ReleasesURL,
 		IssuesURL:         updater.IssuesURL,
@@ -2022,7 +2197,7 @@ func (s *Server) buildStateLockedOpts(wsDir string, forceFreshSizes bool) (State
 	s.stateCache = payload
 	s.stateCacheRev = payload.StoreRevision
 	s.stateCacheAt = time.Now()
-	s.stateCacheValid = true
+	s.stateCacheValid = len(assets) > 0 || s.opts.SkipAutoScan
 	return payload, nil
 }
 
@@ -2201,6 +2376,20 @@ func ParseSidecarPort(raw string) (int, error) {
 		return 0, fmt.Errorf("invalid sidecar port %q", raw)
 	}
 	return p, nil
+}
+
+func expandUserHome(raw, homeDir string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || homeDir == "" {
+		return s
+	}
+	if s == "~" {
+		return homeDir
+	}
+	if strings.HasPrefix(s, "~/") || strings.HasPrefix(s, `~\`) {
+		return filepath.Join(homeDir, s[2:])
+	}
+	return s
 }
 
 func isHeadlessCLIBinary(a model.Asset) bool {
