@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.6.2] - 2026-12-15
+
+### Changed
+- **Full-Canvas Native Studio UI Redesign (`internal/ui/index.html`)**:
+  - Replaced the card-stacked Bento dashboard layout with a crisp full-canvas hairline workspace (pure light / carbon dark themes) and a sticky single-line top navigation bar compatible with wide desktop browsers, IDE side panes, and `390px` mobile viewports with zero horizontal overflow.
+  - **Storage Panorama Overview**: Unified redundant KPI cards and donut charts into an interactive macOS-inspired segmented storage panorama bar (drive/category switching, hover highlight, click drill-down), a 3-column summary strip, and a single strict vertical seam separating recent installs from Top 5 consumers, directory buckets, and AI auto-record status.
+  - **Precision 4-Column Asset Directories (`Software & Tools`, `MCP Services`, `Skills & Plugins`)**: Eliminated badge clutter in favor of aligned columns for identity (with bespoke minimal vector icons for Go, Git/GitHub CLI, Python, Node.js, Java, Docker, FFmpeg, SQLite, ADB/Phone, and cloud tools), host/source attribution, semantic status/activity/footprint, and direct controls including tactile one-click toggle switches for MCP services.
+  - **MCP Context Summary Strip & Inset Receipts**: Added a live MCP context summary bar above the MCP directory (enabled ratio, honest measured token usage, client breakdown, one-click idle disable) and cleaner inset installation receipt drawers.
+  - **Keyboard-Navigable Command Palette & Copy Polish**: Added `↑`/`↓`/`Enter` navigation to Quick Search (`Ctrl K` / `⌘K`), refined `runtime` labeling to `运行环境` to avoid confusion with process state `运行中`, and aligned `<select>` controls cleanly with search inputs.
+  - Stayed 100% self-contained with zero external CDNs, zero native dialogs, and compressed payload well within the `64 KB` gzip budget (`~39 KB gzip`).
+
 ## [0.6.1] - 2026-12-14
 
 ### Fixed
