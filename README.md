@@ -69,7 +69,7 @@ No more dropping a single `.exe` into the bin and leaving a mess behind. Clickin
 6. Optional `%APPDATA%` / `%LOCALAPPDATA%` cleanup (**unchecked by default** to prevent accidental data loss)
 
 <details>
-<summary><b>Preview: Deep Uninstall Checklist & In-Place MCP Toggle</b></summary>
+<summary><b>Preview: Deep Uninstall Checklist, In-Place MCP Toggle & Cross-Harness Sync</b></summary>
 
 <br />
 
@@ -79,6 +79,10 @@ No more dropping a single `.exe` into the bin and leaving a mess behind. Clickin
 
 <p align="center">
   <img src="./docs/assets/mcp-toggle.png" alt="In-place MCP enable/disable toggle" width="760" />
+</p>
+
+<p align="center">
+  <img src="./docs/assets/cross-harness-sync.png" alt="Cross-harness one-click Skill & MCP sync" width="760" />
 </p>
 
 </details>

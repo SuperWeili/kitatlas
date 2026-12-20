@@ -69,7 +69,7 @@
 6. 可选清理 `%APPDATA%` / `%LOCALAPPDATA%` 数据目录（**默认不勾选**，防止误删个人数据）
 
 <details>
-<summary><b>展开查看：多步彻底卸载清单 & MCP 原地启停界面</b></summary>
+<summary><b>展开查看：多步彻底卸载清单、MCP 原地启停 & 跨端一键同步</b></summary>
 
 <br />
 
@@ -79,6 +79,10 @@
 
 <p align="center">
   <img src="./docs/assets/mcp-toggle.png" alt="MCP 原地启停管理" width="760" />
+</p>
+
+<p align="center">
+  <img src="./docs/assets/cross-harness-sync.png" alt="跨端一键同步 Skill 与 MCP" width="760" />
 </p>
 
 </details>
