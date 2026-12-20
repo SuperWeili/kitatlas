@@ -98,10 +98,11 @@ func Audit(assets []model.Asset) AuditReport {
 				if a.Enabled {
 					ha.MCPTokens += a.EstimatedTokens
 					rep.TotalMCPTokens += a.EstimatedTokens
-					key := strings.ToLower(strings.TrimSpace(a.Name))
+					nameLower := strings.ToLower(strings.TrimSpace(a.Name))
+					key := a.Harness + "|" + nameLower
 					acc, ok := mcpGroups[key]
 					if !ok {
-						acc = &dupAcc{name: key}
+						acc = &dupAcc{name: nameLower}
 						mcpGroups[key] = acc
 					}
 					acc.harnesses = append(acc.harnesses, a.Harness)
@@ -138,17 +139,19 @@ func Audit(assets []model.Asset) AuditReport {
 		if len(acc.harnesses) < 2 {
 			continue
 		}
-		sort.Strings(acc.harnesses)
 		sort.Strings(acc.paths)
 		rep.DuplicateMCPs = append(rep.DuplicateMCPs, DuplicateGroup{
 			Name:      acc.name,
-			Harnesses: acc.harnesses,
+			Harnesses: []string{acc.harnesses[0]},
 			Paths:     acc.paths,
 			Count:     len(acc.harnesses),
 		})
 	}
 	sort.Slice(rep.DuplicateMCPs, func(i, j int) bool {
-		return rep.DuplicateMCPs[i].Name < rep.DuplicateMCPs[j].Name
+		if rep.DuplicateMCPs[i].Name != rep.DuplicateMCPs[j].Name {
+			return rep.DuplicateMCPs[i].Name < rep.DuplicateMCPs[j].Name
+		}
+		return rep.DuplicateMCPs[i].Harnesses[0] < rep.DuplicateMCPs[j].Harnesses[0]
 	})
 
 	for _, acc := range skillGroups {
@@ -164,7 +167,10 @@ func Audit(assets []model.Asset) AuditReport {
 		})
 	}
 	sort.Slice(rep.DuplicateSkills, func(i, j int) bool {
-		return rep.DuplicateSkills[i].Name < rep.DuplicateSkills[j].Name
+		if rep.DuplicateSkills[i].Name != rep.DuplicateSkills[j].Name {
+			return rep.DuplicateSkills[i].Name < rep.DuplicateSkills[j].Name
+		}
+		return rep.DuplicateSkills[i].Harnesses[0] < rep.DuplicateSkills[j].Harnesses[0]
 	})
 
 	if len(rep.OversizedRules) > 0 {
@@ -173,7 +179,7 @@ func Audit(assets []model.Asset) AuditReport {
 	}
 	if len(rep.DuplicateMCPs) > 0 {
 		rep.Recommendations = append(rep.Recommendations,
-			fmt.Sprintf("%d MCP server(s) are duplicated across configs; disable unused copies or scope them per workspace.", len(rep.DuplicateMCPs)))
+			fmt.Sprintf("%d MCP server(s) are duplicated within the same harness; disable unused copies or scope them per workspace.", len(rep.DuplicateMCPs)))
 	}
 	if len(rep.DuplicateSkills) > 0 {
 		rep.Recommendations = append(rep.Recommendations,

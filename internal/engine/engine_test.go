@@ -127,6 +127,15 @@ func TestAuditAndDoctor(t *testing.T) {
 			EstimatedTokens: 1800,
 		},
 		{
+			ID:              "antigravity:mcp:github-workspace",
+			Name:            "github",
+			Kind:            model.KindMCP,
+			Harness:         "antigravity",
+			Path:            filepath.Join(tmp, "ws-mcp.json"),
+			Enabled:         true,
+			EstimatedTokens: 1800,
+		},
+		{
 			ID:              "codex:mcp:github",
 			Name:            "github",
 			Kind:            model.KindMCP,
@@ -134,6 +143,24 @@ func TestAuditAndDoctor(t *testing.T) {
 			Path:            existingFile,
 			Enabled:         true,
 			EstimatedTokens: 1800,
+		},
+		{
+			ID:              "codex:mcp:context7",
+			Name:            "context7",
+			Kind:            model.KindMCP,
+			Harness:         "codex",
+			Path:            existingFile,
+			Enabled:         true,
+			EstimatedTokens: 600,
+		},
+		{
+			ID:              "claude-code:mcp:context7",
+			Name:            "context7",
+			Kind:            model.KindMCP,
+			Harness:         "claude-code",
+			Path:            existingFile,
+			Enabled:         true,
+			EstimatedTokens: 600,
 		},
 		{
 			ID:              "antigravity:rule:huge",
@@ -198,8 +225,9 @@ func TestAuditAndDoctor(t *testing.T) {
 	}
 
 	rep := Audit(assets)
-	if len(rep.DuplicateMCPs) != 1 || rep.DuplicateMCPs[0].Name != "github" {
-		t.Fatalf("expected duplicate github MCP, got %+v", rep.DuplicateMCPs)
+	// Same-harness duplicate (antigravity: github x2) is flagged; cross-harness shared MCP (context7 in codex + claude-code) is NOT flagged.
+	if len(rep.DuplicateMCPs) != 1 || rep.DuplicateMCPs[0].Name != "github" || len(rep.DuplicateMCPs[0].Harnesses) != 1 || rep.DuplicateMCPs[0].Harnesses[0] != "antigravity" {
+		t.Fatalf("expected only same-harness duplicate github MCP in antigravity, got %+v", rep.DuplicateMCPs)
 	}
 	if len(rep.DuplicateSkills) != 1 || rep.DuplicateSkills[0].Name != "harness-creator" {
 		t.Fatalf("expected duplicate harness-creator skill, got %+v", rep.DuplicateSkills)
@@ -207,8 +235,8 @@ func TestAuditAndDoctor(t *testing.T) {
 	if len(rep.OversizedRules) != 1 {
 		t.Fatalf("expected 1 oversized rule, got %+v", rep.OversizedRules)
 	}
-	if rep.TotalBaselineTokens != 10220 {
-		t.Fatalf("expected 10220 total baseline tokens, got %d", rep.TotalBaselineTokens)
+	if rep.TotalBaselineTokens != 13220 {
+		t.Fatalf("expected 13220 total baseline tokens, got %d", rep.TotalBaselineTokens)
 	}
 
 	doc := Doctor(assets)

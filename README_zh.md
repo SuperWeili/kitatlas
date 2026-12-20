@@ -7,7 +7,7 @@
 **让 AI 装过的所有东西，从此都有一本清清楚楚的账。**
 
 *专为 AI 编程助手（**Antigravity**、**Claude Code**、**Codex CLI**、**Cursor**）打造的本地优先单文件 Go 资产图谱与安装管家。*  
-*无感知静默记录 · 活跃度与闲置分析 · 上游更新说明与一键回滚 · 一键多步彻底卸载 · 超低 Token 跨会话共享安装台账。*
+*无感知静默记录 · 跨客户端一键同步 · 跨机零密钥迁移 · 路径漂移自愈 · 活跃度与闲置分析 · 一键彻底卸载 · 超低 Token 跨会话共享安装台账。*
 
 [![CI](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/SuperWeili/kitatlas?color=3b82f6)](https://github.com/SuperWeili/kitatlas/releases)
@@ -51,12 +51,13 @@
 - **防降级与参数防呆**：自动捕获绝不覆写已有完整档案的名称、简介与首次安装时间；严格忽略项目内局部依赖（`npm install`、`pip install -r`、`go get`、`cargo build`）；`kitatlas add` 自动拦截未加引号导致空格截断的残缺路径。
 - 可通过面板「监控目录」把 `D:\Tools` 等绿色软件目录加入自动发现，自动过滤 `unins*.exe` 等卸载程序噪声。
 
-### 2. 原生清爽看板 + Antigravity 官方左侧栏 MCP App（`< 50 ms` 秒开）
-- **一屏看清全局**：3 张大号 KPI 卡、纯内联 SVG **空间与资产环形图**（支持 `按盘符` / `按类别` 切换）、**硬盘占用 Top 5**（`C:` 盘暖琥珀色预警、`D:/E:` 盘蓝色）、最近安装时间线（**24 小时绿色 `新装` 标签** + 明确 `安装于 / 发现于` 精确悬停时间）、AI 客户端接入状态与目录分布筛选。
+### 2. 全画布 Studio 看板 + Antigravity 官方左侧栏 MCP App（`< 50 ms` 秒开）
+- **一屏掌控全景**：macOS 风格交互式 **存储全景条**（支持 `按盘符/按磁盘` 与 `按类别` 切换、悬停联动高亮与点击下钻）、精简 3 栏摘要、**硬盘占用 Top 5**（`C:` 盘暖琥珀色预警、`D:/E:` 盘蓝色）、最近安装时间线（**24 小时 `新装` 标签** + 精确悬停时间）、强实证 AI 客户端接入状态与目录分布筛选。
+- **看板内档案编辑 & 路径漂移自愈**：支持在「软件与工具」页直接 **`+ 登记软件`** 与 **`编辑档案`**（自动展开 `~/` 与敏感信息脱敏）；遇到软件就地升级导致版本目录变更（如 `134.0.1.0` → `135.0.1.0`），失效行直接呈现 **`一键修复路径`**，健康机器零额外开销。
 - **零魔改官方接入 Antigravity 左侧栏**：基于官方 **SEP-1865 MCP App** 协议（`kitatlas mcp --ui-only`），直接常驻 Antigravity 左侧栏（`global`）与右侧栏（`aux_pane`），仅占 **~35 模型 Token**，自动同步宿主浅色/深色主题，并在 AI 装完新软件后通过 `< 0.2 ms` 文件指纹热同步自动浮现。
 - **极致原生性能与零硬件负担**：Windows 端采用原生 Win32 API（`kernel32.dll` 进程枚举 `~13 ms` + `advapi32.dll` 注册表读取 `~18 ms`，零 PowerShell 拉起）、持久化 `sizecache.json` 缓存 + 后台低载刷新、MCP 并发分发不阻塞渲染、常驻内存仅 **`~15–17 MB`**、隐藏/切走时 **`0%` CPU 与磁盘占用**。
-- **独立浏览器随时打开**：运行 `kitatlas ui` 即可在本机 `127.0.0.1` 打开完全一致的零构建内嵌单页看板（预压缩 `gzip` 传输、`ETag` 缓存、零外部 CDN、临时会话令牌）。
-- **高频直达操作**：一键启动 / 停止进程、打开本地 Web 界面、在目录打开终端、打开所在目录、展开只读「安装档案」复制启动命令、`Ctrl+K` 全局秒搜。
+- **独立浏览器随时打开**：运行 `kitatlas ui` 即可在本机 `127.0.0.1` 打开完全一致的零构建内嵌单页看板（预压缩 `gzip <= 64 KB`、`ETag` 缓存、零外部 CDN、零原生弹窗、临时会话令牌）。
+- **高频直达操作**：一键启动 / 停止进程、打开本地 Web 界面、在目录打开终端、打开所在目录、展开「安装回执」复制启动命令、`Ctrl+K` / `⌘K` 键盘导航全局秒搜。
 
 ### 3. Geek 级一键多步彻底卸载 + 环境变量安全回滚
 绝不是只把单个 `.exe` 扔进回收站了事。点击 **卸载** 后自动扫描并按安全顺序分步勾选清理：
@@ -95,7 +96,12 @@
 - **默认零后台联网 & 极致省配额**：默认按需手动检查（可在设置开启每 24 小时自动检查），同仓库单次 Git Trees 批量比对 + `ETag`（`304` 零额度）缓存 + 内存复用 `gh auth token`（5,000 次/小时）。
 - **精炼功能亮点 + 并发安全更新**：只展示人类可读的更新要点（无杂乱代码 diff），6 协程并发下载配实时进度条，暂存目录严格隔离在 `$KITATLAS_HOME/tmp/`，原地零空白同步并自动保留 **7 天滚动回滚备份**。
 
-### 7. 跨会话 / 跨 AI 工具超低 Token 检索（`~65 tokens`）
+### 7. 跨端一键同步（`kitatlas sync`）与跨机零密钥迁移（`kitatlas export|diff|apply`）
+- **跨 AI 客户端一键同步**：在 `Antigravity`、`Codex CLI`、`Claude Code`、`Cursor` 之间一键直接拷贝用户 Skills（暂存隔离在 `$KITATLAS_HOME/tmp/`、自动跳过内置与 KitAtlas 自身技能、覆盖前备份至 `$KITATLAS_HOME/backups/sync/`），并在内存中无损互转 `stdio` / `HTTP` MCP 配置（JSON ↔ Codex TOML，默认本机内存直转绝不落盘到 KitAtlas 存储，同时支持「仅同步结构」占位符模式）。
+- **跨机零密钥环境迁移（`kitatlas.bundle.yaml`）**：导出 100% 脱敏的可移植环境清单（支持过滤长期闲置与分类、自动解析 `.skill-lock.json` / `.git/config` 仓库源与 Windows ↔ macOS 规范包名映射）。在新设备导入后一键差量比对，既支持严格包管理器白名单确定性补齐与 MCP 占位符写入，也支持一键复制结构化 **Agent 补齐指令**。
+- **路径漂移智能自愈（`kitatlas heal`）**：三级探测自动识别软件升级后的同父目录新版路径（如 `134.0.1.0` → `135.0.1.0`）、Windows 卸载注册表新目录、macOS `.app` 应用包及 `PATH` 迁移路径，支持人工确认后一键更新档案，无失效项时零开销。
+
+### 8. 跨会话 / 跨 AI 工具超低 Token 检索（`~65 tokens`）
 ```bash
 $ kitatlas find "jdk java" --ai
 {"q":"jdk java","hits":[{"id":"local:runtime:java-17-jdk-17.0.12","kind":"runtime","path":"D:\\jdk17\\jdk-17.0.12","usage":"Set JAVA_HOME=D:\\jdk17\\jdk-17.0.12; run bin\\java.exe -version","summary":"Fixed local JDK 17 runtime for Maven/Gradle builds","env":["JAVA_HOME"],"ok":true}],"total":1}
@@ -196,9 +202,20 @@ kitatlas find [QUERY] [--ai] [--full] [--kind KIND] [--harness HARNESS] [--limit
 # 启动本机内嵌可视化看板（仅监听 127.0.0.1 + 临时会话 Token）
 kitatlas ui [--port N] [--no-open]
 
-# 接入 / 卸载各 AI 客户端原生插件（修改前自动生成 .kitatlas.bak 备份）
-kitatlas plug <antigravity|codex|claude|cursor|all> [--dry-run] [--with-mcp] [--workspace]
+# 接入 / 卸载各 AI 客户端原生插件（自动生成 .kitatlas.bak 备份；plug all 默认自动跳过未安装客户端，可加 --force 强制全量）
+kitatlas plug <antigravity|codex|claude|cursor|all> [--dry-run] [--force] [--with-mcp] [--workspace]
 kitatlas unplug <antigravity|codex|claude|cursor|all> [--dry-run] [--workspace]
+
+# 跨 AI 客户端一键同步 Skill（直接拷贝）与 MCP（JSON <-> Codex TOML 内存直转）
+kitatlas sync --from antigravity --to codex [--all | --skills a,b --mcps x,y] [--overwrite] [--strip-secrets] [--dry-run]
+
+# 跨设备零密钥迁移清单（Windows <-> macOS <-> Linux）
+kitatlas export [-o kitatlas.bundle.yaml] [--only-enabled] [--exclude-idle]
+kitatlas diff kitatlas.bundle.yaml [--target-os darwin] [--prompt] [--json]
+kitatlas apply kitatlas.bundle.yaml [--target-harness codex] [--yes]
+
+# 探测并一键修复升级/迁移导致的失效软件路径（如 134.0.1.0 -> 135.0.1.0）
+kitatlas heal [--yes] [--json]
 
 # 手动登记、查看档案或安全移除记录
 kitatlas add --name "My CLI" --kind app --path "/path/to/bin" --root "/path/to/app" --usage "mycli --help"
@@ -238,8 +255,8 @@ $KITATLAS_HOME/          # 默认：~/.kitatlas
 ├── usage_cache.json     # 本机匿名活跃计数与增量日志字节游标（绝不存对话文本或密钥）
 ├── updates_cache.json   # 精简上游更新亮点缓存（ETag 独立存于 updates_etags.json）
 ├── history.json         # 最近卸载明细与非密钥环境变量回滚记录（最多 50 条）
-├── tmp/                 # 隔离下载暂存目录（启动自动清扫，绝不触碰用户 skills/ 目录）
-└── backups/             # 环境变量快照备份 + 7 天自动过期滚动更新回滚备份（backups/updates/）
+├── tmp/                 # 隔离下载与同步暂存目录（自动清扫，绝不触碰用户 skills/ 目录）
+└── backups/             # 环境变量快照、跨端覆盖备份（backups/sync/）与 7 天过期更新回滚备份（backups/updates/）
 ```
 
 ---
@@ -264,7 +281,8 @@ $KITATLAS_HOME/          # 默认：~/.kitatlas
 - [x] **v0.4.0–v0.4.2 — AI 安装管家与官方左侧栏**：安装根目录与体积引擎、Geek 级多步彻底卸载、Antigravity 官方 SEP-1865 左侧栏 MCP App、纯 SVG 环形图与浅/深色精修
 - [x] **v0.5.0–v0.5.1 — 无感知闭环、热同步与自更新**：`~50 ms` `PostToolUse` 静默直写、监控目录配置与噪声过滤、卸载历史与增量环境变量一键回滚、MCP 原地零密钥启停、SHA-256 校验自更新与 `< 0.2 ms` `if_rev` 自动热同步
 - [x] **v0.5.2–v0.5.5 — 极致原生性能、预压缩看板与无密钥 npm OIDC 发布**：原生 Win32 进程与注册表 API、持久化 `sizecache.json` 后台刷新、`gzip` + `ETag` 内嵌 UI 传输、零拷贝 MCP HTML、代理加固 `npx` 启动器与无密钥 npm OIDC Trusted Publishing
-- [x] **v0.6.0 — 活跃度与闲置分析、上游更新中心与隔离加固**：多子 Agent 并发安全活跃统计（`kitatlas usage`）、专属「活跃分析」看板与批量停用闲置 MCP、Git Trees 单次比对上游检查（`kitatlas check-updates`）与精炼功能亮点、6 协程并发更新 + 实时进度条 + 7 天自动清理回滚备份、`$KITATLAS_HOME/tmp/` 隔离暂存、原地零空白同步与 `0 ms` 骨架屏自愈重连，详见 [CHANGELOG.md](./CHANGELOG.md)
+- [x] **v0.6.0–v0.6.3 — 活跃分析、上游更新中心、Studio 看板与失效记录治理**：多子 Agent 并发安全活跃统计（`kitatlas usage`）、Git Trees 上游更新中心与 7 天滚动回滚备份、全画布 Studio 看板与存储全景条、实测本地 MCP Schema Token、完整 macOS 对等与跨平台系统代理探测，以及根因级误捕获拦截与失效记录安全移除
+- [x] **v0.7.0 — 跨端一键同步、跨机零密钥迁移与路径智能自愈**：支持 Skill 直接拷贝与 MCP（JSON ↔ Codex TOML）本机内存直转同步（`kitatlas sync`）、100% 零密钥 `kitatlas.bundle.yaml` 导出/跨平台差量比对/白名单安全补齐与 AI 迁移指令（`export`/`diff`/`apply`）、三级路径漂移自愈（`kitatlas heal`）、看板内登记与编辑软件档案、强实证客户端检测与 `plug all` 精准过滤，以及同客户端口径 MCP 重复审计，详见 [CHANGELOG.md](./CHANGELOG.md)
 
 ---
 

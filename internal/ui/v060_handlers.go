@@ -418,6 +418,8 @@ func (s *Server) handleMCPDisableIdle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

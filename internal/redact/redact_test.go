@@ -94,8 +94,8 @@ func TestCompileExtraAndScrubArgs(t *testing.T) {
 	if got := ScrubArgs(nil, extra); got != nil {
 		t.Fatalf("expected nil args")
 	}
-	args := ScrubArgs([]string{"--token=abc12345", "CUSTOM_999999"}, extra)
-	want := []string{"--token=<REDACTED>", "<REDACTED>"}
+	args := ScrubArgs([]string{"-y", "mcp-foo", "--api-key", "opaque_secret_12345", "--token=abc12345", "CUSTOM_999999"}, extra)
+	want := []string{"-y", "mcp-foo", "--api-key", "<REDACTED>", "--token=<REDACTED>", "<REDACTED>"}
 	if !reflect.DeepEqual(args, want) {
 		t.Fatalf("ScrubArgs got %v, want %v", args, want)
 	}

@@ -449,6 +449,29 @@ code{font-family:var(--mono);font-size:12px}
 .sk-bar{border-radius:6px;background:var(--surface-2);animation:sk-shimmer 1.3s ease-in-out infinite}
 .boot-card{max-width:440px;margin:44px auto;padding:28px 24px;border:1px solid var(--border);border-radius:14px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px}
 
+/* v0.7.0 Modals: Cross-Harness Sync, Cross-Device Bundle, Asset Editor, Path Heal */
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.field.full{grid-column:1 / -1}
+.field-lbl{font-size:12px;font-weight:550;color:var(--muted)}
+.in-txt,.in-ta{width:100%;border:1px solid var(--border-strong);background:var(--surface);color:var(--fg);border-radius:8px;padding:7px 10px;font-size:13px;font-family:inherit;outline:none;transition:border-color 140ms var(--ease)}
+.in-txt:focus,.in-ta:focus{border-color:var(--accent)}
+.in-ta{min-height:66px;resize:vertical;line-height:1.5}
+.code-ta{font-family:var(--mono);font-size:12px;min-height:140px;background:var(--surface-2);white-space:pre;overflow-wrap:normal;overflow-x:auto}
+.sync-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2)}
+.sync-bar .sel{flex:1;min-width:130px}
+.sync-sec-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px}
+.sync-list{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:10px;overflow:hidden;max-height:190px;overflow-y:auto}
+.sync-item{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:8px 11px;border-bottom:1px solid var(--border);font-size:12.5px;cursor:pointer}
+.sync-item:last-child{border-bottom:0}
+.sync-item:hover{background:var(--hover)}
+.sync-item-l{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.sync-item-l input{margin-top:2px;accent-color:var(--accent)}
+.chk-line{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--fg);cursor:pointer;user-select:none}
+.chk-line input{accent-color:var(--accent)}
+.heal-box{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;border:1px solid color-mix(in srgb,var(--accent) 32%,var(--border));background:color-mix(in srgb,var(--accent) 6%,var(--surface));border-radius:9px;margin-top:10px;font-size:12.5px}
+@media (max-width:640px){.form-grid{grid-template-columns:1fr}}
+
 /* Responsive Precision (Side-Pane, Tablet, Mobile 390px) */
 @media (max-width:960px){
   .topbar-in{padding:0 16px;height:auto;flex-wrap:wrap;gap:0}
@@ -552,6 +575,12 @@ code{font-family:var(--mono);font-size:12px}
 
 <div class="backdrop" id="up-backdrop"><div class="modal" role="dialog" aria-modal="true" style="max-width:540px"><div class="modal-hd"><div><div class="modal-title" id="up-title">更新说明</div><div class="modal-sub" id="up-sub"></div></div><button class="btn btn-ghost btn-sm" id="up-close">关闭</button></div><div class="modal-body" id="up-body"></div><div class="modal-ft" id="up-ft"></div></div></div>
 
+<div class="backdrop" id="sync-backdrop"><div class="modal" role="dialog" aria-modal="true" style="max-width:600px"><div class="modal-hd"><div><div class="modal-title">跨端一键同步</div><div class="modal-sub">将 Skills（直接目录拷贝）与 MCP 服务（JSON ↔ Codex TOML 内存直转）同步至本机其他 AI 客户端</div></div><button class="btn btn-ghost btn-sm" id="sync-close">关闭</button></div><div class="modal-body" id="sync-body"></div><div class="modal-ft" id="sync-ft"></div></div></div>
+
+<div class="backdrop" id="bundle-backdrop"><div class="modal" role="dialog" aria-modal="true" style="max-width:640px"><div class="modal-hd"><div><div class="modal-title">跨机零密钥迁移</div><div class="modal-sub">导出 100% 脱敏的 kitatlas.bundle.yaml，或在新设备比对缺失项并一键补齐 / 生成 AI 迁移指令</div></div><button class="btn btn-ghost btn-sm" id="bundle-close">关闭</button></div><div style="padding:12px 20px 0;display:flex;align-items:center;justify-content:space-between;gap:8px"><div class="seg"><button class="seg-btn active" id="bnd-tab-export" data-bnd-tab="export">导出本机清单</button><button class="seg-btn" id="bnd-tab-import" data-bnd-tab="import">导入与差量比对</button></div></div><div class="modal-body" id="bundle-body"></div><div class="modal-ft" id="bundle-ft"></div></div></div>
+
+<div class="backdrop" id="asset-backdrop"><div class="modal" role="dialog" aria-modal="true" style="max-width:580px"><div class="modal-hd"><div><div class="modal-title" id="asset-title">登记本地软件</div><div class="modal-sub" id="asset-sub">记录绿色工具、运行环境、服务或脚本；敏感字段将自动执行 100% 脱敏</div></div><button class="btn btn-ghost btn-sm" id="asset-close">关闭</button></div><div class="modal-body" id="asset-body"></div><div class="modal-ft" id="asset-ft"></div></div></div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -563,7 +592,13 @@ const S = {
   token: '', theme: 'light', unPlan: null, unAssetId: '', unSelected: new Set(), busy: false,
   actWin: 'idle_30d', actKind: 'all', actShowAll: false, upAssetId: '', checkingUp: false,
   refreshingUsage: false, bootStatus: 'loading', bootMsg: '正在连接本地 KitAtlas 服务...',
-  bootErr: '', bootAttempt: 0, bootInFlight: false, qsHits: [], qsIdx: 0
+  bootErr: '', bootAttempt: 0, bootInFlight: false, qsHits: [], qsIdx: 0,
+  healMap: {}, healKey: '',
+  syncFrom: 'antigravity', syncTo: '', syncPreview: null, syncSkills: new Set(), syncMCPs: new Set(),
+  syncOverwrite: false, syncStripSecrets: false, syncResult: null, syncLoading: false, syncReqSeq: 0,
+  bndTab: 'export', bndExport: null, bndYAML: '', bndDiff: null, bndSelected: new Set(),
+  bndTargetHarness: '', bndApplyRes: null, bndOpts: { only_enabled: true, exclude_idle: false, include_software: true, include_skills: true, include_mcps: true, include_watch_dirs: true, explicit_categories: true },
+  editAssetId: ''
 };
 const $ = (id) => document.getElementById(id);
 const qa = (s, r) => (r || document).querySelectorAll(s);
@@ -592,7 +627,8 @@ const ICO = {
   docker: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="4" height="3.5" rx=".5"/><rect x="9" y="10" width="4" height="3.5" rx=".5"/><rect x="14" y="10" width="4" height="3.5" rx=".5"/><rect x="9" y="5.5" width="4" height="3.5" rx=".5"/><path d="M2.5 14h18.5c-.5 3.2-3 5.5-7.5 5.5H8c-3.5 0-5.5-2-5.5-5.5Z"/></svg>',
   phone: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><line x1="10.5" y1="18" x2="13.5" y2="18"/></svg>',
   cloud: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H7a4.5 4.5 0 0 1-.5-8.97A5.5 5.5 0 0 1 17.3 9.2 3.8 3.8 0 0 1 17.5 19Z"/></svg>',
-  code: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/><line x1="13.5" y1="5" x2="10.5" y2="19"/></svg>'
+  code: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/><line x1="13.5" y1="5" x2="10.5" y2="19"/></svg>',
+  sync: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>'
 };
 
 function applyHostContext(ctx) {
@@ -663,7 +699,7 @@ const MCP = {
         try {
           const res = await this.send('ui/initialize', {
             protocolVersion: '2026-01-26',
-            appInfo: { name: 'KitAtlas', version: '0.6.3' },
+            appInfo: { name: 'KitAtlas', version: '0.7.0' },
             appCapabilities: {}
           }, 4000);
           if (res && res.hostContext) applyHostContext(res.hostContext);
@@ -727,7 +763,7 @@ async function api(path, opts = {}) {
     if (MCP.readyPromise) await MCP.readyPromise;
     let bodyObj = null;
     if (opts.body) { try { bodyObj = JSON.parse(opts.body); } catch (_) { bodyObj = null; } }
-    const timeoutMs = opts.timeoutMs || (path === '/api/update/apply' ? 210000 : ((path === '/api/uninstall' || path === '/api/updates/check' || path === '/api/updates/apply' || path === '/api/usage/refresh') ? 150000 : 30000));
+    const timeoutMs = opts.timeoutMs || (path === '/api/bundle/apply' ? 300000 : (path === '/api/update/apply' ? 210000 : ((path === '/api/uninstall' || path === '/api/updates/check' || path === '/api/updates/apply' || path === '/api/usage/refresh' || path === '/api/sync/apply') ? 150000 : 30000)));
     const res = await MCP.send('tools/call', {
       name: 'kitatlas_app_api',
       arguments: { method: (opts.method || 'GET').toUpperCase(), path, body: bodyObj }
@@ -1049,8 +1085,9 @@ function renderOverview() {
       ? `<button class="btn btn-xs btn-primary" data-open-url="${esc(a.web_url)}">打开界面</button>`
       : (!isMissing && a.can_launch && !a.running ? `<button class="btn btn-xs btn-accent" data-act="launch" data-id="${esc(a.id)}">启动</button>` : '');
     const statusPill = isMissing ? '<span class="pill pill-err">路径不存在</span>' : (a.running ? '<span class="pill pill-ok">运行中</span>' : (isNewInstall(a) ? '<span class="pill pill-accent">新装</span>' : ''));
+    const hc = isMissing ? S.healMap[a.id] : null;
     const recentActs = isMissing
-      ? `<button class="btn btn-xs btn-danger-soft" data-act="remove-record" data-id="${esc(a.id)}" title="路径已不存在，安全移除此条记录">移除记录</button>`
+      ? `${hc ? `<button class="btn btn-xs btn-accent" data-act="heal-apply" data-id="${esc(a.id)}" title="${esc(hc.reason + '：' + hc.new_path)}">一键修复路径</button>` : ''}<button class="btn btn-xs btn-danger-soft" data-act="remove-record" data-id="${esc(a.id)}" title="路径已不存在，安全移除此条记录">移除记录</button>`
       : `${primaryAct}<button class="btn btn-ghost btn-ico-sm" data-act="open-dir" data-id="${esc(a.id)}" title="打开所在目录" aria-label="打开目录">${ICO.folder}</button>${a.can_uninstall ? `<button class="btn btn-danger btn-ico-sm" data-act="uninstall" data-id="${esc(a.id)}" title="彻底卸载" aria-label="卸载">${ICO.trash}</button>` : ''}`;
     return `<div class="recent-row${S.freshIds.has(a.id) ? ' is-fresh' : ''}" data-jump="${esc(a.id)}">
       <div class="recent-l">
@@ -1087,8 +1124,8 @@ function renderOverview() {
   const visiblePlug = ps.filter((x) => x.plugged || x.detected);
   const plugRows = (visiblePlug.length ? visiblePlug : ps).slice(0, 3).map((h) => `
     <div class="side-row">
-      <div class="side-row-l"><span class="dot ${h.plugged ? 'dot-ok' : (h.detected ? 'dot-warn' : 'dot-off')}"></span><div style="min-width:0"><div class="side-name">${esc(h.label)}</div><div class="side-sub">${h.plugged ? '自动记账已开启' : (h.detected ? '检测到客户端，可一键接入' : '未检测到安装')}</div></div></div>
-      <div class="side-r">${h.plugged ? '<span class="pill pill-ok">已接入</span>' : `<button class="btn btn-xs btn-accent" data-plug-quick="${esc(h.harness)}">接入</button>`}</div>
+      <div class="side-row-l"><span class="dot ${h.plugged ? 'dot-ok' : (h.detected ? 'dot-warn' : 'dot-off')}"></span><div style="min-width:0"><div class="side-name">${esc(h.label)}</div><div class="side-sub" title="${esc(h.detected_by ? ('检测路径：' + h.detected_by) : '')}">${h.plugged ? '自动记账已开启' : (h.detected ? '检测到客户端，可一键接入' : '本机未检测到安装')}</div></div></div>
+      <div class="side-r">${h.plugged ? '<span class="pill pill-ok">已接入</span>' : (h.detected ? `<button class="btn btn-xs btn-accent" data-plug-quick="${esc(h.harness)}">接入</button>` : '<span class="pill pill-muted">未安装</span>')}</div>
     </div>`).join('');
 
   const mcpEnabledCnt = (st.assets || []).filter((a) => a.kind === 'mcp' && a.enabled).length;
@@ -1097,7 +1134,7 @@ function renderOverview() {
     <div class="ov-head">
       <div>
         <h1 class="ov-title">本机资产总览</h1>
-        <div class="ov-sub">${plugSummary}<button class="link-btn" data-act="open-plug">管理接入</button></div>
+        <div class="ov-sub">${plugSummary}<button class="link-btn" data-act="open-plug">管理接入</button><span style="opacity:.4">·</span><button class="link-btn" data-act="open-sync">跨端同步</button><span style="opacity:.4">·</span><button class="link-btn" data-act="open-bundle">跨机迁移</button></div>
       </div>
       <div class="ov-total-wrap">
         <div class="seg">
@@ -1466,6 +1503,8 @@ function renderListTab() {
     </div>
     <div class="view-acts">
       <span class="sec-sub" id="list-count" style="font-variant-numeric:tabular-nums">共 ${list.length} 项</span>
+      ${S.tab === 'software' ? '<button class="btn btn-xs btn-primary" data-act="open-asset-add">+ 登记软件</button>' : ''}
+      ${(S.tab === 'mcp' || S.tab === 'extensions') ? '<button class="btn btn-xs btn-accent" data-act="open-sync">跨端同步</button>' : ''}
     </div>
   </div>
   <div class="toolbar">
@@ -1557,11 +1596,19 @@ function renderAssetRow(a) {
   // Column 4: Ergonomic Direct Controls (Real Toggle Switch for MCP, Crisp Actions for Software & Missing Paths)
   const acts = [];
   const isMissing = a.health === 'missing_path';
+  const hc = isMissing ? S.healMap[a.id] : null;
   if (isMissing) {
+    if (hc) acts.push(`<button class="btn btn-xs btn-accent" data-act="heal-apply" data-id="${esc(a.id)}" title="${esc(hc.reason + '：' + hc.new_path)}">一键修复路径</button>`);
     acts.push(`<button class="btn btn-xs btn-danger-soft" data-act="remove-record" data-id="${esc(a.id)}" title="路径已不存在，安全移除此条档案记录">移除记录</button>`);
   } else {
     if (isMCP && !isSelfMCP) {
       acts.push(`<button class="sw ${a.enabled ? 'is-on' : ''}" role="switch" aria-checked="${a.enabled ? 'true' : 'false'}" title="${a.enabled ? '点击停用此 MCP' : '点击启用此 MCP'}" data-act="mcp-toggle" data-id="${esc(a.id)}" data-enable="${a.enabled ? '0' : '1'}"><span class="sw-track"><span class="sw-thumb"></span></span></button>`);
+    }
+    const normRowPath = String(a.path || '').toLowerCase().replace(/\\/g, '/');
+    const isGlobalNonPlugin = a.scope !== 'workspace' && !normRowPath.includes('/plugins/');
+    const canSyncRow = isGlobalNonPlugin && ((isMCP && !isSelfMCP) || (a.kind === 'skill' && !String(a.name || '').toLowerCase().startsWith('kitatlas') && !normRowPath.includes('/builtin/skills/')));
+    if (canSyncRow && a.harness && a.harness !== 'local') {
+      acts.push(`<button class="btn btn-ghost btn-ico-sm" data-act="sync-item" data-id="${esc(a.id)}" title="同步到其他 AI 客户端" aria-label="跨端同步">${ICO.sync}</button>`);
     }
     if (a.web_url && a.web_alive) acts.push(`<button class="btn btn-xs btn-primary" data-open-url="${esc(a.web_url)}">打开</button>`);
     if (a.running) acts.push(`<button class="btn btn-xs" data-act="stop" data-id="${esc(a.id)}">停止</button>`);
@@ -1609,13 +1656,18 @@ function renderReceipt(a) {
   const hasEnvOrClean = (a.env_keys && a.env_keys.length) || a.uninstall;
 
   const isMissing = a.health === 'missing_path';
+  const hc = isMissing ? S.healMap[a.id] : null;
   const canRemoveLive = !isMissing && !!a.can_remove_record;
+  const canEditManual = a.source === 'manual' && isSoftwareKind(a.kind);
   const metaLeft = metaParts.length ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${metaParts.map((m) => `<span>${esc(m)}</span>`).join('<span>·</span>')}</div>` : '';
-  const staleFootHtml = isMissing
-    ? `<div class="r-meta-row" style="justify-content:space-between"><span>本地路径已不存在于磁盘，移除记录不会删除任何本地文件。</span><button class="btn btn-xs btn-danger-solid" data-act="remove-record" data-id="${esc(a.id)}">移除失效记录</button></div>`
+  const healBoxHtml = hc
+    ? `<div class="heal-box"><div style="min-width:0;flex:1"><div style="font-weight:600">${esc(hc.reason)}</div><div class="chk-detail" style="word-break:break-all">原路径：${esc(hc.old_path)} → 新路径：${esc(hc.new_path)}</div></div><button class="btn btn-xs btn-primary" data-act="heal-apply" data-id="${esc(a.id)}">修复为新版路径</button></div>`
     : '';
-  const metaFootHtml = (metaLeft || canRemoveLive)
-    ? `<div class="r-meta-row" style="justify-content:space-between">${metaLeft || '<span>手动归档记录</span>'}${canRemoveLive ? `<button class="btn btn-xs btn-danger" data-act="remove-record-armed" data-id="${esc(a.id)}" title="仅从 KitAtlas 档案库移除此记录，不会删除本地文件">仅移除记录</button>` : ''}</div>`
+  const staleFootHtml = isMissing
+    ? `<div class="r-meta-row" style="justify-content:space-between"><span>本地路径已不存在于磁盘，移除记录不会删除任何本地文件。</span><div style="display:flex;gap:6px">${canEditManual ? `<button class="btn btn-xs" data-act="open-asset-edit" data-id="${esc(a.id)}">编辑档案</button>` : ''}<button class="btn btn-xs btn-danger-solid" data-act="remove-record" data-id="${esc(a.id)}">移除失效记录</button></div></div>`
+    : '';
+  const metaFootHtml = (metaLeft || canRemoveLive || canEditManual)
+    ? `<div class="r-meta-row" style="justify-content:space-between">${metaLeft || '<span>手动归档记录</span>'}<div style="display:flex;gap:6px">${canEditManual && !isMissing ? `<button class="btn btn-xs" data-act="open-asset-edit" data-id="${esc(a.id)}">编辑档案</button>` : ''}${canRemoveLive ? `<button class="btn btn-xs btn-danger" data-act="remove-record-armed" data-id="${esc(a.id)}" title="仅从 KitAtlas 档案库移除此记录，不会删除本地文件">仅移除记录</button>` : ''}</div></div>`
     : '';
 
   return `
@@ -1632,6 +1684,7 @@ function renderReceipt(a) {
       ${hasEnvOrClean ? `<div class="r-sec full"><div class="r-hd"><span class="r-lbl">环境变量与清理线索</span></div>${a.env_keys && a.env_keys.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px">${a.env_keys.map((k) => `<span class="env-code">${esc(k)}</span>`).join('')}</div>` : ''}${a.uninstall ? `<div class="chk-detail">清理线索：${esc(a.uninstall)}</div>` : ''}</div>` : ''}
     </div>
     ${ignoredUpd ? `<div class="r-meta-row" style="justify-content:space-between"><span>已忽略上游更新提醒${a.update.latest_ref ? ('（' + esc(a.update.latest_ref) + '）') : ''}</span><button class="btn btn-xs btn-accent" data-act="restore-update" data-id="${esc(a.id)}">恢复提醒</button></div>` : ''}
+    ${healBoxHtml}
     ${staleFootHtml}
     ${metaFootHtml}
   </div>`;
@@ -1667,6 +1720,12 @@ function bindActionEvents(scope) {
       if (act === 'clear-drv') { S.driveFilter = ''; render(); return; }
       if (act === 'open-plug') { openPlugModal(); return; }
       if (act === 'open-watch') { openWatchModal(); return; }
+      if (act === 'open-sync') { openSyncModal(); return; }
+      if (act === 'sync-item') { openSyncModalForAsset(id); return; }
+      if (act === 'open-bundle') { openBundleModal('export'); return; }
+      if (act === 'open-asset-add') { openAssetModal(''); return; }
+      if (act === 'open-asset-edit') { openAssetModal(id); return; }
+      if (act === 'heal-apply') { await applyHealCandidate(id, el); return; }
       if (act === 'go-updates') { S.tab = 'activity'; S.actWin = 'updates'; S.actKind = 'all'; S.idleSyncTicks = 0; render(); $('scroller').scrollTop = 0; syncStateIfChanged(true); return; }
       if (act === 'check-upstream') { await runUpstreamCheck(el); return; }
       if (act === 'refresh-usage') { await runUsageRefresh(el); return; }
@@ -1797,7 +1856,7 @@ async function postStop(id) {
 async function runCleanupStale() {
   try {
     const res = await api('/api/cleanup/stale', { method: 'POST', body: JSON.stringify({}) });
-    if (res.state) S.state = res.state;
+    if (res.state) { S.state = res.state; maybeLoadHealCandidates(res.state); }
     toast(res.message || '已清理失效记录');
     render();
   } catch (err) { toast(err.message); }
@@ -1832,7 +1891,7 @@ async function removeAssetRecord(id, btn, requireArm) {
   if (btn) { btn.disabled = true; btn.textContent = '移除中...'; }
   try {
     const res = await api('/api/assets?id=' + encodeURIComponent(id), { method: 'DELETE' });
-    if (res.state) S.state = res.state;
+    if (res.state) { S.state = res.state; maybeLoadHealCandidates(res.state); }
     if (S.expandedId === id) S.expandedId = '';
     toast(res.message || '已移除记录');
     render();
@@ -1962,18 +2021,28 @@ async function restoreIgnoredUpdate(id, btn) {
 
 function openPlugModal() {
   const list = (S.state && S.state.plug_status) || [];
-  $('plug-body').innerHTML = `<div class="modal-list">${list.map((h) => {
+  const active = list.filter((h) => h.plugged || h.detected);
+  const missing = list.filter((h) => !h.plugged && !h.detected);
+  const renderRow = (h) => {
     const isSelfHost = h.harness === 'antigravity';
+    const isUninstalled = !h.plugged && !h.detected;
     const statusSub = h.plugged
       ? (isSelfHost ? '已接入（承载当前侧边栏看板、Hook 与规则）' : '已写入 Hook、规则与 SKILL.md，安装命令自动记账')
-      : (h.detected ? '已检测到本机安装，尚未接入' : '未检测到此工具');
+      : (h.detected ? '已检测到本机安装，尚未接入' : '本机未检测到此客户端');
+    const subTitle = h.detected_by ? ('检测路径：' + h.detected_by) : (isUninstalled ? ('安装 ' + h.label + ' 后刷新即可一键接入；如需手动预配置可运行 kitatlas plug ' + h.harness) : '');
     const rightHtml = h.plugged
       ? (isSelfHost
         ? `<div style="display:flex;align-items:center;gap:8px"><span class="pill pill-accent">当前宿主</span><button class="btn btn-xs btn-danger" data-unplug-harness="antigravity" title="移除 Antigravity 插件目录，重启后侧边栏不再显示（本地档案保留）">移除插件</button></div>`
         : `<div style="display:flex;align-items:center;gap:8px"><span class="pill pill-ok">已开启</span><button class="btn btn-xs" data-unplug-harness="${esc(h.harness)}" title="移除 KitAtlas 注入的 Hook、规则与 Skill，不删历史记录">取消接入</button></div>`)
-      : `<button class="btn btn-xs ${h.detected ? 'btn-primary' : ''}" data-plug-harness="${esc(h.harness)}">开启自动记录</button>`;
-    return `<div class="harness-row"><div style="min-width:0"><div style="font-weight:600;font-size:13.5px;display:flex;align-items:center;gap:7px"><span class="dot ${h.plugged ? 'dot-ok' : (h.detected ? 'dot-warn' : 'dot-off')}"></span><span>${esc(h.label)}</span></div><div class="side-sub" style="margin-top:2px">${esc(statusSub)}</div></div><div style="flex-shrink:0">${rightHtml}</div></div>`;
-  }).join('')}</div>`;
+      : (h.detected
+        ? `<button class="btn btn-xs btn-primary" data-plug-harness="${esc(h.harness)}">开启自动记录</button>`
+        : `<span class="pill pill-muted" title="安装该客户端后刷新即可一键接入；如需手动预配置可在终端运行 kitatlas plug ${esc(h.harness)}">未安装</span>`);
+    return `<div class="harness-row"${isUninstalled ? ' style="opacity:.68"' : ''}><div style="min-width:0"><div style="font-weight:600;font-size:13.5px;display:flex;align-items:center;gap:7px"><span class="dot ${h.plugged ? 'dot-ok' : (h.detected ? 'dot-warn' : 'dot-off')}"></span><span>${esc(h.label)}</span></div><div class="side-sub" style="margin-top:2px" title="${esc(subTitle)}">${esc(statusSub)}</div></div><div style="flex-shrink:0">${rightHtml}</div></div>`;
+  };
+  let bodyHtml = '';
+  if (active.length) bodyHtml += `<div class="modal-list">${active.map(renderRow).join('')}</div>`;
+  if (missing.length) bodyHtml += `${active.length ? '<div class="r-lbl" style="margin-top:4px">本机未检测到</div>' : ''}<div class="modal-list">${missing.map(renderRow).join('')}</div>`;
+  $('plug-body').innerHTML = bodyHtml || '<div class="empty">暂无可管理的客户端。</div>';
   $('plug-body').querySelectorAll('[data-plug-harness]').forEach((btn) => { btn.onclick = () => plugHarness(btn.dataset.plugHarness, btn, '开启自动记录', true); });
   $('plug-body').querySelectorAll('[data-unplug-harness]').forEach((btn) => { btn.onclick = () => unplugHarness(btn.dataset.unplugHarness, btn, true); });
   $('plug-backdrop').classList.add('open');
@@ -2019,7 +2088,461 @@ function renderQuickSearch(q) {
 
 function closeModals() {
   if (S.upPollTimer) { clearInterval(S.upPollTimer); S.upPollTimer = null; }
-  ['un-backdrop', 'plug-backdrop', 'watch-backdrop', 'qs-backdrop', 'cfg-backdrop', 'up-backdrop'].forEach((id) => $(id).classList.remove('open'));
+  ['un-backdrop', 'plug-backdrop', 'watch-backdrop', 'qs-backdrop', 'cfg-backdrop', 'up-backdrop', 'sync-backdrop', 'bundle-backdrop', 'asset-backdrop'].forEach((id) => { const n = $(id); if (n) n.classList.remove('open'); });
+}
+
+const HARNESS_OPTIONS = [
+  ['antigravity', 'Antigravity'],
+  ['codex', 'Codex CLI'],
+  ['claude-code', 'Claude Code'],
+  ['cursor', 'Cursor']
+];
+function normHarnessID(h) {
+  const k = String(h || '').toLowerCase();
+  if (k === 'claude' || k === 'claude-code') return 'claude-code';
+  if (k === 'agy') return 'antigravity';
+  return k;
+}
+function detectedHarnessList() {
+  const ps = (S.state && S.state.plug_status) || [];
+  const det = ps.filter((x) => x.detected || x.plugged).map((x) => [normHarnessID(x.harness), x.label]);
+  return det;
+}
+
+function maybeLoadHealCandidates(st) {
+  const manualStale = ((st && st.assets) || []).filter((a) => a.source === 'manual' && a.health === 'missing_path');
+  if (!manualStale.length) {
+    S.healMap = {};
+    S.healKey = '';
+    return;
+  }
+  const key = manualStale.map((a) => a.id + '|' + a.path).sort().join('\n');
+  if (S.healKey === key) return;
+  S.healKey = key;
+  api('/api/heal/candidates').then((res) => {
+    const map = {};
+    (res.candidates || []).forEach((c) => { map[c.asset_id] = c; });
+    S.healMap = map;
+    if ((res.candidates || []).length > 0) render();
+  }).catch(() => {});
+}
+
+async function applyHealCandidate(id, btn) {
+  const c = S.healMap[id];
+  if (!c) { toast('未找到可用候选路径'); return; }
+  if (btn) { btn.disabled = true; btn.textContent = '修复中...'; }
+  try {
+    const res = await api('/api/heal/apply', {
+      method: 'POST',
+      body: JSON.stringify({ asset_id: id, new_path: c.new_path, new_install_root: c.new_install_root || '', new_uninstall: c.new_uninstall || '' })
+    });
+    delete S.healMap[id];
+    S.healKey = '';
+    if (res.state) { S.state = res.state; maybeLoadHealCandidates(res.state); }
+    toast(res.message || '已修复软件路径');
+    render();
+  } catch (err) {
+    toast(err.message);
+    if (btn) { btn.disabled = false; btn.textContent = '一键修复路径'; }
+  }
+}
+
+function openSyncModal(preFrom, preKind, preName) {
+  closeModals();
+  const det = detectedHarnessList();
+  const from = preFrom ? normHarnessID(preFrom) : ((det[0] && det[0][0]) || 'antigravity');
+  S.syncFrom = from;
+  const targetCands = det.filter(([id]) => id !== from);
+  S.syncTo = (targetCands[0] && targetCands[0][0]) || '';
+  S.syncPreview = null;
+  S.syncSkills = new Set(preKind === 'skill' && preName ? [preName] : []);
+  S.syncMCPs = new Set(preKind === 'mcp' && preName ? [preName] : []);
+  S.syncOverwrite = false;
+  S.syncStripSecrets = false;
+  S.syncResult = null;
+  $('sync-backdrop').classList.add('open');
+  if (S.syncTo) loadSyncPreview(!!preName);
+  else renderSyncModal();
+}
+
+function openSyncModalForAsset(id) {
+  const a = ((S.state && S.state.assets) || []).find((x) => x.id === id);
+  if (!a) return;
+  openSyncModal(a.harness, a.kind, a.name);
+}
+
+async function loadSyncPreview(keepPreselect, preserveResult) {
+  if (!S.syncFrom || !S.syncTo || S.syncFrom === S.syncTo) { S.syncPreview = null; renderSyncModal(); return; }
+  const reqId = ++S.syncReqSeq;
+  S.syncLoading = true;
+  if (!preserveResult) S.syncResult = null;
+  renderSyncModal();
+  try {
+    const res = await api('/api/sync/preview?from=' + encodeURIComponent(S.syncFrom) + '&to=' + encodeURIComponent(S.syncTo));
+    if (reqId !== S.syncReqSeq) return;
+    S.syncPreview = res.preview || null;
+    if (S.syncPreview) {
+      if (!keepPreselect) {
+        S.syncSkills = new Set((S.syncPreview.skills || []).filter((x) => !x.exists_in_target).map((x) => x.name));
+        S.syncMCPs = new Set((S.syncPreview.mcps || []).filter((x) => !x.exists_in_target).map((x) => x.name));
+      } else {
+        const validSk = new Set((S.syncPreview.skills || []).map((x) => x.name));
+        const validMcp = new Set((S.syncPreview.mcps || []).map((x) => x.name));
+        S.syncSkills = new Set(Array.from(S.syncSkills).filter((x) => validSk.has(x)));
+        S.syncMCPs = new Set(Array.from(S.syncMCPs).filter((x) => validMcp.has(x)));
+      }
+    }
+  } catch (err) {
+    if (reqId !== S.syncReqSeq) return;
+    S.syncPreview = null;
+    toast(err.message);
+  } finally {
+    if (reqId === S.syncReqSeq) {
+      S.syncLoading = false;
+      renderSyncModal();
+    }
+  }
+}
+
+function updateSyncFooter() {
+  const det = detectedHarnessList();
+  const hasTo = det.some(([id]) => id !== S.syncFrom);
+  const totalSel = S.syncSkills.size + S.syncMCPs.size;
+  const cnt = $('sync-sel-cnt');
+  if (cnt) cnt.textContent = '已选 ' + totalSel + ' 项';
+  const runBtn = $('sync-run');
+  if (runBtn) runBtn.disabled = !(hasTo && totalSel > 0 && !S.syncLoading && !S.busy);
+}
+
+function renderSyncModal() {
+  const det = detectedHarnessList();
+  const toOpts = det.filter(([id]) => id !== S.syncFrom);
+  if (S.syncTo && !toOpts.some(([id]) => id === S.syncTo)) S.syncTo = (toOpts[0] && toOpts[0][0]) || '';
+  const fromOptsHtml = HARNESS_OPTIONS.map(([id, lbl]) => `<option value="${id}" ${S.syncFrom === id ? 'selected' : ''}>${esc(lbl)}</option>`).join('');
+  const toOptsHtml = toOpts.length
+    ? toOpts.map(([id, lbl]) => `<option value="${id}" ${S.syncTo === id ? 'selected' : ''}>${esc(lbl)}</option>`).join('')
+    : '<option value="">无可用目标客户端</option>';
+
+  let body = `<div class="sync-bar"><span class="field-lbl">源客户端</span><select class="sel" id="sync-from">${fromOptsHtml}</select><span style="color:var(--muted);font-weight:600">→</span><span class="field-lbl">目标客户端</span><select class="sel" id="sync-to" ${toOpts.length ? '' : 'disabled'}>${toOptsHtml}</select></div>`;
+
+  if (!toOpts.length) {
+    body += '<div class="note-box">本机当前仅检测到 1 个已安装的 AI 客户端。安装 Codex CLI、Claude Code 或 Cursor 后，即可在此一键同步 Skills 与 MCP 配置。</div>';
+  } else if (S.syncLoading) {
+    body += '<div class="empty" style="padding:26px 0">正在读取源端与目标端配置...</div>';
+  } else if (S.syncPreview) {
+    const sks = S.syncPreview.skills || [];
+    const mcps = S.syncPreview.mcps || [];
+    body += `<div class="sync-sec-hd"><span class="r-lbl">Skills（直接拷贝目录 · ${sks.length} 项）</span>${sks.length ? '<div style="display:flex;gap:8px"><button class="link-btn" id="sync-sk-new">仅选新增</button><button class="link-btn" id="sync-sk-all">全选</button><button class="link-btn" id="sync-sk-none">清空</button></div>' : ''}</div>`;
+    body += sks.length ? `<div class="sync-list">${sks.map((sk) => `<label class="sync-item"><span class="sync-item-l"><input type="checkbox" data-sync-sk="${esc(sk.name)}" ${S.syncSkills.has(sk.name) ? 'checked' : ''}><span style="min-width:0"><div style="font-weight:550">${esc(sk.name)}</div>${sk.summary ? `<div class="chk-detail">${esc(sk.summary)}</div>` : ''}</span></span>${sk.exists_in_target ? '<span class="pill pill-muted">目标已有</span>' : '<span class="pill pill-accent">新增</span>'}</label>`).join('')}</div>` : '<div class="sec-sub" style="padding:6px 2px">源客户端暂无可同步的用户 Skill（已自动排除内置与 KitAtlas 自身技能）。</div>';
+
+    body += `<div class="sync-sec-hd"><span class="r-lbl">MCP 服务（JSON ↔ TOML 内存直转 · ${mcps.length} 项）</span>${mcps.length ? '<div style="display:flex;gap:8px"><button class="link-btn" id="sync-mcp-new">仅选新增</button><button class="link-btn" id="sync-mcp-all">全选</button><button class="link-btn" id="sync-mcp-none">清空</button></div>' : ''}</div>`;
+    body += mcps.length ? `<div class="sync-list">${mcps.map((m) => `<label class="sync-item"><span class="sync-item-l"><input type="checkbox" data-sync-mcp="${esc(m.name)}" ${S.syncMCPs.has(m.name) ? 'checked' : ''}><span style="min-width:0"><div style="font-weight:550">${esc(m.name)} <span class="sec-sub">(${esc(m.transport.toUpperCase())})</span></div><div class="chk-detail">${esc(m.summary || '')}${m.env_keys && m.env_keys.length ? (' · 密钥键: ' + esc(m.env_keys.join(', '))) : ''}</div></span></span>${m.exists_in_target ? '<span class="pill pill-muted">目标已有</span>' : '<span class="pill pill-accent">新增</span>'}</label>`).join('')}</div>` : '<div class="sec-sub" style="padding:6px 2px">源客户端全局配置暂无可同步的第三方 MCP。</div>';
+
+    body += `<div style="display:flex;flex-direction:column;gap:7px;padding-top:4px"><label class="chk-line"><input type="checkbox" id="sync-overwrite" ${S.syncOverwrite ? 'checked' : ''}><span>覆盖目标已有项（覆盖前自动备份原目录或 .kitatlas.bak）</span></label><label class="chk-line"><input type="checkbox" id="sync-strip" ${S.syncStripSecrets ? 'checked' : ''}><span>MCP 仅同步结构（剥离密钥值，写入占位符）</span></label><div class="sec-sub" style="padding-left:20px">默认采用本机内存直转（密钥值不落盘到 KitAtlas 存储，同步后目标客户端即开即用）。</div></div>`;
+  }
+
+  if (S.syncResult) {
+    const r = S.syncResult;
+    body += `<div class="note-box" style="margin-top:4px"><div style="font-weight:600;margin-bottom:6px">同步结果：成功 ${r.synced} · 跳过 ${r.skipped} · 失败 ${r.failed}</div>${(r.items || []).map((it) => `<div style="font-size:12px;padding:2px 0">[${esc(it.status)}] (${esc(it.kind)}) <strong>${esc(it.name)}</strong> — ${esc(it.detail || '')}</div>`).join('')}</div>`;
+  }
+
+  const totalSel = S.syncSkills.size + S.syncMCPs.size;
+  $('sync-body').innerHTML = body;
+  $('sync-ft').innerHTML = `<span class="sec-sub" id="sync-sel-cnt">已选 ${totalSel} 项</span><div style="display:flex;gap:8px"><button class="btn btn-sm" id="sync-cancel">关闭</button><button class="btn btn-sm btn-primary" id="sync-run" ${(toOpts.length && totalSel > 0 && !S.syncLoading && !S.busy) ? '' : 'disabled'}>开始同步</button></div>`;
+
+  $('sync-from').onchange = (e) => {
+    S.syncFrom = e.target.value;
+    const cands = detectedHarnessList().filter(([id]) => id !== S.syncFrom);
+    S.syncTo = (cands[0] && cands[0][0]) || '';
+    loadSyncPreview(false, false);
+  };
+  if ($('sync-to')) $('sync-to').onchange = (e) => { S.syncTo = e.target.value; loadSyncPreview(false, false); };
+  $('sync-body').querySelectorAll('[data-sync-sk]').forEach((cb) => {
+    cb.onchange = () => { if (cb.checked) S.syncSkills.add(cb.dataset.syncSk); else S.syncSkills.delete(cb.dataset.syncSk); updateSyncFooter(); };
+  });
+  $('sync-body').querySelectorAll('[data-sync-mcp]').forEach((cb) => {
+    cb.onchange = () => { if (cb.checked) S.syncMCPs.add(cb.dataset.syncMcp); else S.syncMCPs.delete(cb.dataset.syncMcp); updateSyncFooter(); };
+  });
+  if ($('sync-sk-new')) $('sync-sk-new').onclick = () => { S.syncSkills = new Set((S.syncPreview.skills || []).filter((x) => !x.exists_in_target).map((x) => x.name)); renderSyncModal(); };
+  if ($('sync-sk-all')) $('sync-sk-all').onclick = () => { S.syncSkills = new Set((S.syncPreview.skills || []).map((x) => x.name)); renderSyncModal(); };
+  if ($('sync-sk-none')) $('sync-sk-none').onclick = () => { S.syncSkills.clear(); renderSyncModal(); };
+  if ($('sync-mcp-new')) $('sync-mcp-new').onclick = () => { S.syncMCPs = new Set((S.syncPreview.mcps || []).filter((x) => !x.exists_in_target).map((x) => x.name)); renderSyncModal(); };
+  if ($('sync-mcp-all')) $('sync-mcp-all').onclick = () => { S.syncMCPs = new Set((S.syncPreview.mcps || []).map((x) => x.name)); renderSyncModal(); };
+  if ($('sync-mcp-none')) $('sync-mcp-none').onclick = () => { S.syncMCPs.clear(); renderSyncModal(); };
+  if ($('sync-overwrite')) $('sync-overwrite').onchange = (e) => { S.syncOverwrite = e.target.checked; };
+  if ($('sync-strip')) $('sync-strip').onchange = (e) => { S.syncStripSecrets = e.target.checked; };
+  $('sync-cancel').onclick = closeModals;
+  $('sync-run').onclick = executeSyncApply;
+}
+
+async function executeSyncApply() {
+  if (S.busy) return;
+  S.busy = true;
+  const btn = $('sync-run');
+  if (btn) { btn.disabled = true; btn.textContent = '同步中...'; }
+  try {
+    const res = await api('/api/sync/apply', {
+      method: 'POST',
+      body: JSON.stringify({
+        from_harness: S.syncFrom,
+        to_harness: S.syncTo,
+        skill_names: Array.from(S.syncSkills),
+        mcp_names: Array.from(S.syncMCPs),
+        overwrite: S.syncOverwrite,
+        strip_secrets: S.syncStripSecrets
+      })
+    });
+    S.syncResult = res.result || null;
+    if (res.state) { S.state = res.state; maybeLoadHealCandidates(res.state); }
+    toast(res.message || '跨端同步完成');
+    render();
+    await loadSyncPreview(false, true);
+  } catch (err) {
+    toast(err.message);
+    if (btn) { btn.disabled = false; btn.textContent = '开始同步'; }
+  } finally {
+    S.busy = false;
+    updateSyncFooter();
+  }
+}
+
+function openBundleModal(tab) {
+  closeModals();
+  S.bndTab = tab || 'export';
+  S.bndExport = null;
+  const det = detectedHarnessList();
+  if (!S.bndTargetHarness) S.bndTargetHarness = (det[0] && det[0][0]) || 'antigravity';
+  $('bundle-backdrop').classList.add('open');
+  renderBundleModal();
+  if (S.bndTab === 'export') runBundleExport();
+}
+
+function downloadTextFile(filename, content) {
+  if (MCP.active) {
+    copyText(content, '已复制零密钥 YAML（侧边栏沙箱请直接粘贴保存为 ' + filename + '）');
+    return;
+  }
+  const blob = new Blob([content], { type: 'text/yaml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('已下载 ' + filename);
+}
+
+async function runBundleExport() {
+  try {
+    const res = await api('/api/bundle/export', { method: 'POST', body: JSON.stringify(S.bndOpts) });
+    S.bndExport = res;
+    renderBundleModal();
+  } catch (err) { toast(err.message); }
+}
+
+async function runBundleDiff(preserveApplyRes) {
+  if (!S.bndYAML.trim()) { toast('请先选择文件或粘贴 kitatlas.bundle.yaml 内容'); return; }
+  if (!preserveApplyRes) S.bndApplyRes = null;
+  try {
+    const res = await api('/api/bundle/diff', {
+      method: 'POST',
+      body: JSON.stringify({ yaml: S.bndYAML, target_harness: S.bndTargetHarness })
+    });
+    S.bndDiff = res.diff || null;
+    S.bndSelected = new Set(((S.bndDiff && S.bndDiff.items) || []).filter((x) => x.status === 'installable').map((x) => x.id));
+    renderBundleModal();
+  } catch (err) { toast(err.message); }
+}
+
+function updateBundleFooter() {
+  const cnt = $('bnd-sel-cnt');
+  if (cnt && S.bndDiff) cnt.textContent = '已选 ' + S.bndSelected.size + ' 项确定性补齐';
+  const btn = $('bnd-apply-btn');
+  if (btn) btn.disabled = !(S.bndDiff && S.bndSelected.size > 0 && !S.busy);
+}
+
+async function runBundleApply() {
+  if (S.busy) return;
+  const ids = Array.from(S.bndSelected);
+  if (!ids.length) { toast('请先勾选至少一项可补齐条目'); return; }
+  S.busy = true;
+  const btn = $('bnd-apply-btn');
+  if (btn) { btn.disabled = true; btn.textContent = '正在执行白名单安装...'; }
+  try {
+    const res = await api('/api/bundle/apply', {
+      method: 'POST',
+      body: JSON.stringify({ yaml: S.bndYAML, selected_ids: ids, target_harness: S.bndTargetHarness })
+    });
+    S.bndApplyRes = res.result || null;
+    if (res.state) { S.state = res.state; maybeLoadHealCandidates(res.state); }
+    toast(res.message || '环境补齐完成');
+    render();
+    await runBundleDiff(true);
+  } catch (err) {
+    toast(err.message);
+    if (btn) { btn.disabled = false; btn.textContent = '一键补齐选中项'; }
+  } finally {
+    S.busy = false;
+    updateBundleFooter();
+  }
+}
+
+function renderBundleModal() {
+  $('bnd-tab-export').classList.toggle('active', S.bndTab === 'export');
+  $('bnd-tab-import').classList.toggle('active', S.bndTab === 'import');
+  if (S.bndTab === 'export') {
+    const o = S.bndOpts;
+    const exp = S.bndExport;
+    const cnt = (exp && exp.counts) || { software: 0, skills: 0, mcps: 0, watch_dirs: 0 };
+    $('bundle-body').innerHTML = `
+      <div style="display:flex;gap:12px;flex-wrap:wrap">
+        <label class="chk-line"><input type="checkbox" data-bo="only_enabled" ${o.only_enabled ? 'checked' : ''}><span>仅导出已启用</span></label>
+        <label class="chk-line"><input type="checkbox" data-bo="exclude_idle" ${o.exclude_idle ? 'checked' : ''}><span>排除长期闲置</span></label>
+        <label class="chk-line"><input type="checkbox" data-bo="include_software" ${o.include_software ? 'checked' : ''}><span>软件与工具</span></label>
+        <label class="chk-line"><input type="checkbox" data-bo="include_skills" ${o.include_skills ? 'checked' : ''}><span>Skills</span></label>
+        <label class="chk-line"><input type="checkbox" data-bo="include_mcps" ${o.include_mcps ? 'checked' : ''}><span>MCP 结构</span></label>
+        <label class="chk-line"><input type="checkbox" data-bo="include_watch_dirs" ${o.include_watch_dirs ? 'checked' : ''}><span>监控目录</span></label>
+      </div>
+      <div class="notice"><div class="notice-l"><span class="dot dot-ok"></span><span><strong>100% 零密钥安全清单</strong> · 软件 ${cnt.software} · Skills ${cnt.skills} · MCP ${cnt.mcps} · 目录 ${cnt.watch_dirs}</span></div><button class="btn btn-xs" id="bnd-refresh-exp">重新生成</button></div>
+      <textarea class="in-ta code-ta" id="bnd-exp-yaml" readonly>${esc((exp && exp.yaml) || '正在生成清单...')}</textarea>`;
+    $('bundle-ft').innerHTML = `<span class="sec-sub">可安全提交 Git 或跨设备传输（绝不含 API Key）</span><div style="display:flex;gap:8px"><button class="btn btn-sm" id="bnd-copy-yaml" ${exp ? '' : 'disabled'}>复制 YAML</button><button class="btn btn-sm btn-primary" id="bnd-dl-yaml" ${exp ? '' : 'disabled'}>下载 kitatlas.bundle.yaml</button></div>`;
+    $('bundle-body').querySelectorAll('[data-bo]').forEach((cb) => {
+      cb.onchange = () => { S.bndOpts[cb.dataset.bo] = cb.checked; runBundleExport(); };
+    });
+    $('bnd-refresh-exp').onclick = runBundleExport;
+    if ($('bnd-copy-yaml')) $('bnd-copy-yaml').onclick = () => copyText((exp && exp.yaml) || '', '已复制零密钥 YAML 清单');
+    if ($('bnd-dl-yaml')) $('bnd-dl-yaml').onclick = () => downloadTextFile('kitatlas.bundle.yaml', (exp && exp.yaml) || '');
+    return;
+  }
+
+  const det = detectedHarnessList();
+  const hOpts = (det.length ? det : HARNESS_OPTIONS).map(([id, lbl]) => `<option value="${id}" ${S.bndTargetHarness === id ? 'selected' : ''}>${esc(lbl)}</option>`).join('');
+  let impBody = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+      <div style="display:flex;align-items:center;gap:8px"><label class="btn btn-xs" style="cursor:pointer">选择 .yaml 文件<input type="file" id="bnd-file-in" accept=".yaml,.yml,.txt" style="display:none"></label><span class="sec-sub">或直接在下方粘贴清单内容</span></div>
+      <div style="display:flex;align-items:center;gap:6px"><span class="field-lbl">目标客户端</span><select class="sel" id="bnd-target-h">${hOpts}</select><button class="btn btn-xs btn-primary" id="bnd-run-diff">差量比对</button></div>
+    </div>
+    <textarea class="in-ta code-ta" id="bnd-in-yaml" placeholder="粘贴 kitatlas.bundle.yaml 内容...">${esc(S.bndYAML)}</textarea>`;
+
+  const d = S.bndDiff;
+  if (d) {
+    impBody += `<div class="notice"><div class="notice-l"><span class="dot dot-accent"></span><span>${esc(d.source_os || '?')} → ${esc(d.target_os)}：已安装 <strong>${d.installed}</strong> · 可一键补齐 <strong>${d.installable}</strong> · 需手动/AI 协助 <strong>${d.manual_only}</strong></span></div><button class="btn btn-xs btn-accent" id="bnd-copy-prompt">复制 Agent 补齐指令</button></div>`;
+    const items = d.items || [];
+    impBody += items.length ? `<div class="sync-list">${items.map((it) => {
+      const canChk = it.status === 'installable';
+      const pill = it.status === 'installed' ? '<span class="pill pill-ok">已有</span>' : (canChk ? '<span class="pill pill-accent">可补齐</span>' : '<span class="pill pill-muted">手动/AI</span>');
+      return `<label class="sync-item"><span class="sync-item-l">${canChk ? `<input type="checkbox" data-bnd-id="${esc(it.id)}" ${S.bndSelected.has(it.id) ? 'checked' : ''}>` : '<span style="width:14px;display:inline-block"></span>'}<span style="min-width:0"><div style="font-weight:550">[${esc(it.category)}] ${esc(it.name)}</div><div class="chk-detail">${esc(it.command_display || it.reason || '')}</div></span></span>${pill}</label>`;
+    }).join('')}</div>` : '<div class="sec-sub">清单中没有条目。</div>';
+  }
+  if (S.bndApplyRes) {
+    const r = S.bndApplyRes;
+    impBody += `<div class="note-box"><div style="font-weight:600;margin-bottom:5px">补齐结果：成功 ${r.applied} · 跳过 ${r.skipped} · 失败 ${r.failed}</div>${(r.items || []).map((it) => `<div style="font-size:12px;padding:2px 0">[${esc(it.status)}] <strong>${esc(it.name)}</strong> — ${esc(it.detail || '')}${it.pending_env_keys && it.pending_env_keys.length ? (`<div style="color:var(--warn);margin-top:2px">待补填本地密钥（${esc(it.config_path || '配置文件')}）：${esc(it.pending_env_keys.join(', '))}</div>`) : ''}</div>`).join('')}</div>`;
+  }
+
+  $('bundle-body').innerHTML = impBody;
+  $('bundle-ft').innerHTML = `<span class="sec-sub" id="bnd-sel-cnt">${d ? ('已选 ' + S.bndSelected.size + ' 项确定性补齐') : '仅执行严格包管理器白名单命令，零任意 Shell 注入'}</span><div style="display:flex;gap:8px">${d ? '<button class="btn btn-sm" id="bnd-copy-prompt-ft">复制 Agent 指令</button>' : ''}<button class="btn btn-sm btn-primary" id="bnd-apply-btn" ${(d && S.bndSelected.size > 0 && !S.busy) ? '' : 'disabled'}>一键补齐选中项</button></div>`;
+
+  $('bnd-in-yaml').oninput = (e) => { S.bndYAML = e.target.value; };
+  $('bnd-target-h').onchange = (e) => { S.bndTargetHarness = e.target.value; if (S.bndDiff && S.bndYAML.trim()) runBundleDiff(false); };
+  $('bnd-run-diff').onclick = () => runBundleDiff(false);
+  $('bnd-file-in').onchange = (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => { S.bndYAML = String(rd.result || ''); e.target.value = ''; runBundleDiff(false); };
+    rd.readAsText(f);
+  };
+  $('bundle-body').querySelectorAll('[data-bnd-id]').forEach((cb) => {
+    cb.onchange = () => { if (cb.checked) S.bndSelected.add(cb.dataset.bndId); else S.bndSelected.delete(cb.dataset.bndId); updateBundleFooter(); };
+  });
+  if ($('bnd-copy-prompt')) $('bnd-copy-prompt').onclick = () => copyText((d && d.agent_prompt) || '', '已复制 AI Agent 补齐指令');
+  if ($('bnd-copy-prompt-ft')) $('bnd-copy-prompt-ft').onclick = () => copyText((d && d.agent_prompt) || '', '已复制 AI Agent 补齐指令');
+  $('bnd-apply-btn').onclick = runBundleApply;
+}
+
+function openAssetModal(editId) {
+  closeModals();
+  S.editAssetId = editId || '';
+  const a = editId ? ((S.state && S.state.assets) || []).find((x) => x.id === editId) : null;
+  $('asset-title').textContent = a ? ('编辑档案：' + a.name) : '登记本地软件';
+  $('asset-sub').textContent = a ? '更新路径、安装目录、用途备注或卸载线索；保留原安装时间，敏感信息自动脱敏' : '将绿色软件、运行环境、服务或脚本纳入统一台账；敏感字段将自动脱敏';
+  const kindVal = (a && a.kind) || 'app';
+  const posix = isPosixOS();
+  const pathPh = posix ? '例如：/Applications/Demo.app 或 ~/Tools/ffmpeg 或 http://localhost:11434' : '例如：D:\\Tools\\ffmpeg\\bin\\ffmpeg.exe 或 http://localhost:11434';
+  const rootPh = posix ? '例如：~/Tools/ffmpeg 或 /Applications/Demo.app' : '例如：D:\\Tools\\ffmpeg';
+  const icmdPh = posix ? '例如：brew install ffmpeg' : '例如：winget install --id Gyan.FFmpeg';
+  const unPh = posix ? '例如：brew uninstall ffmpeg 或删除 ~/Tools/ffmpeg' : '例如：删除 D:\\Tools\\ffmpeg 并清理 PATH';
+  $('asset-body').innerHTML = `
+    <div class="form-grid">
+      <div class="field"><label class="field-lbl">名称 *</label><input class="in-txt" id="af-name" value="${esc((a && a.name) || '')}" placeholder="例如：FFmpeg / Java 17"></div>
+      <div class="field"><label class="field-lbl">类型</label><select class="sel" id="af-kind" style="height:34px"><option value="app" ${kindVal === 'app' ? 'selected' : ''}>软件 / CLI 工具</option><option value="runtime" ${kindVal === 'runtime' ? 'selected' : ''}>运行环境 (Runtime)</option><option value="service" ${kindVal === 'service' ? 'selected' : ''}>本地服务</option><option value="script" ${kindVal === 'script' ? 'selected' : ''}>自定义脚本</option></select></div>
+      <div class="field full"><label class="field-lbl">本地路径或服务 URL *</label><input class="in-txt" id="af-path" value="${esc((a && a.path) || '')}" placeholder="${esc(pathPh)}"><div class="chk-detail" id="af-path-hint">支持绝对路径${posix ? '、~/ 主目录路径' : ''}或 http(s):// 本地服务地址</div></div>
+      <div class="field"><label class="field-lbl">安装根目录（选填）</label><input class="in-txt" id="af-root" value="${esc((a && a.install_root) || '')}" placeholder="${esc(rootPh)}"></div>
+      <div class="field"><label class="field-lbl">安装方式（选填）</label><input class="in-txt" id="af-method" value="${esc((a && a.install_method) || '')}" placeholder="winget / brew / zip-extract / manual"></div>
+      <div class="field full"><label class="field-lbl">一句话简介</label><input class="in-txt" id="af-summary" value="${esc((a && a.summary) || '')}" placeholder="用途与版本说明"></div>
+      <div class="field full"><label class="field-lbl">启动与调用命令</label><input class="in-txt" id="af-usage" value="${esc((a && a.usage) || '')}" placeholder="例如：ffmpeg -i in.mp4 out.mp4"></div>
+      <div class="field full"><label class="field-lbl">原始安装命令（选填，用于跨机迁移映射）</label><input class="in-txt" id="af-icmd" value="${esc((a && a.install_cmd) || '')}" placeholder="${esc(icmdPh)}"></div>
+      <div class="field full"><label class="field-lbl">卸载与清理线索（选填）</label><input class="in-txt" id="af-uninst" value="${esc((a && a.uninstall) || '')}" placeholder="${esc(unPh)}"></div>
+      <div class="field"><label class="field-lbl">标签（逗号分隔）</label><input class="in-txt" id="af-tags" value="${esc(((a && a.tags) || []).join(', '))}" placeholder="video, cli"></div>
+      <div class="field"><label class="field-lbl">环境变量名（仅填键名，逗号分隔）</label><input class="in-txt" id="af-env" value="${esc(((a && a.env_keys) || []).join(', '))}" placeholder="JAVA_HOME, PATH"></div>
+      <div class="field full"><label class="field-lbl">备注说明</label><textarea class="in-ta" id="af-notes" placeholder="端口、前置依赖或使用注意事项...">${esc((a && a.notes) || '')}</textarea></div>
+    </div>`;
+  $('asset-ft').innerHTML = `<span class="sec-sub">零密钥策略：严禁填入真实密码或 API Key</span><div style="display:flex;gap:8px"><button class="btn btn-sm" id="af-cancel">取消</button><button class="btn btn-sm btn-primary" id="af-save">${a ? '保存修改' : '确认登记'}</button></div>`;
+  $('asset-backdrop').classList.add('open');
+  $('af-cancel').onclick = closeModals;
+  $('af-save').onclick = submitAssetForm;
+  $('af-path').oninput = (e) => {
+    const v = String(e.target.value || '').trim();
+    const h = $('af-path-hint');
+    if (!h) return;
+    if (!v) h.textContent = '支持绝对路径' + (posix ? '、~/ 主目录路径' : '') + '或 http(s):// 本地服务地址';
+    else if (/^https?:\/\//i.test(v)) h.textContent = '识别为 Web/HTTP 服务地址';
+    else if (v.startsWith('~/') || /^[a-zA-Z]:[\\/]/.test(v) || v.startsWith('/')) h.textContent = '有效绝对路径格式（保存时自动核验磁盘存在性）';
+    else h.textContent = '建议使用完整绝对路径（避免相对路径导致漂移）';
+  };
+  setTimeout(() => { if ($('af-name')) $('af-name').focus(); }, 20);
+}
+
+async function submitAssetForm() {
+  const name = ($('af-name').value || '').trim();
+  const path = ($('af-path').value || '').trim();
+  if (!name || !path) { toast('请填写名称和路径'); return; }
+  const splitList = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const existing = S.editAssetId ? ((S.state && S.state.assets) || []).find((x) => x.id === S.editAssetId) : null;
+  const btn = $('af-save');
+  btn.disabled = true; btn.textContent = '保存中...';
+  try {
+    const payload = {
+      id: S.editAssetId || '',
+      name,
+      kind: $('af-kind').value || (existing && existing.kind) || 'app',
+      harness: (existing && existing.harness) || 'local',
+      scope: (existing && existing.scope) || 'global',
+      enabled: existing ? existing.enabled : true,
+      path,
+      install_root: ($('af-root').value || '').trim(),
+      install_method: ($('af-method').value || '').trim(),
+      summary: ($('af-summary').value || '').trim(),
+      usage: ($('af-usage').value || '').trim(),
+      install_cmd: ($('af-icmd').value || '').trim(),
+      uninstall: ($('af-uninst').value || '').trim(),
+      tags: splitList($('af-tags').value),
+      env_keys: splitList($('af-env').value),
+      notes: ($('af-notes').value || '').trim(),
+      installed_by: existing ? (existing.installed_by || '') : 'manual'
+    };
+    const res = await api('/api/assets', { method: 'POST', body: JSON.stringify(payload) });
+    S.healKey = '';
+    if (res.state) { S.state = res.state; maybeLoadHealCandidates(res.state); }
+    closeModals();
+    render();
+    if (res.redacted) toast('已保存档案（检测到疑似密钥并已自动脱敏）');
+    else if (res.path_exists === false) toast('已保存档案（提示：当前路径暂未在磁盘找到）');
+    else toast(S.editAssetId ? '软件档案已更新' : '已登记到本地资产档案');
+  } catch (err) {
+    toast(err.message);
+    btn.disabled = false; btn.textContent = S.editAssetId ? '保存修改' : '确认登记';
+  }
 }
 
 async function runUpstreamCheck(btn) {
@@ -2176,9 +2699,10 @@ function renderGeneralTab() {
   const cfg = (S.state && S.state.config) || {};
   const autoUp = !!cfg.auto_check_updates;
   const idleDays = cfg.idle_threshold_days || 30;
-  $('cfg-body').innerHTML = `<div class="modal-list"><div class="switch-row"><div><div style="font-weight:600;font-size:13px">自动检查上游更新（每 24 小时）</div><div class="side-sub" style="margin-top:2px;white-space:normal">默认关闭以保持零后台联网；开启后每 24 小时低载核对 Skill、插件与 npm 上游新版本</div></div><label class="toggle"><input type="checkbox" id="cfg-auto-upd" ${autoUp ? 'checked' : ''}><span class="toggle-track"></span></label></div><div class="switch-row"><div><div style="font-weight:600;font-size:13px">长期闲置判定阈值</div><div class="side-sub" style="margin-top:2px;white-space:normal">安装满 7 天且超过该天数未调用的资产将归类为长期闲置</div></div><select class="sel" id="cfg-idle-days">${[7, 14, 30, 60, 90].map((d) => `<option value="${d}" ${idleDays === d ? 'selected' : ''}>${d} 天</option>`).join('')}</select></div></div>`;
+  $('cfg-body').innerHTML = `<div class="modal-list"><div class="switch-row"><div><div style="font-weight:600;font-size:13px">自动检查上游更新（每 24 小时）</div><div class="side-sub" style="margin-top:2px;white-space:normal">默认关闭以保持零后台联网；开启后每 24 小时低载核对 Skill、插件与 npm 上游新版本</div></div><label class="toggle"><input type="checkbox" id="cfg-auto-upd" ${autoUp ? 'checked' : ''}><span class="toggle-track"></span></label></div><div class="switch-row"><div><div style="font-weight:600;font-size:13px">长期闲置判定阈值</div><div class="side-sub" style="margin-top:2px;white-space:normal">安装满 7 天且超过该天数未调用的资产将归类为长期闲置</div></div><select class="sel" id="cfg-idle-days">${[7, 14, 30, 60, 90].map((d) => `<option value="${d}" ${idleDays === d ? 'selected' : ''}>${d} 天</option>`).join('')}</select></div><div class="switch-row"><div><div style="font-weight:600;font-size:13px">跨机零密钥迁移清单</div><div class="side-sub" style="margin-top:2px;white-space:normal">导出 100% 脱敏的 kitatlas.bundle.yaml，或在新设备导入比对并补齐环境</div></div><button class="btn btn-xs btn-accent" id="cfg-open-bundle">打开迁移向导</button></div></div>`;
   $('cfg-auto-upd').onchange = async (e) => { await savePrefs({ auto_check_updates: !!e.target.checked }, e.target.checked ? '已开启 24 小时自动检查上游更新' : '已关闭自动检查上游更新'); };
   $('cfg-idle-days').onchange = async (e) => { await savePrefs({ idle_threshold_days: Number(e.target.value) || 30 }, '已更新长期闲置阈值'); };
+  $('cfg-open-bundle').onclick = () => openBundleModal('export');
 }
 
 function openWatchModal() {
@@ -2295,7 +2819,7 @@ function openExtURL(u) {
 
 function renderAboutTab() {
   const st = S.state || {};
-  const ver = st.version || '0.6.3';
+  const ver = st.version || '0.7.0';
   const repo = st.repo_url || 'https://github.com/SuperWeili/kitatlas';
   const rels = st.releases_url || (repo + '/releases');
   const issues = st.issues_url || (repo + '/issues');
@@ -2346,6 +2870,7 @@ function finishBootWithState(st) {
   syncPlatformUI();
   $('disconnect-bar').classList.remove('show');
   render();
+  maybeLoadHealCandidates(st);
   scheduleNextSync();
 }
 async function loadState() {
@@ -2420,6 +2945,7 @@ async function syncStateIfChanged(touchUsage) {
       S.scanningUsage = !!(res.activity && res.activity.scanning);
       S.idleSyncTicks = 0;
       render();
+      maybeLoadHealCandidates(res);
     } else if (res && res.unchanged) {
       const wasScanning = S.scanningUsage;
       S.scanningUsage = !!res.scanning_usage;
@@ -2435,7 +2961,7 @@ async function triggerScan() {
   btn.disabled = true; btn.classList.add('spinning');
   try {
     const res = await api('/api/scan', { method: 'POST', body: JSON.stringify({}) });
-    if (res.state) S.state = res.state;
+    if (res.state) { S.state = res.state; maybeLoadHealCandidates(res.state); }
     render();
     toast('已刷新全部本机安装档案 (' + (res.duration_ms || 0) + 'ms)');
   } catch (err) { toast(err.message); }
@@ -2464,7 +2990,11 @@ $('watch-close').onclick = closeModals;
 $('qs-close').onclick = closeModals;
 $('cfg-close').onclick = closeModals;
 $('up-close').onclick = closeModals;
+$('sync-close').onclick = closeModals;
+$('bundle-close').onclick = closeModals;
+$('asset-close').onclick = closeModals;
 qa('[data-cfg-tab]').forEach((b) => { b.onclick = () => openCfgModal(b.dataset.cfgTab); });
+qa('[data-bnd-tab]').forEach((b) => { b.onclick = () => { S.bndTab = b.dataset.bndTab; renderBundleModal(); if (S.bndTab === 'export' && !S.bndExport) runBundleExport(); }; });
 $('qs-input').oninput = (e) => { S.qsIdx = 0; renderQuickSearch(e.target.value); };
 $('qs-input').onkeydown = (e) => {
   if (!S.qsHits.length) return;
@@ -2472,7 +3002,7 @@ $('qs-input').onkeydown = (e) => {
   else if (e.key === 'ArrowUp') { e.preventDefault(); S.qsIdx = (S.qsIdx - 1 + S.qsHits.length) % S.qsHits.length; qa('#qs-list .qs-item').forEach((n, i) => n.classList.toggle('is-sel', i === S.qsIdx)); }
   else if (e.key === 'Enter') { e.preventDefault(); const hit = S.qsHits[S.qsIdx]; if (hit) { closeModals(); jumpToAsset(hit.id); } }
 };
-['un-backdrop', 'plug-backdrop', 'watch-backdrop', 'qs-backdrop', 'cfg-backdrop', 'up-backdrop'].forEach((id) => { $(id).onclick = (e) => { if (e.target.id === id) closeModals(); }; });
+['un-backdrop', 'plug-backdrop', 'watch-backdrop', 'qs-backdrop', 'cfg-backdrop', 'up-backdrop', 'sync-backdrop', 'bundle-backdrop', 'asset-backdrop'].forEach((id) => { $(id).onclick = (e) => { if (e.target.id === id) closeModals(); }; });
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openQuickSearch(); }
   else if (e.key === 'Escape') closeModals();

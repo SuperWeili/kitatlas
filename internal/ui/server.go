@@ -28,6 +28,7 @@ import (
 
 	"github.com/SuperWeili/kitatlas/internal/adapter"
 	"github.com/SuperWeili/kitatlas/internal/engine"
+	"github.com/SuperWeili/kitatlas/internal/heal"
 	"github.com/SuperWeili/kitatlas/internal/model"
 	"github.com/SuperWeili/kitatlas/internal/redact"
 	"github.com/SuperWeili/kitatlas/internal/scanner"
@@ -258,9 +259,14 @@ type Server struct {
 	token           string
 	preloadJS       []byte
 	mu              sync.Mutex
+	syncMu          sync.Mutex
 	uninstallMu     sync.Mutex
 	assetUpdateMu   sync.Mutex
 	updatingAssets  map[string]bool
+	healCacheMu     sync.Mutex
+	healCacheRev    string
+	healCacheAt     time.Time
+	healCache       []heal.Candidate
 	revealFn        func(string) error
 	launchFn        func(model.Asset) error
 	stopFn          func(ctx context.Context, root string, pids []int) ([]int, error)
@@ -272,6 +278,7 @@ type Server struct {
 	applyUpdateFn   func(ctx context.Context, opts updater.Options) (updater.ApplyResult, error)
 	upstreamCheckFn func(ctx context.Context, opts upstream.CheckOptions, assets []model.Asset) (*upstream.UpdateCache, error)
 	upstreamApplyFn func(ctx context.Context, opts upstream.CheckOptions, a model.Asset, info upstream.UpdateInfo) (upstream.ApplyResult, error)
+	bundleExecFn    func(ctx context.Context, name string, args ...string) (string, error)
 	homeDir         string
 
 	stateCacheValid    bool
@@ -328,7 +335,7 @@ func NewServer(opts Options) (*Server, error) {
 		}
 	}
 	if strings.TrimSpace(opts.Version) == "" {
-		opts.Version = "0.6.3"
+		opts.Version = "0.7.0"
 	}
 	if opts.Stdout == nil {
 		opts.Stdout = os.Stdout
@@ -445,6 +452,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/updates/ignore", s.requireAuth(s.handleUpstreamIgnore))
 	mux.HandleFunc("/api/usage/refresh", s.requireAuth(s.handleUsageRefresh))
 	mux.HandleFunc("/api/config", s.requireAuth(s.handleConfig))
+	mux.HandleFunc("/api/sync/preview", s.requireAuth(s.handleSyncPreview))
+	mux.HandleFunc("/api/sync/apply", s.requireAuth(s.handleSyncApply))
+	mux.HandleFunc("/api/bundle/export", s.requireAuth(s.handleBundleExport))
+	mux.HandleFunc("/api/bundle/diff", s.requireAuth(s.handleBundleDiff))
+	mux.HandleFunc("/api/bundle/apply", s.requireAuth(s.handleBundleApply))
+	mux.HandleFunc("/api/heal/candidates", s.requireAuth(s.handleHealCandidates))
+	mux.HandleFunc("/api/heal/apply", s.requireAuth(s.handleHealApply))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -853,6 +867,8 @@ type assetUpsertReq struct {
 	Harness       string   `json:"harness"`
 	Scope         string   `json:"scope"`
 	Path          string   `json:"path"`
+	InstallRoot   string   `json:"install_root"`
+	InstallCmd    string   `json:"install_cmd"`
 	Summary       string   `json:"summary"`
 	Usage         string   `json:"usage"`
 	Uninstall     string   `json:"uninstall"`
@@ -920,17 +936,11 @@ func (s *Server) handleUpsertAsset(w http.ResponseWriter, r *http.Request) {
 	cleanPath := rawPath
 	lowerPath := strings.ToLower(cleanPath)
 	if !strings.HasPrefix(lowerPath, "http://") && !strings.HasPrefix(lowerPath, "https://") {
-		cleanPath = filepath.Clean(cleanPath)
+		cleanPath = expandUserHome(cleanPath, s.homeDir)
 	}
 
 	assetID := strings.TrimSpace(req.ID)
-	if assetID == "" {
-		assetID = model.MakeID(harness, model.AssetKind(kind), name)
-	}
 	summary := strings.TrimSpace(req.Summary)
-	if summary == "" {
-		summary = name + " (" + kind + ")"
-	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -946,6 +956,69 @@ func (s *Server) handleUpsertAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	cleanInstallRoot := strings.TrimSpace(req.InstallRoot)
+	if cleanInstallRoot != "" {
+		lowRoot := strings.ToLower(cleanInstallRoot)
+		if !strings.HasPrefix(lowRoot, "http://") && !strings.HasPrefix(lowRoot, "https://") {
+			cleanInstallRoot = expandUserHome(cleanInstallRoot, s.homeDir)
+		}
+	}
+
+	// If editing an existing manual record by explicit ID, preserve untouched metadata
+	// while allowing explicit field clears (InstallRoot, InstallCmd, Uninstall, Usage, Notes).
+	var existing *model.Asset
+	var existingIdx = -1
+	var reg []model.Asset
+	if assetID != "" {
+		reg, err = s.store.LoadRegistry()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		for i := range reg {
+			if reg[i].ID == assetID {
+				cp := reg[i]
+				existing = &cp
+				existingIdx = i
+				break
+			}
+		}
+	}
+	if existing != nil {
+		if strings.TrimSpace(req.Harness) == "" {
+			harness = existing.Harness
+		}
+		if strings.TrimSpace(req.Scope) == "" {
+			scope = existing.Scope
+		}
+		if req.Enabled == nil {
+			enabled = existing.Enabled
+		}
+		if strings.TrimSpace(req.Kind) == "" {
+			kind = string(existing.Kind)
+		}
+	}
+	if assetID == "" {
+		assetID = model.MakeID(harness, model.AssetKind(kind), name)
+	}
+	if summary == "" {
+		summary = name + " (" + kind + ")"
+	}
+
+	installedBy := strings.TrimSpace(req.InstalledBy)
+	installedAt := ""
+	var endpoints []string
+	if existing != nil {
+		if installedBy == "" {
+			installedBy = existing.InstalledBy
+		}
+		installedAt = existing.InstalledAt
+		if installedAt == "" {
+			installedAt = existing.UpdatedAt
+		}
+		endpoints = existing.Endpoints
+	}
+
 	asset := model.Asset{
 		ID:            assetID,
 		SchemaVersion: model.CurrentSchemaVersion,
@@ -955,15 +1028,19 @@ func (s *Server) handleUpsertAsset(w http.ResponseWriter, r *http.Request) {
 		Harness:       harness,
 		Scope:         scope,
 		Path:          cleanPath,
+		InstallRoot:   cleanInstallRoot,
+		InstallCmd:    strings.TrimSpace(req.InstallCmd),
+		InstalledAt:   installedAt,
 		Enabled:       enabled,
 		Summary:       model.TruncateSummary(summary, 140),
 		Usage:         strings.TrimSpace(req.Usage),
 		Uninstall:     strings.TrimSpace(req.Uninstall),
 		InstallMethod: strings.TrimSpace(req.InstallMethod),
-		InstalledBy:   strings.TrimSpace(req.InstalledBy),
+		InstalledBy:   installedBy,
 		Notes:         strings.TrimSpace(req.Notes),
 		Tags:          cleanStringSlice(req.Tags),
 		EnvKeys:       cleanStringSlice(req.EnvKeys),
+		Endpoints:     endpoints,
 		UpdatedAt:     model.NowRFC3339(),
 	}
 
@@ -979,10 +1056,21 @@ func (s *Server) handleUpsertAsset(w http.ResponseWriter, r *http.Request) {
 	after := assetSnapshotForRedactionCheck(asset)
 	wasRedacted := rawEnvHadSecret || before != after
 
-	if err := s.store.UpsertManual(asset); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-		return
+	if existingIdx >= 0 {
+		reg[existingIdx] = asset
+		if err := s.store.SaveRegistry(reg); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+	} else {
+		if err := s.store.UpsertManual(asset); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
 	}
+	s.invalidateHealCache()
+	s.invalidateStateCacheLocked()
+	sysprobe.InvalidateSizeCache("")
 
 	pathExists := strings.HasPrefix(strings.ToLower(asset.Path), "http://") || strings.HasPrefix(strings.ToLower(asset.Path), "https://")
 	if !pathExists {
@@ -1068,6 +1156,7 @@ func (s *Server) handleDeleteAsset(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		s.invalidateHealCache()
 		s.invalidateStateCacheLocked()
 		wsDir := s.resolveWorkspace(workspace)
 		state, serr := s.buildStateLocked(wsDir)
@@ -1327,6 +1416,7 @@ func (s *Server) handleCleanupStale(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
+		s.invalidateHealCache()
 	}
 
 	staleAutoBefore := make(map[string]bool)
@@ -1707,6 +1797,8 @@ func (s *Server) handleMCPToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -2486,6 +2578,10 @@ func assetSnapshotForRedactionCheck(a model.Asset) string {
 	b.WriteString(a.Uninstall)
 	b.WriteByte('\x00')
 	b.WriteString(a.Notes)
+	b.WriteByte('\x00')
+	b.WriteString(a.InstallRoot)
+	b.WriteByte('\x00')
+	b.WriteString(a.InstallCmd)
 	b.WriteByte('\x00')
 	b.WriteString(a.Path)
 	b.WriteByte('\x00')

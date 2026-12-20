@@ -7,7 +7,7 @@
 **Never lose track of what your AI installed.**
 
 *A local-first, single-binary Go asset atlas & install manager for AI coding agents (**Antigravity**, **Claude Code**, **Codex CLI**, **Cursor**).*  
-*Silent zero-perception install tracking · Activity & inactivity analytics · Upstream "What's New" updates · One-click deep uninstall · Ultra-low-token AI memory.*
+*Silent zero-perception install tracking · Cross-harness Skill & MCP sync · Zero-secret cross-device migration · Path self-healing · Activity analytics · One-click deep uninstall · Ultra-low-token AI memory.*
 
 [![CI](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml/badge.svg)](https://github.com/SuperWeili/kitatlas/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/SuperWeili/kitatlas?color=3b82f6)](https://github.com/SuperWeili/kitatlas/releases)
@@ -51,12 +51,13 @@ When your AI runs an install command (`winget`, `scoop`, `choco`, `brew`, `npm/p
 - **Anti-Degrade & Quote Protection**: Existing curated records are never overwritten by automatic captures, project-local dependency installs (`npm install`, `pip install -r`, `go get`, `cargo build`) are strictly ignored, and `kitatlas add` rejects unquoted space-split path fragments.
 - Add custom portable-app folders (e.g. `D:\Tools`) via **Watch Directories** to auto-discover manually unpacked tools while filtering out `unins*.exe` noise.
 
-### 2. Native Dashboard + Antigravity Left-Sidebar MCP App (`< 50 ms` Open)
-- **Overview at a glance**: 3 KPI cards, pure-SVG **Disk & Category Donut** (`Drive` / `Category` toggle), **Top 5 Disk Consumers** with warm-amber `C:` drive warnings, recent AI installs with **24h `New` badges** & exact local timestamps, AI harness plug status, and clickable folder distribution.
+### 2. Full-Canvas Native Studio Dashboard + Antigravity Left-Sidebar MCP App (`< 50 ms` Open)
+- **Storage Panorama Overview**: Interactive macOS-inspired segmented **Storage Panorama Bar** (`Drive` / `Category` toggle with hover highlights and click drill-down), 3-column summary strip, **Top 5 Disk Consumers** with warm-amber `C:` drive warnings, recent AI installs with **24h `New` badges** & exact local timestamps, strong-evidence AI harness plug status, and clickable folder distribution.
+- **In-Dashboard Add, Edit & Path Self-Healing**: Register or edit local apps/runtimes/services/scripts right in the dashboard (`+ Register Software` / `Edit Record` with automatic `~/` expansion and secret scrubbing); when auto-updated apps drift versions (e.g. `134.0.1.0` → `135.0.1.0`), KitAtlas surfaces an inline **One-Click Path Repair** button with zero steady-state overhead.
 - **Native Antigravity Integration (Zero Hacks / Zero CDP Injection)**: Ships an official **SEP-1865 MCP App** (`kitatlas mcp --ui-only`) adding **KitAtlas** directly to Antigravity's left sidebar (`global`) and side pane (`aux_pane`) at **~35 model tokens**, with automatic Light/Dark host theme sync and instant hot-refresh (`if_rev`) whenever AI installs new software.
 - **Featherweight Native Performance**: Pure Win32 APIs (`kernel32.dll` + `advapi32.dll`, zero PowerShell spawning on dashboard open), persisted `sizecache.json` with Stale-While-Revalidate background refresh, concurrent MCP dispatch, **`~15–17 MB`** resident RAM, and **`0%` hidden idle CPU/disk I/O**.
-- **Standalone Browser Mode**: Run `kitatlas ui` anytime for the exact same zero-build embedded dashboard on `127.0.0.1` (pre-compressed `gzip` transfer, `ETag` caching, zero external CDNs, ephemeral session token).
-- **Instant Actions**: Launch apps, open live local Web UIs, stop running processes, open folder or terminal at the install root, copy launch commands, and press `Ctrl+K` for instant search.
+- **Standalone Browser Mode**: Run `kitatlas ui` anytime for the exact same zero-build embedded dashboard on `127.0.0.1` (pre-compressed `gzip` transfer `<= 64 KB`, `ETag` caching, zero external CDNs, zero native dialogs, ephemeral session token).
+- **Instant Actions**: Launch apps, open live local Web UIs, stop running processes, open folder or terminal at the install root, copy launch commands, and press `Ctrl+K` / `⌘K` for keyboard-navigable instant search.
 
 ### 3. Geek-Grade Multi-Step Deep Uninstall & Safe Env Rollback
 No more dropping a single `.exe` into the bin and leaving a mess behind. Clicking **Uninstall** runs a transparent, interactive checklist in safe order:
@@ -95,7 +96,12 @@ Stay up to date on GitHub-hosted Skills (`.skill-lock.json`), Git repos, global 
 - **Opt-in & quota-smart**: Manual on-demand checks by default (optional 24h auto-check toggle), single-call Git Trees repo deduplication + `ETag` (`304`) caching + in-memory `gh auth token` reuse (`5,000 req/hr`).
 - **Clean "What's New" highlights + safe concurrent updates**: Shows distilled feature highlights (zero raw code diffs), 6-worker concurrent downloads with a live progress bar, isolated staging under `$KITATLAS_HOME/tmp/`, and automatic 7-day rolling rollback backups.
 
-### 7. Ultra-Low-Token Cross-Session AI Memory (`~65 tokens`)
+### 7. Cross-Harness One-Click Sync (`kitatlas sync`) & Zero-Secret Cross-Device Migration (`kitatlas export|diff|apply`)
+- **Cross-Harness Sync (Skills & MCP JSON ↔ Codex TOML)**: Copy user Skills cleanly across `Antigravity`, `Codex CLI`, `Claude Code`, and `Cursor` (staged under `$KITATLAS_HOME/tmp/`, skipping `.git`/builtin/KitAtlas skills, with backups under `$KITATLAS_HOME/backups/sync/`), and translate `stdio` / `HTTP` MCP configs in-memory between JSON and Codex TOML (default local pass-through without persisting secrets to KitAtlas, or opt-in `--strip-secrets` placeholder mode).
+- **Zero-Secret Cross-Device Migration (`kitatlas.bundle.yaml`)**: Export a 100% redacted portable environment manifest (filterable by active/non-idle assets and categories, with auto-resolved `.skill-lock.json` / `.git/config` repos and Windows ↔ macOS canonical package mapping). On your new Mac or Windows machine, inspect the diff, run strictly whitelisted package-manager installs & MCP skeleton writes, or copy a structured **AI Agent migration prompt** in one click.
+- **Path Drift Self-Healing (`kitatlas heal`)**: Automatically locates upgraded sibling version directories (`134.0.1.0` → `135.0.1.0`), Windows Uninstall Registry moves, macOS `.app` bundles, and relocated `PATH` binaries for missing-path manual entries — with explicit user confirmation and zero cost on healthy machines.
+
+### 8. Ultra-Low-Token Cross-Session AI Memory (`~65 tokens`)
 ```bash
 $ kitatlas find "jdk java" --ai
 {"q":"jdk java","hits":[{"id":"local:runtime:java-17-jdk-17.0.12","kind":"runtime","path":"D:\\jdk17\\jdk-17.0.12","usage":"Set JAVA_HOME=D:\\jdk17\\jdk-17.0.12; run bin\\java.exe -version","summary":"Fixed local JDK 17 runtime for Maven/Gradle builds","env":["JAVA_HOME"],"ok":true}],"total":1}
@@ -196,9 +202,20 @@ kitatlas find [QUERY] [--ai] [--full] [--kind KIND] [--harness HARNESS] [--limit
 # Launch embedded local dashboard (127.0.0.1 + ephemeral token)
 kitatlas ui [--port N] [--no-open]
 
-# Connect / disconnect native AI harness plugins (automatic .kitatlas.bak backups)
-kitatlas plug <antigravity|codex|claude|cursor|all> [--dry-run] [--with-mcp] [--workspace]
+# Connect / disconnect native AI harness plugins (automatic .kitatlas.bak backups; `plug all` auto-skips uninstalled clients unless --force)
+kitatlas plug <antigravity|codex|claude|cursor|all> [--dry-run] [--force] [--with-mcp] [--workspace]
 kitatlas unplug <antigravity|codex|claude|cursor|all> [--dry-run] [--workspace]
+
+# Cross-harness Skill (direct copy) & MCP (JSON <-> Codex TOML) one-click sync
+kitatlas sync --from antigravity --to codex [--all | --skills a,b --mcps x,y] [--overwrite] [--strip-secrets] [--dry-run]
+
+# Zero-secret cross-device environment migration (Windows <-> macOS <-> Linux)
+kitatlas export [-o kitatlas.bundle.yaml] [--only-enabled] [--exclude-idle]
+kitatlas diff kitatlas.bundle.yaml [--target-os darwin] [--prompt] [--json]
+kitatlas apply kitatlas.bundle.yaml [--target-harness codex] [--yes]
+
+# Detect and repair drifted software version paths (e.g. 134.0.1.0 -> 135.0.1.0)
+kitatlas heal [--yes] [--json]
 
 # Register, inspect, or safely remove entries
 kitatlas add --name "My CLI" --kind app --path "/path/to/bin" --root "/path/to/app" --usage "mycli --help"
@@ -238,8 +255,8 @@ $KITATLAS_HOME/          # Default: ~/.kitatlas
 ├── usage_cache.json     # Anonymous local usage counters & incremental log byte cursors (zero chat text/secrets)
 ├── updates_cache.json   # Compact upstream "What's New" status cache (ETags stored separately in updates_etags.json)
 ├── history.json         # Recent uninstall audit & non-secret env rollback entries (max 50)
-├── tmp/                 # Isolated download staging dir (auto-pruned; never touches live skills/ folders)
-└── backups/             # Automatic env snapshots + 7-day rolling pre-update rollback backups (backups/updates/)
+├── tmp/                 # Isolated download & sync staging dir (auto-pruned; never touches live skills/ folders)
+└── backups/             # Automatic env snapshots, sync overwrite backups (backups/sync/), and 7-day rolling pre-update backups (backups/updates/)
 ```
 
 ---
@@ -264,7 +281,8 @@ $KITATLAS_HOME/          # Default: ~/.kitatlas
 - [x] **v0.4.0–v0.4.2 — AI Install Manager & Native Sidebar**: Real install-root & disk-size engine, Geek-grade multi-step Deep Uninstall, official SEP-1865 Antigravity left-sidebar MCP App, pure-SVG Donut & semantic Light/Dark dashboard
 - [x] **v0.5.0–v0.5.1 — Zero-Perception Loop & Self-Updater**: `~50 ms` silent `PostToolUse` auto-capture, Watch Directories UI & noise filtering, uninstall history + incremental Env Rollback, native in-place Zero-Secret MCP Enable/Disable, SHA-256 self-updater, and `< 0.2 ms` `if_rev` auto hot-sync
 - [x] **v0.5.2–v0.5.5 — Extreme Native Performance, Pre-Compressed UI & Keyless npm OIDC**: Native Win32 process & Uninstall Registry APIs, persistent `sizecache.json` SWR, pre-compressed `gzip` + `ETag` UI delivery, zero-copy MCP HTML, proxy-hardened `npx` launcher, and keyless npm OIDC Trusted Publishing
-- [x] **v0.6.0 — Activity Analytics, Upstream Update Center & Isolation Hardening**: Multi-subagent concurrent-safe usage tracking (`kitatlas usage`), dedicated Activity dashboard with batch idle-MCP disable, Git Trees upstream update checker (`kitatlas check-updates`) with "What's New" highlights, 6-worker concurrent Skill updates with live progress & 7-day rolling rollback backups, isolated `$KITATLAS_HOME/tmp/` staging, zero-gap in-place sync, and `0 ms` MCP App skeleton + auto-reconnect — see [CHANGELOG.md](./CHANGELOG.md)
+- [x] **v0.6.0–v0.6.3 — Activity Analytics, Upstream Update Center, Studio UI & Stale Remediation**: Multi-subagent usage analytics (`kitatlas usage`), Git Trees upstream update center (`kitatlas check-updates`) with 7-day rolling rollback backups, Full-Canvas Studio UI with Storage Panorama & honest local MCP token measurement, full macOS parity + cross-platform proxy detection, and root-cause ghost-capture & stale-record remediation
+- [x] **v0.7.0 — Cross-Harness Sync, Zero-Secret Cross-Device Migration & Path Self-Healing**: One-click Skill direct copy & MCP JSON↔Codex TOML in-memory sync (`kitatlas sync`), portable zero-secret `kitatlas.bundle.yaml` export/diff/whitelisted apply + AI migration prompt (`export`/`diff`/`apply`), 3-tier path drift self-healing (`kitatlas heal`), in-dashboard Add/Edit asset modal, strong-evidence client detection + precision `plug all`, and same-harness MCP duplicate audit — see [CHANGELOG.md](./CHANGELOG.md)
 
 ---
 

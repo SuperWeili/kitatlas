@@ -186,7 +186,7 @@ func TestAllAdaptersDryRunIdempotencyAndLosslessUnplug(t *testing.T) {
 
 func TestInspectStatusRespectsCodexHomeAndInferAGYMode(t *testing.T) {
 	home := t.TempDir()
-	customCodex := filepath.Join(t.TempDir(), "custom-codex")
+	customCodex := filepath.Join(home, "custom-codex")
 	t.Setenv("CODEX_HOME", customCodex)
 
 	// 1. Plug Codex into custom CODEX_HOME; InspectStatus must detect & report plugged=true.
@@ -231,6 +231,83 @@ func TestInspectStatusRespectsCodexHomeAndInferAGYMode(t *testing.T) {
 	}
 	if wm, ns := InferAntigravityPlugMode(home); wm || !ns {
 		t.Fatalf("--no-sidecar mode inferred (%v,%v), want (false,true)", wm, ns)
+	}
+}
+
+func TestInspectStatusIgnoresSkillOnlyDirectoriesAndDetectsRealInstalls(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", "")
+
+	// 1. Seed skill-only directories (as created by `npx skills add -g`) without installing any client.
+	mustWrite(t, filepath.Join(home, ".codex", "skills", "demo", "SKILL.md"), "---\nname: demo\n---\n")
+	mustWrite(t, filepath.Join(home, ".claude", "skills", "demo", "SKILL.md"), "---\nname: demo\n---\n")
+	mustWrite(t, filepath.Join(home, ".cursor", "skills", "demo", "SKILL.md"), "---\nname: demo\n---\n")
+	if err := os.MkdirAll(filepath.Join(home, ".gemini", "antigravity"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	statusMap := func(list []HarnessPlugStatus) map[string]HarnessPlugStatus {
+		m := make(map[string]HarnessPlugStatus, len(list))
+		for _, item := range list {
+			m[item.Harness] = item
+		}
+		return m
+	}
+
+	// On both macOS and Windows, skill-only ~/.codex, ~/.claude, ~/.cursor MUST report Detected=false.
+	for _, goos := range []string{"darwin", "windows"} {
+		st := statusMap(inspectStatusWithEnv(home, goos, false, nil))
+		if !st["antigravity"].Detected {
+			t.Fatalf("%s: expected antigravity detected via .gemini/antigravity", goos)
+		}
+		for _, h := range []string{"codex", "claude", "cursor"} {
+			if st[h].Detected || st[h].Plugged {
+				t.Fatalf("%s: skill-only dir must NOT mark %s detected/plugged, got %+v", goos, h, st[h])
+			}
+		}
+	}
+
+	// 2. macOS real installs: nvm codex binary, ~/.claude.json, ~/Library/Application Support/Cursor/User.
+	macHome := t.TempDir()
+	mustWrite(t, filepath.Join(macHome, ".nvm", "versions", "node", "v22.11.0", "bin", "codex"), "#!/bin/sh\n")
+	mustWrite(t, filepath.Join(macHome, ".claude.json"), `{"numStartups":3}`)
+	if err := os.MkdirAll(filepath.Join(macHome, "Library", "Application Support", "Cursor", "User"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	macSt := statusMap(inspectStatusWithEnv(macHome, "darwin", false, nil))
+	for _, h := range []string{"codex", "claude", "cursor"} {
+		if !macSt[h].Detected || macSt[h].DetectedBy == "" {
+			t.Fatalf("darwin: expected %s detected with DetectedBy, got %+v", h, macSt[h])
+		}
+	}
+
+	// 3. Windows real installs: ~/.codex/config.toml, ~/.claude/settings.json, ~/AppData/Roaming/Cursor/User.
+	winHome := t.TempDir()
+	mustWrite(t, filepath.Join(winHome, ".codex", "config.toml"), "model = \"o3\"\n")
+	mustWrite(t, filepath.Join(winHome, ".claude", "settings.json"), `{"theme":"dark"}`)
+	if err := os.MkdirAll(filepath.Join(winHome, "AppData", "Roaming", "Cursor", "User"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	winSt := statusMap(inspectStatusWithEnv(winHome, "windows", false, nil))
+	for _, h := range []string{"codex", "claude", "cursor"} {
+		if !winSt[h].Detected || winSt[h].DetectedBy == "" {
+			t.Fatalf("windows: expected %s detected with DetectedBy, got %+v", h, winSt[h])
+		}
+	}
+
+	// 4. Accidentally plugged non-installed Claude Code -> Unplug removes KitAtlas files and drops back to Detected=false.
+	uninstHome := t.TempDir()
+	if _, err := (claudeAdapter{}).Plug(PlugOptions{HomeDir: uninstHome, BinaryPath: "kitatlas"}); err != nil {
+		t.Fatal(err)
+	}
+	if st := statusMap(inspectStatusWithEnv(uninstHome, "darwin", false, nil)); !st["claude"].Plugged {
+		t.Fatalf("expected plugged=true after Plug, got %+v", st["claude"])
+	}
+	if _, err := (claudeAdapter{}).Unplug(PlugOptions{HomeDir: uninstHome}); err != nil {
+		t.Fatal(err)
+	}
+	if st := statusMap(inspectStatusWithEnv(uninstHome, "darwin", false, nil)); st["claude"].Plugged || st["claude"].Detected {
+		t.Fatalf("expected claude to revert to Detected=false & Plugged=false after Unplug, got %+v", st["claude"])
 	}
 }
 

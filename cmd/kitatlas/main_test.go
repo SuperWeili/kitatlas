@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SuperWeili/kitatlas/internal/adapter"
 	"github.com/SuperWeili/kitatlas/internal/model"
 	"github.com/SuperWeili/kitatlas/internal/store"
 )
@@ -254,5 +255,102 @@ func TestCmdRemovePrunesStaleAutoSnapshotAndProtectsLiveAuto(t *testing.T) {
 	snap, err = st.LoadSnapshot()
 	if err != nil || len(snap) != 1 {
 		t.Fatalf("live auto snapshot entry should remain intact, got %+v err=%v", snap, err)
+	}
+}
+
+func TestCmdPlugAllSkipsUndetectedUnlessForced(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	storeHome := t.TempDir()
+	origInspect := inspectPlugStatus
+	t.Cleanup(func() { inspectPlugStatus = origInspect })
+
+	inspectPlugStatus = func(string) []adapter.HarnessPlugStatus {
+		return []adapter.HarnessPlugStatus{
+			{Harness: "antigravity", Label: "Antigravity", Detected: true, DetectedBy: "/fake/agy"},
+			{Harness: "codex", Label: "Codex CLI", Detected: false},
+			{Harness: "claude", Label: "Claude Code", Detected: false},
+			{Harness: "cursor", Label: "Cursor", Detected: false},
+		}
+	}
+
+	code, out := captureStdout(t, func() int {
+		return run([]string{"plug", "all", "--dry-run", "--home", storeHome})
+	})
+	if code != 0 {
+		t.Fatalf("plug all --dry-run failed: code=%d out=%q", code, out)
+	}
+	if !strings.Contains(out, "Skipped 3 harness(es)") || !strings.Contains(out, "Plan for antigravity") {
+		t.Fatalf("expected only antigravity to be planned and 3 skipped, got:\n%s", out)
+	}
+	if strings.Contains(out, "Plan for codex") || strings.Contains(out, "Plan for claude-code") || strings.Contains(out, "Plan for cursor") {
+		t.Fatalf("undetected harnesses must not be plugged without --force, got:\n%s", out)
+	}
+
+	// With --force, all 4 harnesses are planned.
+	code, out = captureStdout(t, func() int {
+		return run([]string{"plug", "all", "--force", "--dry-run", "--home", storeHome})
+	})
+	if code != 0 {
+		t.Fatalf("plug all --force --dry-run failed: code=%d out=%q", code, out)
+	}
+	for _, want := range []string{"Plan for antigravity", "Plan for codex", "Plan for claude-code", "Plan for cursor"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %s with --force, got:\n%s", want, out)
+		}
+	}
+}
+
+func TestV070CLISubcommandsExportDiffHeal(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	storeHome := t.TempDir()
+	tmp := t.TempDir()
+
+	// Seed one live tool and one version-drifted tool
+	liveTool := filepath.Join(tmp, "gh.exe")
+	_ = os.WriteFile(liveTool, []byte("gh"), 0o644)
+	driftBase := filepath.Join(tmp, "Drive")
+	oldExe := filepath.Join(driftBase, "134.0.1.0", "app.exe")
+	newExe := filepath.Join(driftBase, "135.0.1.0", "app.exe")
+	_ = os.MkdirAll(filepath.Dir(newExe), 0o755)
+	_ = os.WriteFile(newExe, []byte("exe"), 0o644)
+
+	st, err := store.Open(storeHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.UpsertManual(model.Asset{
+		ID: "local:app:gh", Name: "GitHub CLI", Kind: model.KindApp, Source: "manual",
+		Harness: "local", Path: liveTool, InstallMethod: "winget", InstallCmd: "winget install --id GitHub.cli", Enabled: true,
+	})
+	_ = st.UpsertManual(model.Asset{
+		ID: "local:app:drive", Name: "Drive", Kind: model.KindApp, Source: "manual",
+		Harness: "local", Path: oldExe, Enabled: true,
+	})
+
+	// 1. Export to file
+	bundlePath := filepath.Join(tmp, "kitatlas.bundle.yaml")
+	if code, out := captureStdout(t, func() int {
+		return run([]string{"export", "-o", bundlePath, "--home", storeHome})
+	}); code != 0 || !strings.Contains(out, "Exported zero-secret bundle") {
+		t.Fatalf("export failed: code=%d out=%q", code, out)
+	}
+
+	// 2. Diff targeting darwin --prompt
+	if code, out := captureStdout(t, func() int {
+		return run([]string{"diff", bundlePath, "--target-os", "darwin", "--prompt", "--home", storeHome})
+	}); code != 0 || !strings.Contains(out, "KitAtlas Bundle") {
+		t.Fatalf("diff --prompt failed: code=%d out=%q", code, out)
+	}
+
+	// 3. Heal preview then --yes
+	if code, out := captureStdout(t, func() int {
+		return run([]string{"heal", "--json", "--home", storeHome})
+	}); code != 0 || !strings.Contains(out, "135.0.1.0") {
+		t.Fatalf("heal preview failed: code=%d out=%q", code, out)
+	}
+	if code, out := captureStdout(t, func() int {
+		return run([]string{"heal", "--yes", "--json", "--home", storeHome})
+	}); code != 0 || !strings.Contains(out, `"applied": 1`) {
+		t.Fatalf("heal --yes failed: code=%d out=%q", code, out)
 	}
 }

@@ -103,14 +103,26 @@ func ScrubText(s string, extra []*regexp.Regexp) string {
 	return out
 }
 
-// ScrubArgs returns a new slice with every argument scrubbed.
+var reSecretFlagName = regexp.MustCompile(`(?i)^--?(?:api[-_]?key|access[-_]?token|auth[-_]?token|token|secret|password|passwd|client[-_]?secret)$`)
+
+// ScrubArgs returns a new slice with every argument scrubbed, including adjacent value arguments
+// following secret CLI flags (e.g. ["--api-key", "raw_secret"]).
 func ScrubArgs(args []string, extra []*regexp.Regexp) []string {
 	if len(args) == 0 {
 		return nil
 	}
 	out := make([]string, len(args))
+	redactNext := false
 	for i, arg := range args {
+		if redactNext {
+			out[i] = Placeholder
+			redactNext = false
+			continue
+		}
 		out[i] = ScrubText(arg, extra)
+		if reSecretFlagName.MatchString(strings.TrimSpace(arg)) {
+			redactNext = true
+		}
 	}
 	return out
 }

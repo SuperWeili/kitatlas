@@ -27,7 +27,7 @@ import (
 	"github.com/SuperWeili/kitatlas/internal/updater"
 )
 
-var version = "0.6.0-dev"
+var version = "0.7.0-dev"
 
 func init() {
 	version = resolveBuildVersion(version, readMainBuildVersion())
@@ -110,6 +110,16 @@ func run(rawArgs []string) int {
 		return cmdUsage(homeOverride, rest)
 	case "check-updates", "outdated":
 		return cmdCheckUpdates(homeOverride, rest)
+	case "sync":
+		return cmdSync(homeOverride, rest)
+	case "export":
+		return cmdExport(homeOverride, rest)
+	case "diff":
+		return cmdDiff(homeOverride, rest)
+	case "apply":
+		return cmdApply(homeOverride, rest)
+	case "heal":
+		return cmdHeal(homeOverride, rest)
 	case "version", "-v", "--version":
 		fmt.Printf("kitatlas %s\n", version)
 		return 0
@@ -594,16 +604,18 @@ func cmdPlug(homeOverride string, args []string) int {
 	withMCP := fs.Bool("with-mcp", false, "Also register optional 2-tool stdio MCP server")
 	noSidecar := fs.Bool("no-sidecar", false, "Skip Antigravity native Web UI sidecar panel")
 	workspace := fs.Bool("workspace", false, "Install portable workspace-level plugin into current project")
+	force := fs.Bool("force", false, "When using `plug all`, also configure harnesses not detected on this machine")
 	dryRun := fs.Bool("dry-run", false, "Preview all planned file changes without writing to disk")
-	if err := fs.Parse(reorderFlags(args, map[string]bool{"with-mcp": true, "no-sidecar": true, "workspace": true, "dry-run": true})); err != nil {
+	if err := fs.Parse(reorderFlags(args, map[string]bool{"with-mcp": true, "no-sidecar": true, "workspace": true, "force": true, "dry-run": true})); err != nil {
 		return 2
 	}
 	if len(fs.Args()) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: kitatlas plug <antigravity|codex|claude|cursor|all> [--with-mcp] [--no-sidecar] [--workspace] [--dry-run]")
+		fmt.Fprintln(os.Stderr, "usage: kitatlas plug <antigravity|codex|claude|cursor|all> [--with-mcp] [--no-sidecar] [--workspace] [--force] [--dry-run]")
 		return 2
 	}
 
-	adapters, err := adapter.Resolve(fs.Args()[0])
+	target := strings.ToLower(strings.TrimSpace(fs.Args()[0]))
+	adapters, err := adapter.Resolve(target)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 2
@@ -615,6 +627,32 @@ func cmdPlug(homeOverride string, args []string) int {
 		return 1
 	}
 
+	if target == "all" && !*workspace && !*force {
+		statuses := inspectPlugStatus(opts.HomeDir)
+		detectedMap := make(map[string]adapter.HarnessPlugStatus, len(statuses))
+		for _, st := range statuses {
+			detectedMap[normalizePlugKey(st.Harness)] = st
+		}
+		var filtered []adapter.Adapter
+		var skipped []string
+		for _, ad := range adapters {
+			st, ok := detectedMap[normalizePlugKey(ad.ID())]
+			if ok && (st.Detected || st.Plugged) {
+				filtered = append(filtered, ad)
+			} else {
+				skipped = append(skipped, ad.ID())
+			}
+		}
+		if len(skipped) > 0 {
+			fmt.Printf("Skipped %d harness(es) not detected on this machine: %s (pass --force or plug individually to override)\n", len(skipped), strings.Join(skipped, ", "))
+		}
+		if len(filtered) == 0 {
+			fmt.Println("No supported AI harnesses detected on this machine. Run `kitatlas plug <antigravity|codex|claude|cursor>` or `kitatlas plug all --force` to configure explicitly.")
+			return 0
+		}
+		adapters = filtered
+	}
+
 	for _, ad := range adapters {
 		acts, err := ad.Plug(opts)
 		if err != nil {
@@ -624,6 +662,19 @@ func cmdPlug(homeOverride string, args []string) int {
 		renderPlugActions(ad.ID(), acts, *dryRun, false)
 	}
 	return 0
+}
+
+var inspectPlugStatus = adapter.InspectStatus
+
+func normalizePlugKey(id string) string {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "agy", "antigravity":
+		return "antigravity"
+	case "claude", "claude-code":
+		return "claude"
+	default:
+		return strings.ToLower(strings.TrimSpace(id))
+	}
 }
 
 func cmdUnplug(homeOverride string, args []string) int {

@@ -18,9 +18,29 @@ func codexRoot(opts PlugOptions) string {
 		return filepath.Join(opts.WorkspaceDir, ".codex")
 	}
 	if custom := strings.TrimSpace(os.Getenv("CODEX_HOME")); custom != "" {
-		return filepath.Clean(custom)
+		cleanCustom := filepath.Clean(custom)
+		if isRealHostHome(opts.HomeDir) || isPathWithin(cleanCustom, opts.HomeDir) {
+			return cleanCustom
+		}
 	}
 	return filepath.Join(opts.HomeDir, ".codex")
+}
+
+func isPathWithin(path, base string) bool {
+	if strings.TrimSpace(base) == "" {
+		return false
+	}
+	cleanPath := filepath.Clean(path)
+	cleanBase := filepath.Clean(base)
+	if os.PathSeparator == '\\' {
+		cleanPath = strings.ToLower(cleanPath)
+		cleanBase = strings.ToLower(cleanBase)
+	}
+	rel, err := filepath.Rel(cleanBase, cleanPath)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (!strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel))
 }
 
 func codexSkillPath(opts PlugOptions) string {

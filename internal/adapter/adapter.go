@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -81,71 +83,73 @@ func (o PlugOptions) versionOrDefault() string {
 	if strings.TrimSpace(o.Version) != "" {
 		return o.Version
 	}
-	return "0.6.3"
+	return "0.7.0"
 }
 
-// HarnessPlugStatus reports whether a supported AI tool is detected on this machine and has KitAtlas auto-recording enabled.
+// HarnessPlugStatus reports whether a supported AI tool is genuinely installed on this machine
+// and whether KitAtlas auto-recording is enabled for it.
 type HarnessPlugStatus struct {
-	Harness  string `json:"harness"`
-	Label    string `json:"label"`
-	Detected bool   `json:"detected"`
-	Plugged  bool   `json:"plugged"`
-	ConfigAt string `json:"config_at,omitempty"`
+	Harness    string `json:"harness"`
+	Label      string `json:"label"`
+	Detected   bool   `json:"detected"`
+	DetectedBy string `json:"detected_by,omitempty"`
+	Plugged    bool   `json:"plugged"`
+	ConfigAt   string `json:"config_at,omitempty"`
 }
 
 // InspectStatus checks global installation and KitAtlas auto-recording status for all 4 supported harnesses.
+// Detection requires concrete executable/app-bundle or native client state evidence — bare ~/.codex, ~/.claude,
+// or ~/.cursor directories created by cross-agent skill installers (e.g. `npx skills add`) are never misreported.
 func InspectStatus(homeDir string) []HarnessPlugStatus {
 	if strings.TrimSpace(homeDir) == "" {
 		homeDir, _ = os.UserHomeDir()
 	}
-	type spec struct {
-		id       string
-		label    string
-		detectAt []string
-		plugAt   []string
-		cfgDir   string
-	}
+	return inspectStatusWithEnv(homeDir, runtime.GOOS, isRealHostHome(homeDir), exec.LookPath)
+}
+
+func inspectStatusWithEnv(homeDir, goos string, allowHostProbe bool, lookPathFn func(string) (string, error)) []HarnessPlugStatus {
 	codexDir := codexRoot(PlugOptions{HomeDir: homeDir})
+	type spec struct {
+		id     string
+		label  string
+		detect func() string
+		plugAt []string
+		cfgDir string
+	}
 	specs := []spec{
 		{
-			id:       "antigravity",
-			label:    "Antigravity",
-			detectAt: []string{filepath.Join(homeDir, ".gemini", "config"), filepath.Join(homeDir, ".gemini", "antigravity")},
-			plugAt:   []string{filepath.Join(homeDir, ".gemini", "config", "plugins", "kitatlas", "plugin.json")},
-			cfgDir:   filepath.Join(homeDir, ".gemini", "config", "plugins", "kitatlas"),
+			id:     "antigravity",
+			label:  "Antigravity",
+			detect: func() string { return detectAntigravityInstall(homeDir, goos, allowHostProbe, lookPathFn) },
+			plugAt: []string{filepath.Join(homeDir, ".gemini", "config", "plugins", "kitatlas", "plugin.json")},
+			cfgDir: filepath.Join(homeDir, ".gemini", "config", "plugins", "kitatlas"),
 		},
 		{
-			id:       "codex",
-			label:    "Codex CLI",
-			detectAt: []string{codexDir},
-			plugAt:   []string{filepath.Join(codexDir, "skills", "kitatlas", "SKILL.md")},
-			cfgDir:   codexDir,
+			id:     "codex",
+			label:  "Codex CLI",
+			detect: func() string { return detectCodexInstall(homeDir, codexDir, goos, allowHostProbe, lookPathFn) },
+			plugAt: []string{filepath.Join(codexDir, "skills", "kitatlas", "SKILL.md")},
+			cfgDir: codexDir,
 		},
 		{
-			id:       "claude",
-			label:    "Claude Code",
-			detectAt: []string{filepath.Join(homeDir, ".claude")},
-			plugAt:   []string{filepath.Join(homeDir, ".claude", "skills", "kitatlas", "SKILL.md")},
-			cfgDir:   filepath.Join(homeDir, ".claude"),
+			id:     "claude",
+			label:  "Claude Code",
+			detect: func() string { return detectClaudeInstall(homeDir, goos, allowHostProbe, lookPathFn) },
+			plugAt: []string{filepath.Join(homeDir, ".claude", "skills", "kitatlas", "SKILL.md")},
+			cfgDir: filepath.Join(homeDir, ".claude"),
 		},
 		{
-			id:       "cursor",
-			label:    "Cursor",
-			detectAt: []string{filepath.Join(homeDir, ".cursor")},
-			plugAt:   []string{filepath.Join(homeDir, ".cursor", "skills", "kitatlas", "SKILL.md")},
-			cfgDir:   filepath.Join(homeDir, ".cursor"),
+			id:     "cursor",
+			label:  "Cursor",
+			detect: func() string { return detectCursorInstall(homeDir, goos, allowHostProbe, lookPathFn) },
+			plugAt: []string{filepath.Join(homeDir, ".cursor", "skills", "kitatlas", "SKILL.md")},
+			cfgDir: filepath.Join(homeDir, ".cursor"),
 		},
 	}
 
 	out := make([]HarnessPlugStatus, 0, len(specs))
 	for _, sp := range specs {
-		det := false
-		for _, p := range sp.detectAt {
-			if _, err := os.Stat(p); err == nil {
-				det = true
-				break
-			}
-		}
+		detectedBy := sp.detect()
 		plugged := false
 		for _, p := range sp.plugAt {
 			if _, err := os.Stat(p); err == nil {
@@ -153,15 +157,282 @@ func InspectStatus(homeDir string) []HarnessPlugStatus {
 				break
 			}
 		}
+		det := detectedBy != "" || plugged
 		out = append(out, HarnessPlugStatus{
-			Harness:  sp.id,
-			Label:    sp.label,
-			Detected: det,
-			Plugged:  plugged,
-			ConfigAt: sp.cfgDir,
+			Harness:    sp.id,
+			Label:      sp.label,
+			Detected:   det,
+			DetectedBy: detectedBy,
+			Plugged:    plugged,
+			ConfigAt:   sp.cfgDir,
 		})
 	}
 	return out
+}
+
+func isRealHostHome(homeDir string) bool {
+	realHome, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(realHome) == "" || strings.TrimSpace(homeDir) == "" {
+		return false
+	}
+	a := filepath.Clean(strings.TrimSpace(homeDir))
+	b := filepath.Clean(strings.TrimSpace(realHome))
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func detectAntigravityInstall(homeDir, goos string, allowHostProbe bool, lookPathFn func(string) (string, error)) string {
+	if p := firstExistingDir(filepath.Join(homeDir, ".gemini", "antigravity")); p != "" {
+		return p
+	}
+	if p := firstExistingFile(filepath.Join(homeDir, ".gemini", "config", "mcp_config.json")); p != "" {
+		return p
+	}
+	pluginsDir := filepath.Join(homeDir, ".gemini", "config", "plugins")
+	if hasNonEmptySubdir(pluginsDir) {
+		return pluginsDir
+	}
+	if goos == "darwin" {
+		if p := firstExistingDir(filepath.Join(homeDir, "Applications", "Antigravity.app")); p != "" {
+			return p
+		}
+		if allowHostProbe {
+			if p := firstExistingDir("/Applications/Antigravity.app"); p != "" {
+				return p
+			}
+		}
+	}
+	if allowHostProbe {
+		if appData := strings.TrimSpace(os.Getenv("ANTIGRAVITY_APP_DATA_DIR")); appData != "" {
+			if p := firstExistingDir(appData); p != "" {
+				return p
+			}
+		}
+		for _, bin := range []string{"agy", "antigravity"} {
+			if p := probeHarnessExecutable(bin, homeDir, goos, true, lookPathFn); p != "" {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
+func detectCodexInstall(homeDir, codexDir, goos string, allowHostProbe bool, lookPathFn func(string) (string, error)) string {
+	if p := probeHarnessExecutable("codex", homeDir, goos, allowHostProbe, lookPathFn); p != "" {
+		return p
+	}
+	if goos == "darwin" {
+		if p := firstExistingDir(filepath.Join(homeDir, "Applications", "Codex.app")); p != "" {
+			return p
+		}
+		if allowHostProbe {
+			if p := firstExistingDir("/Applications/Codex.app"); p != "" {
+				return p
+			}
+		}
+	}
+	if p := firstExistingFile(
+		filepath.Join(codexDir, "config.toml"),
+		filepath.Join(codexDir, "auth.json"),
+		filepath.Join(codexDir, "version.json"),
+	); p != "" {
+		return p
+	}
+	if p := firstExistingDir(filepath.Join(codexDir, "sessions")); p != "" {
+		return p
+	}
+	return ""
+}
+
+func detectClaudeInstall(homeDir, goos string, allowHostProbe bool, lookPathFn func(string) (string, error)) string {
+	if p := probeHarnessExecutable("claude", homeDir, goos, allowHostProbe, lookPathFn); p != "" {
+		return p
+	}
+	claudeDir := filepath.Join(homeDir, ".claude")
+	if p := firstExistingFile(
+		filepath.Join(claudeDir, "local", "claude"),
+		filepath.Join(homeDir, ".claude.json"),
+		filepath.Join(claudeDir, "settings.json"),
+	); p != "" {
+		return p
+	}
+	if p := firstExistingDir(
+		filepath.Join(claudeDir, "projects"),
+		filepath.Join(claudeDir, "statsig"),
+	); p != "" {
+		return p
+	}
+	return ""
+}
+
+func detectCursorInstall(homeDir, goos string, allowHostProbe bool, lookPathFn func(string) (string, error)) string {
+	if p := probeHarnessExecutable("cursor", homeDir, goos, allowHostProbe, lookPathFn); p != "" {
+		return p
+	}
+	switch goos {
+	case "darwin":
+		if p := firstExistingDir(
+			filepath.Join(homeDir, "Applications", "Cursor.app"),
+			filepath.Join(homeDir, "Library", "Application Support", "Cursor", "User"),
+		); p != "" {
+			return p
+		}
+		if allowHostProbe {
+			if p := firstExistingDir("/Applications/Cursor.app"); p != "" {
+				return p
+			}
+		}
+	case "windows":
+		if p := firstExistingFile(filepath.Join(homeDir, "AppData", "Local", "Programs", "cursor", "Cursor.exe")); p != "" {
+			return p
+		}
+		if p := firstExistingDir(filepath.Join(homeDir, "AppData", "Roaming", "Cursor", "User")); p != "" {
+			return p
+		}
+		if allowHostProbe {
+			if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
+				if p := firstExistingFile(filepath.Join(localApp, "Programs", "cursor", "Cursor.exe")); p != "" {
+					return p
+				}
+			}
+			if progFiles := strings.TrimSpace(os.Getenv("ProgramFiles")); progFiles != "" {
+				if p := firstExistingFile(filepath.Join(progFiles, "cursor", "Cursor.exe")); p != "" {
+					return p
+				}
+			}
+			if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" {
+				if p := firstExistingDir(filepath.Join(appData, "Cursor", "User")); p != "" {
+					return p
+				}
+			}
+		}
+	default:
+		if p := firstExistingDir(filepath.Join(homeDir, ".config", "Cursor", "User")); p != "" {
+			return p
+		}
+		if allowHostProbe {
+			if p := firstExistingFile("/opt/cursor/cursor"); p != "" {
+				return p
+			}
+		}
+	}
+	if p := firstExistingFile(
+		filepath.Join(homeDir, ".cursor", "mcp.json"),
+		filepath.Join(homeDir, ".cursor", "cli-config.json"),
+	); p != "" {
+		return p
+	}
+	return ""
+}
+
+func probeHarnessExecutable(binName, homeDir, goos string, allowHostProbe bool, lookPathFn func(string) (string, error)) string {
+	if allowHostProbe && lookPathFn != nil {
+		if lp, err := lookPathFn(binName); err == nil && strings.TrimSpace(lp) != "" {
+			return filepath.Clean(lp)
+		}
+	}
+	if goos == "windows" {
+		if p := firstExistingFile(
+			filepath.Join(homeDir, ".local", "bin", binName+".exe"),
+			filepath.Join(homeDir, "AppData", "Roaming", "npm", binName+".cmd"),
+			filepath.Join(homeDir, "AppData", "Roaming", "npm", binName+".exe"),
+			filepath.Join(homeDir, "AppData", "Local", "Programs", binName, binName+".exe"),
+		); p != "" {
+			return p
+		}
+		if allowHostProbe {
+			var hostCands []string
+			if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" {
+				hostCands = append(hostCands,
+					filepath.Join(appData, "npm", binName+".cmd"),
+					filepath.Join(appData, "npm", binName+".exe"),
+				)
+			}
+			if nvmSym := strings.TrimSpace(os.Getenv("NVM_SYMLINK")); nvmSym != "" {
+				hostCands = append(hostCands,
+					filepath.Join(nvmSym, binName+".cmd"),
+					filepath.Join(nvmSym, binName+".exe"),
+				)
+			}
+			if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
+				hostCands = append(hostCands, filepath.Join(localApp, "Programs", binName, binName+".exe"))
+			}
+			if p := firstExistingFile(hostCands...); p != "" {
+				return p
+			}
+		}
+		return ""
+	}
+
+	// POSIX (macOS / Linux): probe common user toolchain dirs first (covers GUI-launched Antigravity with minimal PATH).
+	if p := firstExistingFile(
+		filepath.Join(homeDir, ".local", "bin", binName),
+		filepath.Join(homeDir, ".npm-global", "bin", binName),
+		filepath.Join(homeDir, ".volta", "bin", binName),
+	); p != "" {
+		return p
+	}
+	// Check ~/.nvm/versions/node/*/bin/<binName> for macOS/Linux nvm users.
+	nvmRoot := filepath.Join(homeDir, ".nvm", "versions", "node")
+	if entries, err := os.ReadDir(nvmRoot); err == nil {
+		for i := len(entries) - 1; i >= 0; i-- {
+			if !entries[i].IsDir() || strings.HasPrefix(entries[i].Name(), ".") {
+				continue
+			}
+			if p := firstExistingFile(filepath.Join(nvmRoot, entries[i].Name(), "bin", binName)); p != "" {
+				return p
+			}
+		}
+	}
+	if allowHostProbe {
+		if p := firstExistingFile(
+			filepath.Join("/opt/homebrew/bin", binName),
+			filepath.Join("/usr/local/bin", binName),
+			filepath.Join("/usr/bin", binName),
+		); p != "" {
+			return p
+		}
+	}
+	return ""
+}
+
+func firstExistingFile(paths ...string) string {
+	for _, p := range paths {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			return filepath.Clean(p)
+		}
+	}
+	return ""
+}
+
+func firstExistingDir(paths ...string) string {
+	for _, p := range paths {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+			return filepath.Clean(p)
+		}
+	}
+	return ""
+}
+
+func hasNonEmptySubdir(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+			return true
+		}
+	}
+	return false
 }
 
 // InferAntigravityPlugMode inspects an existing Antigravity KitAtlas plugin installation to preserve

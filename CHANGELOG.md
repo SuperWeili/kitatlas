@@ -6,6 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.7.0] - 2026-12-20
+
+### Added
+- **Cross-Harness One-Click Sync (`internal/sync`, `kitatlas sync`, Dashboard「跨端同步」modal)**:
+  - **Skill Direct Copy Sync**: Recursively copies full user Skill directories across `Antigravity`, `Codex CLI`, `Claude Code`, and `Cursor` (following directory symlinks created by `npx skills add -g`), automatically skipping builtin/KitAtlas skills, `.git`, temp/backup artifacts, and internal symlink cycles. Stages atomically under `$KITATLAS_HOME/tmp/` with cross-volume Windows (`D:` ↔ `C:`) support, POSIX executable bit preservation, and pre-overwrite backups strictly under `$KITATLAS_HOME/backups/sync/`.
+  - **MCP In-Memory Native Translation (JSON ↔ Codex TOML)**: Translates `stdio` (`command`/`args`/`env`) and `HTTP/SSE` (`url`/`serverUrl`/`headers`/`http_headers`) MCP configurations seamlessly between Antigravity/Claude/Cursor JSON and Codex `config.toml` (TOML 1.0 compliant escaping, quoted special keys, comment & sibling-field preservation, adjacent `.kitatlas.bak` backups). Defaults to **local in-memory pass-through** (zero secret persistence to `$KITATLAS_HOME` or UI responses) with an opt-in **「仅同步结构（剥离密钥值）」** placeholder mode.
+  - Accessible from Overview, MCP Services & Skills/Plugins toolbars, per-row quick sync icons, and `kitatlas sync --from <h> --to <h> [--all] [--skills ...] [--mcps ...] [--overwrite] [--strip-secrets] [--dry-run]`.
+- **Zero-Secret Cross-Device Environment Migration (`internal/bundle`, `kitatlas export|diff|apply`, Dashboard「跨机迁移」modal)**:
+  - Exports 100% redacted `kitatlas.bundle.yaml` (`schema_version: 1`) capturing software/runtimes (with cross-OS canonical package IDs), Skills (auto-resolved GitHub `source_repo` via `.skill-lock.json` and `.git/config`), zero-secret MCP skeletons (`env_keys` names only, space-safe command parsing), and portable `~/` watch directories, with active-only / idle-exclusion (`usage.EvaluateAssetUsage`) and category filters.
+  - Cross-OS `Diff` engine maps Windows (`winget`/`scoop`) ↔ macOS (`brew`/Cask) + universal managers (`npm`/`pnpm`/`bun`/`uv`/`pipx`/`cargo`/`go`/`npx -y skills add`) with macOS minimal-`PATH` Homebrew fallback and WindowsApps 0-byte Python stub filtering.
+  - Dual-mode completion: (a) strictly whitelisted deterministic one-click execution (`bundle.Apply` rejecting arbitrary URLs, flag injection, path traversal, and shell metacharacters, with non-interactive `winget` agreements and placeholder MCP skeleton writes highlighting pending env keys + config paths), and (b) one-click copy of a structured **AI Agent migration prompt** for GUI/custom tools.
+- **Path Drift Self-Healing (`internal/heal`, `kitatlas heal`, inline「一键修复路径」)**:
+  - Three-tier verified path recovery for auto-updated or relocated manual software records: (1) sibling version directory detection (`134.0.1.0` → `135.0.1.0` picking highest stable version in `< 0.5 ms`), (2) Windows Uninstall Registry (quote-safe, generic-dir protected) & macOS `~/Applications` / `/Applications` `.app` bundles, and (3) cross-platform `PATH` lookup (skipping WindowsApps Python stubs).
+  - Zero steady-state overhead: skipped completely when no manual missing-path records exist, lazily loaded by UI keyed on manual stale IDs, and cached server-side against `registry.json` mtime+size.
+- **In-Dashboard Add & Edit Asset (`+ 登记软件` / `编辑档案`)**:
+  - Added full create/edit modal on `软件与工具` and manual receipt footers supporting `install_root`, `install_cmd`, `~/` home expansion, OS-aware placeholders, real-time path hints, explicit field clearing, metadata preservation (`installed_at`/`harness`/`scope`/`enabled`), and automatic zero-secret redaction feedback.
+
+### Fixed & Hardened
+- **Strong Evidence Harness Detection & Precision `kitatlas plug all` (`internal/adapter`, `cmd/kitatlas`, `internal/ui`)**:
+  - Upgraded `adapter.InspectStatus` to require real executable / `.app` bundle / native runtime config evidence (supporting macOS Homebrew, `~/.nvm`, `/Applications/*.app`, Windows `npm`/`Programs`), ignoring bare or skill-only `~/.codex`, `~/.claude`, and `~/.cursor` directories created by third-party skill installers.
+  - Grouped uninstalled clients cleanly under **「本机未检测到」** (`未安装`) in the AI Auto-Recording modal without misleading connect buttons.
+  - Updated `kitatlas plug all` to default to plugging only genuinely detected/plugged harnesses (with `--force` to override), and hardened `CODEX_HOME` test isolation in `adapter` and `scanner`.
+- **Same-Harness MCP Duplicate Audit (`internal/engine/audit.go`)**:
+  - Aligned duplicate MCP detection with Skill duplicate detection (same-harness grouping), eliminating false duplicate warnings when intentionally sharing an MCP server across Antigravity, Codex, Claude Code, and Cursor.
+- **Split-Arg Secret Redaction & Concurrency Hardening (`internal/redact`, `internal/ui`)**:
+  - Upgraded `redact.ScrubArgs` (maintaining **100.0%** statement coverage) to scrub adjacent secret values following CLI flags such as `["--api-key", "<secret>"]`.
+  - Added dedicated `syncMu` serialization across `sync/apply`, `bundle/apply`, and MCP toggles without blocking `GET /api/state`, and avoided synchronous full-disk recalculation under `s.mu`.
+
+---
+
 ## [0.6.3] - 2026-12-20
 
 ### Fixed

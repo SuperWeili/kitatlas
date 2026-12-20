@@ -34,9 +34,16 @@ type codexConfig struct {
 }
 
 func (codexScanner) Scan(_ context.Context, opts Options) ([]model.Asset, error) {
-	codexHome := strings.TrimSpace(os.Getenv("CODEX_HOME"))
-	if codexHome == "" {
-		codexHome = filepath.Join(opts.HomeDir, ".codex")
+	codexHome := filepath.Join(opts.HomeDir, ".codex")
+	if ch := strings.TrimSpace(os.Getenv("CODEX_HOME")); ch != "" {
+		cleanCH := filepath.Clean(ch)
+		realHome, _ := os.UserHomeDir()
+		sameHome := realHome != "" && strings.EqualFold(filepath.Clean(opts.HomeDir), filepath.Clean(realHome))
+		rel, rerr := filepath.Rel(filepath.Clean(opts.HomeDir), cleanCH)
+		inHome := rerr == nil && (rel == "." || (!strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel)))
+		if sameHome || inHome {
+			codexHome = cleanCH
+		}
 	}
 
 	var assets []model.Asset

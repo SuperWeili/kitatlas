@@ -199,6 +199,13 @@ func TestSecurityAuthHostAndOriginGuards(t *testing.T) {
 		{http.MethodPost, "/api/usage/refresh"},
 		{http.MethodGet, "/api/config"},
 		{http.MethodPost, "/api/config"},
+		{http.MethodGet, "/api/sync/preview?from=antigravity&to=codex"},
+		{http.MethodPost, "/api/sync/apply"},
+		{http.MethodPost, "/api/bundle/export"},
+		{http.MethodPost, "/api/bundle/diff"},
+		{http.MethodPost, "/api/bundle/apply"},
+		{http.MethodGet, "/api/heal/candidates"},
+		{http.MethodPost, "/api/heal/apply"},
 	} {
 		r1 := doReq(h, tc.method, tc.path, "", nil)
 		if r1.Code != http.StatusUnauthorized {
@@ -1021,7 +1028,36 @@ func TestHarnessPlugAndUnplugLifecycle(t *testing.T) {
 	tok := srv.Token()
 	fakeHome := t.TempDir()
 	srv.homeDir = fakeHome
+	t.Setenv("CODEX_HOME", "")
 	h := srv.Handler()
+
+	// 0. Skill-only directories (e.g. from `npx skills add -g`) must NOT trigger false Detected=true in /api/state.
+	for _, rel := range []string{
+		filepath.Join(".claude", "skills", "demo", "SKILL.md"),
+		filepath.Join(".codex", "skills", "demo", "SKILL.md"),
+		filepath.Join(".cursor", "skills", "demo", "SKILL.md"),
+	} {
+		p := filepath.Join(fakeHome, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("# demo\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recInit := doReq(h, http.MethodGet, "/api/state", tok, nil)
+	if recInit.Code != http.StatusOK {
+		t.Fatalf("GET /api/state failed: %d", recInit.Code)
+	}
+	var initState StatePayload
+	if err := json.Unmarshal(recInit.Body.Bytes(), &initState); err != nil {
+		t.Fatal(err)
+	}
+	for _, ps := range initState.PlugStatus {
+		if (ps.Harness == "claude" || ps.Harness == "codex" || ps.Harness == "cursor") && (ps.Detected || ps.Plugged) {
+			t.Fatalf("skill-only dir must not mark %s detected in /api/state: %+v", ps.Harness, ps)
+		}
+	}
 
 	// 1. Plug Cursor into isolated fakeHome.
 	recPlug := doReq(h, http.MethodPost, "/api/harness/plug", tok, map[string]any{"harness": "cursor"})
@@ -1328,5 +1364,159 @@ func TestDeleteAssetAndCleanupStaleAcrossManualAndAutoRecords(t *testing.T) {
 	}
 	if cleanResp.Removed != 2 || cleanResp.State.Overview.StaleCount != 0 {
 		t.Fatalf("expected 2 remaining stale records cleaned and StaleCount=0, got %+v", cleanResp)
+	}
+}
+
+func TestV070SyncBundleHealAndAssetEditLifecycle(t *testing.T) {
+	srv, baseDir := newTestServer(t, false)
+	tok := srv.Token()
+	h := srv.Handler()
+
+	// 1. Seed Antigravity skill + MCP in isolated srv.homeDir and test /api/sync/preview & /api/sync/apply (AGY -> Codex).
+	agySkillDir := filepath.Join(srv.homeDir, ".agents", "skills", "pdf")
+	if err := os.MkdirAll(agySkillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(agySkillDir, "SKILL.md"), []byte("---\nname: pdf\ndescription: PDF tools\n---\n"), 0o644)
+	agyMCPPath := filepath.Join(srv.homeDir, ".gemini", "config", "mcp_config.json")
+	_ = os.MkdirAll(filepath.Dir(agyMCPPath), 0o755)
+	_ = os.WriteFile(agyMCPPath, []byte(`{"mcpServers":{"github":{"command":"npx","args":["-y","@modelcontextprotocol/server-github"],"env":{"GITHUB_TOKEN":"ghp_secretTokenValue1234567890abcdef12"}}}}`), 0o600)
+
+	// Verify MCP App DispatchAPI works for query-string preview AND never leaks raw secret.
+	code, prevBody, err := srv.DispatchAPI(context.Background(), http.MethodGet, "/api/sync/preview?from=antigravity&to=codex", nil)
+	if err != nil || code != http.StatusOK {
+		t.Fatalf("DispatchAPI /api/sync/preview failed: code=%d err=%v body=%s", code, err, string(prevBody))
+	}
+	if strings.Contains(string(prevBody), "ghp_secretTokenValue") {
+		t.Fatalf("preview leaked secret: %s", string(prevBody))
+	}
+
+	recSync := doReq(h, http.MethodPost, "/api/sync/apply", tok, map[string]any{
+		"from_harness": "antigravity",
+		"to_harness":   "codex",
+		"skill_names":  []string{"pdf"},
+		"mcp_names":    []string{"github"},
+	})
+	if recSync.Code != http.StatusOK {
+		t.Fatalf("POST /api/sync/apply failed: %d %s", recSync.Code, recSync.Body.String())
+	}
+	if strings.Contains(recSync.Body.String(), "ghp_secretTokenValue") {
+		t.Fatalf("/api/sync/apply response leaked secret")
+	}
+	if _, err := os.Stat(filepath.Join(srv.homeDir, ".codex", "skills", "pdf", "SKILL.md")); err != nil {
+		t.Fatalf("expected synced skill in codex: %v", err)
+	}
+	if codexRaw, err := os.ReadFile(filepath.Join(srv.homeDir, ".codex", "config.toml")); err != nil || !strings.Contains(string(codexRaw), "ghp_secretTokenValue1234567890abcdef12") {
+		t.Fatalf("expected local pass-through token in codex config.toml, err=%v raw=%s", err, string(codexRaw))
+	}
+
+	// 2. Test Asset Upsert with InstallRoot & InstallCmd (and secret redaction flag).
+	appRoot := filepath.Join(baseDir, "MyTool")
+	appExe := filepath.Join(appRoot, "mytool.exe")
+	_ = os.MkdirAll(appRoot, 0o755)
+	_ = os.WriteFile(appExe, []byte("bin"), 0o644)
+
+	recUpsert := doReq(h, http.MethodPost, "/api/assets", tok, map[string]any{
+		"name":           "FFmpeg",
+		"kind":           "app",
+		"path":           appExe,
+		"install_root":   appRoot,
+		"install_cmd":    "winget install --id Gyan.FFmpeg --token=sk-proj-secret1234567890abcdef",
+		"install_method": "winget",
+		"summary":        "Video converter",
+	})
+	if recUpsert.Code != http.StatusOK {
+		t.Fatalf("POST /api/assets failed: %d %s", recUpsert.Code, recUpsert.Body.String())
+	}
+	var upResp struct {
+		OK       bool        `json:"ok"`
+		Redacted bool        `json:"redacted"`
+		Asset    model.Asset `json:"asset"`
+	}
+	_ = json.Unmarshal(recUpsert.Body.Bytes(), &upResp)
+	if !upResp.Redacted || upResp.Asset.InstallRoot != appRoot || strings.Contains(upResp.Asset.InstallCmd, "sk-proj-") {
+		t.Fatalf("expected InstallRoot preserved and InstallCmd redacted: %+v", upResp)
+	}
+
+	// 3. Test Bundle Export -> Diff -> Apply (mocked exec).
+	recExp := doReq(h, http.MethodPost, "/api/bundle/export", tok, map[string]any{
+		"only_enabled":     true,
+		"include_software": true,
+		"include_skills":   true,
+		"include_mcps":     true,
+	})
+	if recExp.Code != http.StatusOK {
+		t.Fatalf("POST /api/bundle/export failed: %d %s", recExp.Code, recExp.Body.String())
+	}
+	var expResp struct {
+		YAML string `json:"yaml"`
+	}
+	_ = json.Unmarshal(recExp.Body.Bytes(), &expResp)
+	if !strings.Contains(expResp.YAML, "schema_version: 1") || strings.Contains(expResp.YAML, "sk-proj-") {
+		t.Fatalf("unexpected exported bundle YAML:\n%s", expResp.YAML)
+	}
+
+	// Diff a synthetic bundle targeting Cursor MCP placeholder.
+	synthBundle := "schema_version: 1\nsource_os: windows\nmcps:\n  - name: context7\n    transport: stdio\n    command: npx\n    args: ['-y', '@upstash/context7-mcp']\n    env_keys: ['CONTEXT7_API_KEY']\n"
+	recDiff := doReq(h, http.MethodPost, "/api/bundle/diff", tok, map[string]any{
+		"yaml":           synthBundle,
+		"target_harness": "cursor",
+	})
+	if recDiff.Code != http.StatusOK || !strings.Contains(recDiff.Body.String(), `"installable":1`) {
+		t.Fatalf("POST /api/bundle/diff unexpected: %d %s", recDiff.Code, recDiff.Body.String())
+	}
+
+	recApply := doReq(h, http.MethodPost, "/api/bundle/apply", tok, map[string]any{
+		"yaml":           synthBundle,
+		"selected_ids":   []string{"mcp:context7"},
+		"target_harness": "cursor",
+	})
+	if recApply.Code != http.StatusOK || !strings.Contains(recApply.Body.String(), `"applied":1`) {
+		t.Fatalf("POST /api/bundle/apply failed: %d %s", recApply.Code, recApply.Body.String())
+	}
+	if curRaw, err := os.ReadFile(filepath.Join(srv.homeDir, ".cursor", "mcp.json")); err != nil || !strings.Contains(string(curRaw), "<SET_CONTEXT7_API_KEY>") {
+		t.Fatalf("expected cursor mcp.json placeholder written, err=%v raw=%s", err, string(curRaw))
+	}
+
+	// 4. Test Path Drift Self-Healing: /api/heal/candidates -> /api/heal/apply.
+	driftBase := filepath.Join(baseDir, "Drive")
+	oldDrive := filepath.Join(driftBase, "134.0.1.0", "GoogleDriveFS.exe")
+	newDrive := filepath.Join(driftBase, "135.0.1.0", "GoogleDriveFS.exe")
+	_ = os.MkdirAll(filepath.Dir(newDrive), 0o755)
+	_ = os.WriteFile(newDrive, []byte("exe"), 0o644)
+	_ = srv.store.UpsertManual(model.Asset{
+		ID:          "local:app:gdrive",
+		Name:        "Google Drive",
+		Kind:        model.KindApp,
+		Source:      "manual",
+		Harness:     "local",
+		Path:        oldDrive,
+		InstallRoot: filepath.Join(driftBase, "134.0.1.0"),
+		Enabled:     true,
+	})
+
+	recCand := doReq(h, http.MethodGet, "/api/heal/candidates", tok, nil)
+	if recCand.Code != http.StatusOK {
+		t.Fatalf("GET /api/heal/candidates failed: %d %s", recCand.Code, recCand.Body.String())
+	}
+	var candResp struct {
+		Candidates []struct {
+			AssetID        string `json:"asset_id"`
+			NewPath        string `json:"new_path"`
+			NewInstallRoot string `json:"new_install_root"`
+		} `json:"candidates"`
+	}
+	_ = json.Unmarshal(recCand.Body.Bytes(), &candResp)
+	if len(candResp.Candidates) != 1 || candResp.Candidates[0].NewPath != newDrive {
+		t.Fatalf("expected 1 heal candidate pointing to %s, got %+v", newDrive, candResp)
+	}
+
+	recHeal := doReq(h, http.MethodPost, "/api/heal/apply", tok, map[string]any{
+		"asset_id":         "local:app:gdrive",
+		"new_path":         candResp.Candidates[0].NewPath,
+		"new_install_root": candResp.Candidates[0].NewInstallRoot,
+	})
+	if recHeal.Code != http.StatusOK || !strings.Contains(recHeal.Body.String(), `"stale_count":0`) {
+		t.Fatalf("POST /api/heal/apply failed: %d %s", recHeal.Code, recHeal.Body.String())
 	}
 }

@@ -50,8 +50,13 @@ Local-First AI & Dev Asset Atlas — fast discovery, zero secrets, minimal token
   kitatlas rm <ID|NAME>                          Remove a manually registered entry
   kitatlas audit [--json]                        Inspect baseline token bloat & duplicate MCPs
   kitatlas doctor [--json]                       Check broken paths & secret hygiene
-  kitatlas plug <agy|codex|claude|cursor|all>    Install native AI plugin (--dry-run, --with-mcp, --no-sidecar)
+  kitatlas plug <agy|codex|claude|cursor|all>    Install native AI plugin (--dry-run, --force, --with-mcp, --no-sidecar)
   kitatlas unplug <agy|codex|claude|cursor|all>  Cleanly remove KitAtlas plugin
+  kitatlas sync --from A --to B [OPTIONS]        Sync Skills (direct copy) & MCPs (JSON<->TOML) across harnesses
+  kitatlas export [-o bundle.yaml] [OPTIONS]     Export zero-secret portable environment manifest
+  kitatlas diff <bundle.yaml> [--prompt]         Compare bundle against this machine & generate Agent prompt
+  kitatlas apply <bundle.yaml> [--yes]           Execute whitelisted cross-OS installs & MCP placeholders
+  kitatlas heal [--yes]                          Detect & repair drifted software version paths
   kitatlas ui [--port N] [--no-open] [--sidecar] Launch embedded local dashboard (0 LLM tokens)
   kitatlas mcp                                   Run optional minimal 2-tool stdio MCP server
   kitatlas update [--check] [--json]             Check or install SHA-256 verified GitHub Release
