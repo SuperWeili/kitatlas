@@ -488,17 +488,60 @@ func cmdRemove(homeOverride string, args []string) int {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	removedID, ok, err := st.RemoveManual(strings.Join(args, " "))
+	query := strings.TrimSpace(strings.Join(args, " "))
+	removedID, ok, err := st.RemoveManual(query)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	if !ok {
-		fmt.Fprintf(os.Stderr, "No manual registry entry matched %q (auto-discovered items come from live configs).\n", strings.Join(args, " "))
-		return 1
+	if ok {
+		// Also prune any stale auto snapshot entry sharing the same ID so it does not ghost-reappear.
+		if snap, serr := st.LoadSnapshot(); serr == nil {
+			for _, a := range snap {
+				if a.ID == removedID && !engine.PathReachable(a.Path) {
+					_, _, _ = st.RemoveSnapshot(a.ID)
+					break
+				}
+			}
+		}
+		fmt.Printf("%s Removed %s from registry.json\n", cGreen("✔"), removedID)
+		return 0
 	}
-	fmt.Printf("%s Removed %s from registry.json\n", cGreen("✔"), removedID)
-	return 0
+
+	// Fallback: allow removing stale (missing-path) auto-discovered snapshot entries.
+	if snap, serr := st.LoadSnapshot(); serr == nil {
+		var matched *model.Asset
+		for i := range snap {
+			if snap[i].ID == query {
+				matched = &snap[i]
+				break
+			}
+		}
+		if matched == nil {
+			for i := range snap {
+				if strings.EqualFold(snap[i].Name, query) {
+					matched = &snap[i]
+					break
+				}
+			}
+		}
+		if matched != nil {
+			if !engine.PathReachable(matched.Path) {
+				if _, removed, rerr := st.RemoveSnapshot(matched.ID); rerr != nil {
+					fmt.Fprintf(os.Stderr, "error: %v\n", rerr)
+					return 1
+				} else if removed {
+					fmt.Printf("%s Removed stale snapshot entry %s from snapshot.auto.json\n", cGreen("✔"), matched.ID)
+					return 0
+				}
+			}
+			fmt.Fprintf(os.Stderr, "Entry %q is auto-discovered and still exists on disk (%s); uninstall it first or adjust scan directories.\n", matched.ID, matched.Path)
+			return 1
+		}
+	}
+
+	fmt.Fprintf(os.Stderr, "No manual registry entry matched %q (auto-discovered items come from live configs).\n", query)
+	return 1
 }
 
 func cmdAudit(homeOverride string, args []string) int {

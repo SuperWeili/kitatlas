@@ -80,17 +80,7 @@ func (runtimesScanner) Scan(ctx context.Context, opts Options) ([]model.Asset, e
 			if ctx.Err() != nil {
 				return
 			}
-			binPath, err := exec.LookPath(t.Bin)
-			if err != nil && len(extraPOSIXDirs) > 0 {
-				for _, dir := range extraPOSIXDirs {
-					cand := filepath.Join(dir, t.Bin)
-					if fi, serr := os.Stat(cand); serr == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
-						binPath = cand
-						err = nil
-						break
-					}
-				}
-			}
+			binPath, err := lookRuntimeBin(t.Bin, extraPOSIXDirs)
 			var envKeys []string
 			rootDir := ""
 
@@ -162,4 +152,67 @@ func (runtimesScanner) Scan(ctx context.Context, opts Options) ([]model.Asset, e
 		assets = append(assets, *r.asset)
 	}
 	return assets, nil
+}
+
+func lookRuntimeBin(binName string, extraPOSIXDirs []string) (string, error) {
+	binPath, err := exec.LookPath(binName)
+	if err == nil && runtime.GOOS == "windows" && isWindowsStorePythonStub(binPath) {
+		if realBin := findNonStubInPathWindows(binName); realBin != "" {
+			return realBin, nil
+		}
+		return "", exec.ErrNotFound
+	}
+	if err != nil && len(extraPOSIXDirs) > 0 {
+		for _, dir := range extraPOSIXDirs {
+			cand := filepath.Join(dir, binName)
+			if fi, serr := os.Stat(cand); serr == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
+				return cand, nil
+			}
+		}
+	}
+	return binPath, err
+}
+
+// isWindowsStorePythonStub detects the built-in 0-byte Windows Store redirector aliases
+// (%LOCALAPPDATA%\Microsoft\WindowsApps\python.exe / python3.exe) when no real Store Python
+// package (PythonSoftwareFoundation.Python.*) is installed alongside them.
+func isWindowsStorePythonStub(binPath string) bool {
+	sl := strings.ToLower(strings.ReplaceAll(filepath.Clean(strings.TrimSpace(binPath)), `\`, `/`))
+	if !strings.HasSuffix(sl, "/microsoft/windowsapps/python.exe") &&
+		!strings.HasSuffix(sl, "/microsoft/windowsapps/python3.exe") {
+		return false
+	}
+	fi, err := os.Lstat(binPath)
+	if err != nil || fi.IsDir() || fi.Size() != 0 {
+		return false
+	}
+	entries, err := os.ReadDir(filepath.Dir(binPath))
+	if err == nil {
+		for _, e := range entries {
+			if e.IsDir() && strings.HasPrefix(strings.ToLower(e.Name()), "pythonsoftwarefoundation.python.") {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func findNonStubInPathWindows(binName string) string {
+	exts := []string{".exe", ".cmd", ".bat", ".com"}
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		dir = strings.TrimSpace(strings.Trim(dir, `"`))
+		if dir == "" {
+			continue
+		}
+		for _, ext := range exts {
+			cand := filepath.Join(dir, binName+ext)
+			if isWindowsStorePythonStub(cand) {
+				continue
+			}
+			if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
+				return cand
+			}
+		}
+	}
+	return ""
 }

@@ -325,3 +325,33 @@ func TestWatchDirsScannerDiscoversMacAppBundleWithoutRecursing(t *testing.T) {
 		t.Fatalf("unexpected macOS .app asset: %+v", res.Assets[0])
 	}
 }
+
+func TestWindowsStorePythonStubDetection(t *testing.T) {
+	base := t.TempDir()
+	winApps := filepath.Join(base, "Microsoft", "WindowsApps")
+	if err := os.MkdirAll(winApps, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stubPath := filepath.Join(winApps, "python.exe")
+	if err := os.WriteFile(stubPath, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !isWindowsStorePythonStub(stubPath) {
+		t.Fatalf("expected 0-byte WindowsApps\\python.exe without Store package dir to be detected as stub")
+	}
+
+	// Non-WindowsApps real python.exe must never be treated as a stub.
+	realDir := filepath.Join(base, "Python312")
+	writeTestFile(t, filepath.Join(realDir, "python.exe"), "mz")
+	if isWindowsStorePythonStub(filepath.Join(realDir, "python.exe")) {
+		t.Fatalf("regular python.exe outside WindowsApps must not be treated as a stub")
+	}
+
+	// Installing a real Store Python package dir alongside WindowsApps\python.exe clears the stub flag.
+	if err := os.MkdirAll(filepath.Join(winApps, "PythonSoftwareFoundation.Python.3.12_qbz5n2kfra8p0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if isWindowsStorePythonStub(stubPath) {
+		t.Fatalf("WindowsApps\\python.exe with real PythonSoftwareFoundation.Python.* dir must not be treated as stub")
+	}
+}

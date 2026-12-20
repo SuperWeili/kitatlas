@@ -1219,3 +1219,114 @@ func TestUpstreamIgnoreAndRestoreLifecycle(t *testing.T) {
 		t.Fatalf("expected ignored=false & has_update=true after restore, got %+v", u2)
 	}
 }
+
+func TestDeleteAssetAndCleanupStaleAcrossManualAndAutoRecords(t *testing.T) {
+	srv, baseDir := newTestServer(t, false)
+	tok := srv.Token()
+	h := srv.Handler()
+
+	liveManualFile := filepath.Join(baseDir, "live-tool.exe")
+	liveAutoFile := filepath.Join(baseDir, "live-go.exe")
+	if err := os.WriteFile(liveManualFile, []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(liveAutoFile, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = srv.store.UpsertManual(model.Asset{
+		ID:      "local:app:live-manual",
+		Name:    "LiveManual",
+		Kind:    model.KindApp,
+		Harness: "local",
+		Path:    liveManualFile,
+		Enabled: true,
+	})
+	_ = srv.store.UpsertManual(model.Asset{
+		ID:      "local:app:setuphost",
+		Name:    "SetupHost",
+		Kind:    model.KindApp,
+		Harness: "local",
+		Path:    "SetupHost",
+		Enabled: true,
+	})
+	_ = srv.store.UpsertManual(model.Asset{
+		ID:      "local:app:empty-path",
+		Name:    "EmptyPath",
+		Kind:    model.KindApp,
+		Harness: "local",
+		Path:    "",
+		Enabled: true,
+	})
+	_ = srv.store.SaveSnapshot([]model.Asset{
+		{ID: "local:runtime:python", Name: "Python", Kind: model.KindRuntime, Source: "auto", Harness: "local", Path: filepath.Join(baseDir, "missing", "python.exe"), Enabled: true},
+		{ID: "local:runtime:go", Name: "Go", Kind: model.KindRuntime, Source: "auto", Harness: "local", Path: liveAutoFile, Enabled: true},
+	})
+	srv.scanFn = func(_ context.Context, _ scanner.Options) (scanner.Result, error) {
+		return scanner.Result{
+			Assets: []model.Asset{
+				{ID: "local:runtime:go", Name: "Go", Kind: model.KindRuntime, Source: "auto", Harness: "local", Path: liveAutoFile, Enabled: true},
+			},
+		}, nil
+	}
+
+	// 1. State reports all 3 missing_path items (2 manual + 1 auto) and accurate CanRemoveRecord flags.
+	recState := doReq(h, http.MethodGet, "/api/state", tok, nil)
+	if recState.Code != http.StatusOK {
+		t.Fatalf("GET /api/state failed: %d", recState.Code)
+	}
+	var st StatePayload
+	if err := json.Unmarshal(recState.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Overview.StaleCount != 3 {
+		t.Fatalf("expected StaleCount=3 (2 manual + 1 auto), got %d (ids=%v)", st.Overview.StaleCount, st.Overview.StaleIDs)
+	}
+	byID := make(map[string]AssetView, len(st.Assets))
+	for _, av := range st.Assets {
+		byID[av.ID] = av
+	}
+	if !byID["local:app:setuphost"].CanRemoveRecord || !byID["local:runtime:python"].CanRemoveRecord || !byID["local:app:live-manual"].CanRemoveRecord {
+		t.Fatalf("expected CanRemoveRecord=true for stale manual, stale auto, and live manual: %+v", byID)
+	}
+	if byID["local:runtime:go"].CanRemoveRecord {
+		t.Fatalf("expected CanRemoveRecord=false for live auto runtime")
+	}
+
+	// 2. DELETE stale auto entry via DispatchAPI (MCP App bridge path) succeeds.
+	status, rawDel, err := srv.DispatchAPI(context.Background(), http.MethodDelete, "/api/assets?id="+url.QueryEscape("local:runtime:python"), nil)
+	if err != nil || status != http.StatusOK || !strings.Contains(string(rawDel), `"removed_id":"local:runtime:python"`) {
+		t.Fatalf("DispatchAPI DELETE stale auto failed: status=%d err=%v body=%s", status, err, string(rawDel))
+	}
+
+	// 3. DELETE live auto entry MUST be rejected with 400.
+	recLiveAuto := doReq(h, http.MethodDelete, "/api/assets?id=local:runtime:go", tok, nil)
+	if recLiveAuto.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 rejecting live auto record deletion, got %d %s", recLiveAuto.Code, recLiveAuto.Body.String())
+	}
+
+	// 4. DELETE live manual entry removes record WITHOUT deleting local file.
+	recLiveMan := doReq(h, http.MethodDelete, "/api/assets?id=local:app:live-manual", tok, nil)
+	if recLiveMan.Code != http.StatusOK {
+		t.Fatalf("DELETE live manual record failed: %d %s", recLiveMan.Code, recLiveMan.Body.String())
+	}
+	if _, err := os.Stat(liveManualFile); err != nil {
+		t.Fatalf("DELETE /api/assets must NOT delete local file on disk: %v", err)
+	}
+
+	// 5. POST /api/cleanup/stale cleans remaining stale records including empty-path & bare-name entries.
+	recClean := doReq(h, http.MethodPost, "/api/cleanup/stale", tok, map[string]any{})
+	if recClean.Code != http.StatusOK {
+		t.Fatalf("POST /api/cleanup/stale failed: %d %s", recClean.Code, recClean.Body.String())
+	}
+	var cleanResp struct {
+		Removed int          `json:"removed"`
+		State   StatePayload `json:"state"`
+	}
+	if err := json.Unmarshal(recClean.Body.Bytes(), &cleanResp); err != nil {
+		t.Fatal(err)
+	}
+	if cleanResp.Removed != 2 || cleanResp.State.Overview.StaleCount != 0 {
+		t.Fatalf("expected 2 remaining stale records cleaned and StaleCount=0, got %+v", cleanResp)
+	}
+}

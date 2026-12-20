@@ -32,7 +32,12 @@ func TestClassifyCommandPrecision(t *testing.T) {
 		"pnpm remove zod",
 		`gh repo edit SuperWeili/kitatlas --description "local-first Go install manager"`,
 		`git commit -m "fix winget install and brew install detection"`,
+		"git commit -m \"release note\n\\\"C:\\My Downloads\\Google Drive Setup.exe\\\" in reSetupExec\nwinget install foo\"",
+		"gh release create v0.6.2 --notes @\"\n- fixed \"C:\\My Downloads\\Google Drive Setup.exe\" matching\n\"@",
+		`Write-Output '=== C:\$WINDOWS.~BT\Sources\SetupHost.exe ==='`,
+		`C:\$WINDOWS.~BT\Sources\SetupHost.exe /auto upgrade`,
 		`echo "run scoop install jq"`,
+		"cat <<EOF\nwinget install Gyan.FFmpeg\nC:\\Downloads\\DemoSetup.exe\nEOF",
 	}
 	for _, cmd := range ignored {
 		if det := ClassifyCommand(cmd); det.Kind != EventNone {
@@ -255,17 +260,15 @@ func TestSilentAutoCaptureZeroPerception(t *testing.T) {
 		t.Fatalf("expected 2 auto-captured entries (DemoDesk + kitdemo99), got %+v", reg)
 	}
 
-	// 3. Unresolvable package install -> STILL writes scrubbed draft to registry.json AND nudges Stop once!
+	// 3. Unresolvable package install -> MUST NOT pollute registry.json with a broken placeholder draft,
+	//    while still queueing a single scrubbed Stop enrichment nudge!
 	out.Reset()
 	_ = Handle(HandleOptions{Harness: "antigravity", Event: "post-tool", StoreHome: storeHome, BinaryPath: "kitatlas"},
 		strings.NewReader(`{"conversationId":"conv-silent-2","toolCall":{"name":"run_command","args":{"CommandLine":"winget install --id NonExistentVendor.MysteryApp999 --token ghp_1234567890abcdefghijklmnop"}}}`),
 		&out)
 	reg, _ = st.LoadRegistry()
-	if len(reg) != 3 {
-		t.Fatalf("expected unresolved install to still save draft in registry.json, got %d items", len(reg))
-	}
-	if strings.Contains(reg[2].InstallCmd, "ghp_1234567890") {
-		t.Fatalf("draft InstallCmd leaked secret: %q", reg[2].InstallCmd)
+	if len(reg) != 2 {
+		t.Fatalf("unresolved install must NOT pollute registry.json with broken ghost draft, got %d items: %+v", len(reg), reg)
 	}
 	out.Reset()
 	_ = Handle(HandleOptions{Harness: "antigravity", Event: "stop", StoreHome: storeHome, BinaryPath: "kitatlas"},
@@ -273,15 +276,18 @@ func TestSilentAutoCaptureZeroPerception(t *testing.T) {
 	if !strings.Contains(out.String(), "MysteryApp999") {
 		t.Fatalf("unresolved install should trigger single Stop enrichment nudge, got %q", out.String())
 	}
+	if strings.Contains(out.String(), "ghp_1234567890") {
+		t.Fatalf("stop nudge leaked secret: %q", out.String())
+	}
 
 	// 4. Uninstall command automatically removes matching entry from registry.json without nagging!
 	out.Reset()
 	_ = Handle(HandleOptions{Harness: "antigravity", Event: "post-tool", StoreHome: storeHome},
-		strings.NewReader(`{"conversationId":"conv-silent-3","toolCall":{"name":"run_command","args":{"CommandLine":"winget uninstall NonExistentVendor.MysteryApp999"}}}`),
+		strings.NewReader(`{"conversationId":"conv-silent-3","toolCall":{"name":"run_command","args":{"CommandLine":"scoop uninstall kitdemo99"}}}`),
 		&out)
 	reg, _ = st.LoadRegistry()
-	if len(reg) != 2 {
-		t.Fatalf("expected silent auto-remove of MysteryApp999, got %+v", reg)
+	if len(reg) != 1 {
+		t.Fatalf("expected silent auto-remove of kitdemo99, got %+v", reg)
 	}
 	out.Reset()
 	_ = Handle(HandleOptions{Harness: "antigravity", Event: "stop", StoreHome: storeHome},

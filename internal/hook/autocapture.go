@@ -106,21 +106,24 @@ func TryAutoCapture(opts HandleOptions, det Detection) (CaptureOutcome, error) {
 		resolvedRoot = ""
 	}
 
+	if !resolved {
+		// Never pollute registry.json with unverified bare-name drafts (e.g. path: "SetupHost")
+		// that immediately render as broken missing-path entries. Let the Stop hook nudge enrichment.
+		return CaptureOutcome{Resolved: false}, nil
+	}
+
 	assetPath := resolvedPath
 	if assetPath == "" {
 		assetPath = resolvedRoot
 	}
 	if assetPath == "" {
-		assetPath = det.Target
+		return CaptureOutcome{Resolved: false}, nil
 	}
 
 	kind := model.KindApp
 	id := model.MakeID("local", kind, name)
 	usage := buildAutoUsage(det, name, resolvedPath)
 	summary := "由 " + harness + " 通过 " + det.Method + " 自动记录"
-	if !resolved {
-		summary += "（待补全安装路径）"
-	}
 
 	asset := model.Asset{
 		ID:            id,

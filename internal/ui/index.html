@@ -129,6 +129,8 @@ code{font-family:var(--mono);font-size:12px}
 .btn-accent:hover:not(:disabled){background:var(--accent);border-color:var(--accent);color:#fff}
 .btn-danger{color:var(--muted);border-color:transparent;background:transparent}
 .btn-danger:hover:not(:disabled){background:var(--danger-bg);border-color:transparent;color:var(--danger-text)}
+.btn-danger-soft{background:var(--danger-bg);border-color:var(--danger-border);color:var(--danger-text)}
+.btn-danger-soft:hover:not(:disabled){background:var(--danger);border-color:var(--danger);color:#fff}
 .btn-danger-solid{background:var(--danger);border-color:var(--danger);color:#fff}
 .btn-danger-solid:hover:not(:disabled){opacity:.9;background:var(--danger);border-color:var(--danger);color:#fff}
 .btn-sm{height:28px;padding:0 10px;font-size:12.5px;border-radius:7px}
@@ -661,7 +663,7 @@ const MCP = {
         try {
           const res = await this.send('ui/initialize', {
             protocolVersion: '2026-01-26',
-            appInfo: { name: 'KitAtlas', version: '0.6.2' },
+            appInfo: { name: 'KitAtlas', version: '0.6.3' },
             appCapabilities: {}
           }, 4000);
           if (res && res.hostContext) applyHostContext(res.hostContext);
@@ -835,6 +837,13 @@ function timeMeta(a) {
 
 function isSoftwareKind(k) { return k === 'app' || k === 'runtime' || k === 'script' || k === 'service'; }
 function isExtKind(k) { return k === 'skill' || k === 'plugin' || k === 'rule'; }
+function matchesListTab(a, tab) {
+  if (!a) return false;
+  if (tab === 'software') return isSoftwareKind(a.kind);
+  if (tab === 'mcp') return a.kind === 'mcp';
+  if (tab === 'extensions') return isExtKind(a.kind);
+  return true;
+}
 function isMacOS() { return (S.state && S.state.platform === 'darwin') || /mac/i.test(navigator.platform || ''); }
 function isPosixOS() { return (S.state && S.state.platform && S.state.platform !== 'windows') || /mac|linux/i.test(navigator.platform || ''); }
 function fmtDriveLabel(d) { return d === '/' ? '本机磁盘 (/)' : (d + ' 盘'); }
@@ -1019,7 +1028,7 @@ function renderOverview() {
     const parts = [];
     if (ov.stale_count > 0) parts.push(ov.stale_count + ' 条失效记录');
     if (ov.duplicate_count > 0) parts.push(ov.duplicate_count + ' 组重复副本');
-    noticeHtml += `<div class="notice is-warn"><div class="notice-l"><span class="dot dot-warn"></span><span>发现 ${esc(parts.join('，'))}</span></div><div class="notice-r">${ov.stale_count > 0 ? '<button class="btn btn-xs" data-act="cleanup-stale">清理失效记录</button>' : ''}${ov.duplicate_count > 0 ? '<button class="btn btn-xs" data-act="view-dups">查看重复副本</button>' : ''}</div></div>`;
+    noticeHtml += `<div class="notice is-warn"><div class="notice-l"><span class="dot dot-warn"></span><span>发现 ${esc(parts.join('，'))}</span></div><div class="notice-r">${ov.stale_count > 0 ? '<button class="btn btn-xs" data-act="view-stale">查看失效项</button><button class="btn btn-xs btn-danger-soft" data-act="cleanup-stale">清理失效记录</button>' : ''}${ov.duplicate_count > 0 ? '<button class="btn btn-xs" data-act="view-dups">查看重复副本</button>' : ''}</div></div>`;
   }
   const mParts = [];
   if ((ups.available_count || 0) > 0) mParts.push(`<span class="dot dot-accent"></span><strong>${ups.available_count} 项扩展可更新</strong>`);
@@ -1035,10 +1044,14 @@ function renderOverview() {
   const recents = (ov.recent_install_ids || []).map((id) => assetsById.get(id)).filter(Boolean);
   const recentHtml = recents.length ? `<div class="recent-list">${recents.map((a) => {
     const tm = timeMeta(a);
-    const primaryAct = a.web_url && a.web_alive
+    const isMissing = a.health === 'missing_path';
+    const primaryAct = !isMissing && a.web_url && a.web_alive
       ? `<button class="btn btn-xs btn-primary" data-open-url="${esc(a.web_url)}">打开界面</button>`
-      : (a.can_launch && !a.running ? `<button class="btn btn-xs btn-accent" data-act="launch" data-id="${esc(a.id)}">启动</button>` : '');
-    const statusPill = a.running ? '<span class="pill pill-ok">运行中</span>' : (isNewInstall(a) ? '<span class="pill pill-accent">新装</span>' : '');
+      : (!isMissing && a.can_launch && !a.running ? `<button class="btn btn-xs btn-accent" data-act="launch" data-id="${esc(a.id)}">启动</button>` : '');
+    const statusPill = isMissing ? '<span class="pill pill-err">路径不存在</span>' : (a.running ? '<span class="pill pill-ok">运行中</span>' : (isNewInstall(a) ? '<span class="pill pill-accent">新装</span>' : ''));
+    const recentActs = isMissing
+      ? `<button class="btn btn-xs btn-danger-soft" data-act="remove-record" data-id="${esc(a.id)}" title="路径已不存在，安全移除此条记录">移除记录</button>`
+      : `${primaryAct}<button class="btn btn-ghost btn-ico-sm" data-act="open-dir" data-id="${esc(a.id)}" title="打开所在目录" aria-label="打开目录">${ICO.folder}</button>${a.can_uninstall ? `<button class="btn btn-danger btn-ico-sm" data-act="uninstall" data-id="${esc(a.id)}" title="彻底卸载" aria-label="卸载">${ICO.trash}</button>` : ''}`;
     return `<div class="recent-row${S.freshIds.has(a.id) ? ' is-fresh' : ''}" data-jump="${esc(a.id)}">
       <div class="recent-l">
         ${renderAssetIcon(a)}
@@ -1049,11 +1062,7 @@ function renderOverview() {
       </div>
       <div class="recent-r">
         ${a.disk_bytes > 0 ? `<span class="recent-size">${esc(fmtBytes(a.disk_bytes))}</span>` : ''}
-        <div class="recent-acts">
-          ${primaryAct}
-          <button class="btn btn-ghost btn-ico-sm" data-act="open-dir" data-id="${esc(a.id)}" title="打开所在目录" aria-label="打开目录">${ICO.folder}</button>
-          ${a.can_uninstall ? `<button class="btn btn-danger btn-ico-sm" data-act="uninstall" data-id="${esc(a.id)}" title="彻底卸载" aria-label="卸载">${ICO.trash}</button>` : ''}
-        </div>
+        <div class="recent-acts">${recentActs}</div>
       </div>
     </div>`;
   }).join('')}</div>` : '<div class="empty">还没有通过 AI 安装的软件记录，安装工具后将自动归档到这里。</div>';
@@ -1196,9 +1205,11 @@ function renderActivityTab() {
     const isMCP = a.kind === 'mcp';
     const costTxt = isMCP && a.enabled ? renderMCPTokenInfo(a) : (a.disk_bytes > 0 ? `<span class="sec-sub act-num">${esc(fmtBytes(a.disk_bytes))}</span>` : '');
     const uTxt = (a.usage_stats && a.usage_stats.status === 'never') ? '从未调用' : ((a.usage_stats && a.usage_stats.idle_days >= 0) ? (a.usage_stats.idle_days + ' 天未用') : '');
-    const btn = isMCP && a.enabled
-      ? `<button class="btn btn-xs" data-act="mcp-toggle" data-id="${esc(a.id)}" data-enable="0">停用</button>`
-      : (a.can_uninstall ? `<button class="btn btn-xs btn-danger" data-act="uninstall" data-id="${esc(a.id)}">卸载</button>` : `<button class="btn btn-xs btn-ghost" data-jump="${esc(a.id)}">详情</button>`);
+    const btn = a.health === 'missing_path'
+      ? `<button class="btn btn-xs btn-danger-soft" data-act="remove-record" data-id="${esc(a.id)}">移除记录</button>`
+      : (isMCP && a.enabled
+        ? `<button class="btn btn-xs" data-act="mcp-toggle" data-id="${esc(a.id)}" data-enable="0">停用</button>`
+        : (a.can_uninstall ? `<button class="btn btn-xs btn-danger" data-act="uninstall" data-id="${esc(a.id)}">卸载</button>` : `<button class="btn btn-xs btn-ghost" data-jump="${esc(a.id)}">详情</button>`));
     return `<div class="side-row clickable" data-jump="${esc(a.id)}"><div class="side-row-l"><span class="dot ${isMCP && a.enabled ? 'dot-warn' : 'dot-off'}"></span><div style="min-width:0"><div class="side-name">${esc(a.name)}</div><div class="side-sub">${esc(kindLabel(a.kind))}${uTxt ? ' · ' + uTxt : ''}</div></div></div><div class="side-r">${costTxt}${btn}</div></div>`;
   }).join('')}</div>` : '<div class="empty">当前没有超过 ' + thresh + ' 天的长期闲置项。</div>';
 
@@ -1266,9 +1277,13 @@ function renderActivityTab() {
       ? renderMCPTokenInfo(a)
       : (a.disk_bytes > 0 ? `<span class="act-num" title="本地安装目录磁盘占用">${esc(fmtBytes(a.disk_bytes))}</span>` : '<span class="sec-sub">-</span>');
     const acts = [];
-    if (hasUpd) acts.push(`<button class="btn btn-xs btn-accent" data-act="open-update" data-id="${esc(a.id)}">更新说明</button>`);
-    if (isMCP) acts.push(`<button class="sw ${a.enabled ? 'is-on' : ''}" role="switch" aria-checked="${a.enabled ? 'true' : 'false'}" title="${a.enabled ? '点击停用 MCP' : '点击启用 MCP'}" data-act="mcp-toggle" data-id="${esc(a.id)}" data-enable="${a.enabled ? '0' : '1'}"><span class="sw-track"><span class="sw-thumb"></span></span></button>`);
-    else if (a.can_uninstall) acts.push(`<button class="btn btn-xs btn-danger" data-act="uninstall" data-id="${esc(a.id)}">卸载</button>`);
+    if (a.health === 'missing_path') {
+      acts.push(`<button class="btn btn-xs btn-danger-soft" data-act="remove-record" data-id="${esc(a.id)}">移除记录</button>`);
+    } else {
+      if (hasUpd) acts.push(`<button class="btn btn-xs btn-accent" data-act="open-update" data-id="${esc(a.id)}">更新说明</button>`);
+      if (isMCP) acts.push(`<button class="sw ${a.enabled ? 'is-on' : ''}" role="switch" aria-checked="${a.enabled ? 'true' : 'false'}" title="${a.enabled ? '点击停用 MCP' : '点击启用 MCP'}" data-act="mcp-toggle" data-id="${esc(a.id)}" data-enable="${a.enabled ? '0' : '1'}"><span class="sw-track"><span class="sw-thumb"></span></span></button>`);
+      else if (a.can_uninstall) acts.push(`<button class="btn btn-xs btn-danger" data-act="uninstall" data-id="${esc(a.id)}">卸载</button>`);
+    }
     return `<tr class="${S.freshIds.has(a.id) ? 'is-fresh' : ''}">
       <td><span class="act-name" data-jump="${esc(a.id)}">${esc(a.name)}</span><span class="act-kind">${esc(kindLabel(a.kind))}</span>${hasUpd ? ` <button class="upd-btn" data-act="open-update" data-id="${esc(a.id)}">↑ 可更新</button>` : ''}</td>
       <td>${statHtml}</td>
@@ -1361,6 +1376,7 @@ function filteredAssets() {
     if (S.locationFilter && a.location_bucket !== S.locationFilter) return false;
     if (S.driveFilter && String(a.drive || '').toUpperCase() !== S.driveFilter.toUpperCase()) return false;
     if (S.filter === 'updates' && !(a.update && a.update.has_update && !a.update.ignored)) return false;
+    if (S.filter === 'stale' && a.health !== 'missing_path') return false;
     if (S.tab === 'software') {
       if (S.filter === 'ai' && !(a.installed_by && a.installed_by !== 'manual')) return false;
       if (S.filter === 'running' && !a.running) return false;
@@ -1402,6 +1418,9 @@ function filteredAssets() {
 }
 
 function renderListTab() {
+  const allAssets = (S.state && S.state.assets) || [];
+  const tabStaleCount = allAssets.filter((a) => matchesListTab(a, S.tab) && a.health === 'missing_path').length;
+  if (S.filter === 'stale' && tabStaleCount === 0) S.filter = 'all';
   const list = filteredAssets();
   const meta = {
     software: { title: '软件与工具', sub: '本机应用、运行环境、服务与脚本的统一档案，点击条目查看安装回执。', col2: '来源与时间', col3: '状态与占用', filters: [['all', '全部'], ['ai', 'AI 安装'], ['running', '运行中'], ['updates', '可更新']] },
@@ -1412,6 +1431,9 @@ function renderListTab() {
   const segHtml = `<div class="seg">${meta.filters.map(([k, lbl]) => `<button class="seg-btn ${S.filter === k ? 'active' : ''}" data-filter="${k}">${lbl}</button>`).join('')}</div>`;
   const locPill = S.locationFilter ? `<button class="filter-token" data-act="clear-loc">位置: ${esc(S.locationFilter)} ×</button>` : '';
   const drvPill = S.driveFilter ? `<button class="filter-token" data-act="clear-drv">盘符: ${esc(S.driveFilter)} ×</button>` : '';
+  const staleBarHtml = tabStaleCount > 0
+    ? `<div class="notice is-warn"><div class="notice-l"><span class="dot dot-err"></span><span>发现 <strong>${tabStaleCount}</strong> 条路径已失效的记录，可逐条移除或一键清理</span></div><div class="notice-r"><button class="btn btn-xs" data-filter="${S.filter === 'stale' ? 'all' : 'stale'}">${S.filter === 'stale' ? '显示全部' : '仅看失效'}</button><button class="btn btn-xs btn-danger-soft" data-act="cleanup-stale">清理全部失效记录</button></div></div>`
+    : '';
   const rowsHtml = list.length ? list.map((a) => renderAssetRow(a)).join('') : '<div class="empty">当前筛选条件下没有匹配的条目。</div>';
 
   let mcpSummaryHtml = '';
@@ -1459,6 +1481,7 @@ function renderListTab() {
       </select>
     </div>
   </div>
+  ${staleBarHtml}
   ${mcpSummaryHtml}
   <div class="dir-wrap">
     <div class="dir-cols-hd">
@@ -1531,17 +1554,22 @@ function renderAssetRow(a) {
     if (footParts.length) subStatHtml = `<span class="dir-stat-sub${isCDrive(a.drive) && isSoft ? ' is-warn' : ''}">${footParts.join(' · ')}</span>`;
   }
 
-  // Column 4: Ergonomic Direct Controls (Real Toggle Switch for MCP, Crisp Actions for Software)
+  // Column 4: Ergonomic Direct Controls (Real Toggle Switch for MCP, Crisp Actions for Software & Missing Paths)
   const acts = [];
-  if (isMCP && !isSelfMCP) {
-    acts.push(`<button class="sw ${a.enabled ? 'is-on' : ''}" role="switch" aria-checked="${a.enabled ? 'true' : 'false'}" title="${a.enabled ? '点击停用此 MCP' : '点击启用此 MCP'}" data-act="mcp-toggle" data-id="${esc(a.id)}" data-enable="${a.enabled ? '0' : '1'}"><span class="sw-track"><span class="sw-thumb"></span></span></button>`);
+  const isMissing = a.health === 'missing_path';
+  if (isMissing) {
+    acts.push(`<button class="btn btn-xs btn-danger-soft" data-act="remove-record" data-id="${esc(a.id)}" title="路径已不存在，安全移除此条档案记录">移除记录</button>`);
+  } else {
+    if (isMCP && !isSelfMCP) {
+      acts.push(`<button class="sw ${a.enabled ? 'is-on' : ''}" role="switch" aria-checked="${a.enabled ? 'true' : 'false'}" title="${a.enabled ? '点击停用此 MCP' : '点击启用此 MCP'}" data-act="mcp-toggle" data-id="${esc(a.id)}" data-enable="${a.enabled ? '0' : '1'}"><span class="sw-track"><span class="sw-thumb"></span></span></button>`);
+    }
+    if (a.web_url && a.web_alive) acts.push(`<button class="btn btn-xs btn-primary" data-open-url="${esc(a.web_url)}">打开</button>`);
+    if (a.running) acts.push(`<button class="btn btn-xs" data-act="stop" data-id="${esc(a.id)}">停止</button>`);
+    else if (a.can_launch) acts.push(`<button class="btn btn-xs btn-accent" data-act="launch" data-id="${esc(a.id)}">启动</button>`);
+    if (isSoft && a.path && !/^https?:/i.test(a.path)) acts.push(`<button class="btn btn-ghost btn-ico-sm" data-act="terminal" data-id="${esc(a.id)}" title="在目录中打开终端" aria-label="打开终端">${ICO.term}</button>`);
+    if (a.path && !/^https?:/i.test(a.path)) acts.push(`<button class="btn btn-ghost btn-ico-sm" data-act="open-dir" data-id="${esc(a.id)}" title="打开所在目录" aria-label="打开目录">${ICO.folder}</button>`);
+    if (a.can_uninstall && !isSelfMCP) acts.push(`<button class="btn btn-danger btn-ico-sm" data-act="uninstall" data-id="${esc(a.id)}" title="彻底卸载" aria-label="卸载">${ICO.trash}</button>`);
   }
-  if (a.web_url && a.web_alive) acts.push(`<button class="btn btn-xs btn-primary" data-open-url="${esc(a.web_url)}">打开</button>`);
-  if (a.running) acts.push(`<button class="btn btn-xs" data-act="stop" data-id="${esc(a.id)}">停止</button>`);
-  else if (a.can_launch) acts.push(`<button class="btn btn-xs btn-accent" data-act="launch" data-id="${esc(a.id)}">启动</button>`);
-  if (isSoft && a.path && !/^https?:/i.test(a.path)) acts.push(`<button class="btn btn-ghost btn-ico-sm" data-act="terminal" data-id="${esc(a.id)}" title="在目录中打开终端" aria-label="打开终端">${ICO.term}</button>`);
-  if (a.path && !/^https?:/i.test(a.path)) acts.push(`<button class="btn btn-ghost btn-ico-sm" data-act="open-dir" data-id="${esc(a.id)}" title="打开所在目录" aria-label="打开目录">${ICO.folder}</button>`);
-  if (a.can_uninstall && !isSelfMCP) acts.push(`<button class="btn btn-danger btn-ico-sm" data-act="uninstall" data-id="${esc(a.id)}" title="彻底卸载" aria-label="卸载">${ICO.trash}</button>`);
 
   return `
   <div class="dir-row${open ? ' is-open' : ''}${S.freshIds.has(a.id) ? ' is-fresh' : ''}" data-row-id="${esc(a.id)}">
@@ -1580,6 +1608,16 @@ function renderReceipt(a) {
   const guideText = String(a.notes || '').trim();
   const hasEnvOrClean = (a.env_keys && a.env_keys.length) || a.uninstall;
 
+  const isMissing = a.health === 'missing_path';
+  const canRemoveLive = !isMissing && !!a.can_remove_record;
+  const metaLeft = metaParts.length ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${metaParts.map((m) => `<span>${esc(m)}</span>`).join('<span>·</span>')}</div>` : '';
+  const staleFootHtml = isMissing
+    ? `<div class="r-meta-row" style="justify-content:space-between"><span>本地路径已不存在于磁盘，移除记录不会删除任何本地文件。</span><button class="btn btn-xs btn-danger-solid" data-act="remove-record" data-id="${esc(a.id)}">移除失效记录</button></div>`
+    : '';
+  const metaFootHtml = (metaLeft || canRemoveLive)
+    ? `<div class="r-meta-row" style="justify-content:space-between">${metaLeft || '<span>手动归档记录</span>'}${canRemoveLive ? `<button class="btn btn-xs btn-danger" data-act="remove-record-armed" data-id="${esc(a.id)}" title="仅从 KitAtlas 档案库移除此记录，不会删除本地文件">仅移除记录</button>` : ''}</div>`
+    : '';
+
   return `
   <div class="receipt">
     <div class="receipt-grid">
@@ -1594,7 +1632,8 @@ function renderReceipt(a) {
       ${hasEnvOrClean ? `<div class="r-sec full"><div class="r-hd"><span class="r-lbl">环境变量与清理线索</span></div>${a.env_keys && a.env_keys.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px">${a.env_keys.map((k) => `<span class="env-code">${esc(k)}</span>`).join('')}</div>` : ''}${a.uninstall ? `<div class="chk-detail">清理线索：${esc(a.uninstall)}</div>` : ''}</div>` : ''}
     </div>
     ${ignoredUpd ? `<div class="r-meta-row" style="justify-content:space-between"><span>已忽略上游更新提醒${a.update.latest_ref ? ('（' + esc(a.update.latest_ref) + '）') : ''}</span><button class="btn btn-xs btn-accent" data-act="restore-update" data-id="${esc(a.id)}">恢复提醒</button></div>` : ''}
-    ${metaParts.length ? `<div class="r-meta-row">${metaParts.map((m) => `<span>${esc(m)}</span>`).join('<span>·</span>')}</div>` : ''}
+    ${staleFootHtml}
+    ${metaFootHtml}
   </div>`;
 }
 
@@ -1638,7 +1677,10 @@ function bindActionEvents(scope) {
       if (act === 'act-show-less') { S.actShowAll = false; render(); return; }
       if (act === 'mcp-toggle') { await toggleMCP(id, el.dataset.enable === '1', el); return; }
       if (act === 'view-dups') { S.tab = 'extensions'; S.filter = 'dups'; S.locationFilter = ''; S.driveFilter = ''; render(); return; }
+      if (act === 'view-stale') { jumpToStaleTab(); return; }
       if (act === 'cleanup-stale') { await runCleanupStale(); return; }
+      if (act === 'remove-record') { await removeAssetRecord(id, el, false); return; }
+      if (act === 'remove-record-armed') { await removeAssetRecord(id, el, true); return; }
       if (act === 'open-dir') { await postSimple('/api/open-dir', { id }, '已打开所在目录'); return; }
       if (act === 'terminal') { await postSimple('/api/action/terminal', { id }, '已在目录中打开终端'); return; }
       if (act === 'launch') { await postSimple('/api/action/launch', { id }, null, true); return; }
@@ -1759,6 +1801,45 @@ async function runCleanupStale() {
     toast(res.message || '已清理失效记录');
     render();
   } catch (err) { toast(err.message); }
+}
+
+function jumpToStaleTab() {
+  const all = (S.state && S.state.assets) || [];
+  const stale = all.filter((a) => a.health === 'missing_path');
+  if (stale.some((a) => isSoftwareKind(a.kind))) S.tab = 'software';
+  else if (stale.some((a) => a.kind === 'mcp')) S.tab = 'mcp';
+  else if (stale.some((a) => isExtKind(a.kind))) S.tab = 'extensions';
+  else S.tab = 'software';
+  S.filter = 'stale';
+  S.locationFilter = '';
+  S.driveFilter = '';
+  S.query = '';
+  render();
+  $('scroller').scrollTop = 0;
+}
+
+async function removeAssetRecord(id, btn, requireArm) {
+  if (!id) return;
+  if (requireArm && btn && btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1';
+    btn.textContent = '确认移除记录';
+    btn.classList.add('btn-danger-solid');
+    btn.classList.remove('btn-danger', 'btn-danger-soft');
+    toast('再次点击仅移除档案记录（不会删除本地文件）');
+    return;
+  }
+  const prevTxt = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '移除中...'; }
+  try {
+    const res = await api('/api/assets?id=' + encodeURIComponent(id), { method: 'DELETE' });
+    if (res.state) S.state = res.state;
+    if (S.expandedId === id) S.expandedId = '';
+    toast(res.message || '已移除记录');
+    render();
+  } catch (err) {
+    toast(err.message);
+    if (btn) { btn.disabled = false; btn.textContent = prevTxt; }
+  }
 }
 
 async function openUninstallModal(id) {
@@ -2214,7 +2295,7 @@ function openExtURL(u) {
 
 function renderAboutTab() {
   const st = S.state || {};
-  const ver = st.version || '0.6.2';
+  const ver = st.version || '0.6.3';
   const repo = st.repo_url || 'https://github.com/SuperWeili/kitatlas';
   const rels = st.releases_url || (repo + '/releases');
   const issues = st.issues_url || (repo + '/issues');

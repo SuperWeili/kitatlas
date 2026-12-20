@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.6.3] - 2026-12-20
+
+### Fixed
+- **Root-Cause Ghost Capture Prevention (`internal/hook`, `internal/store`, `internal/scanner`)**:
+  - Replaced raw multiline regex boundaries in `ClassifyCommand` with a quote-aware top-level shell statement splitter (`splitShellStatements`, supporting Bash & PowerShell quotes, escapes, here-strings, heredocs, and `&` call operators), preventing commit messages, release notes, and printed output from falsely triggering installer captures.
+  - Added OS maintenance installer filtering (`isOSMaintenanceInstaller`) to ignore Windows upgrade/system components (`$WINDOWS.~BT`, `$WINDOWS.~WS`, `SetupHost.exe`, `Windows\servicing`, `WinSxS`).
+  - Prevented `TryAutoCapture` from persisting unverified bare-name placeholder drafts into `registry.json` when no disk path or uninstall registry entry resolves; unresolved installs now rely cleanly on the single Stop-hook enrichment nudge.
+  - Added concrete uninstall-command deduplication in `store.UpsertManual` so auto-captured installer entries merge cleanly into existing curated records instead of creating duplicates.
+  - Filtered Windows 0-byte Microsoft Store Python redirector aliases (`%LOCALAPPDATA%\Microsoft\WindowsApps\python*.exe`) in `runtimesScanner` when no real Store Python package is installed, eliminating phantom Python entries after uninstall.
+- **Unified Stale Detection & Safe Record Removal (`internal/engine`, `internal/store`, `internal/ui`, `cmd/kitatlas`)**:
+  - Exported `engine.PathReachable` as the single source of truth shared across `Doctor`, `Overview.StaleCount`, `POST /api/cleanup/stale`, `DELETE /api/assets`, and `kitatlas rm`, covering both manual registry entries and stale auto-discovered snapshot entries.
+  - Upgraded `DELETE /api/assets` and `kitatlas rm` to atomically prune missing-path auto snapshot entries (`store.RemoveSnapshot`) while protecting live auto-discovered assets and KitAtlas itself.
+  - Added non-shadowing `AssetView.CanRemoveRecord` (`json:"can_remove_record,omitempty"`).
+
+### Added & Improved
+- **Direct Dashboard Record Removal & Stale Filter UX (`internal/ui/index.html`)**:
+  - Missing-path (`路径不存在`) rows across Software & Tools, MCP Services, Skills & Plugins, Overview Recent Installs, and Activity now hide non-functional terminal/folder buttons and expose direct one-click **「移除记录」** controls wired to `DELETE /api/assets` (compatible with MCP App, Sidecar, and Browser modes).
+  - Expanded receipts display a dedicated **「移除失效记录」** footer for missing-path entries and a sandbox-safe inline two-click **「仅移除记录」** action for live manual records (removes registry metadata without deleting disk files; zero native `window.confirm` dialogs).
+  - Added contextual stale-record warning strips with **「仅看失效」** filtering and **「清理全部失效记录」** on list tabs, plus a **「查看失效项」** shortcut on the Overview banner (`~41 KB gzip`, well under the `64 KB` budget).
+
+---
+
 ## [0.6.2] - 2026-12-15
 
 ### Changed

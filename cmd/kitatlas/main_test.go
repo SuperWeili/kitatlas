@@ -9,6 +9,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/SuperWeili/kitatlas/internal/model"
+	"github.com/SuperWeili/kitatlas/internal/store"
 )
 
 func captureStdout(t *testing.T, fn func() int) (int, string) {
@@ -214,5 +217,42 @@ func TestResolveBuildVersion(t *testing.T) {
 		if got := resolveBuildVersion(tc.injected, tc.modVer); got != tc.want {
 			t.Errorf("%s: resolveBuildVersion(%q, %q) = %q, want %q", tc.name, tc.injected, tc.modVer, got, tc.want)
 		}
+	}
+}
+
+func TestCmdRemovePrunesStaleAutoSnapshotAndProtectsLiveAuto(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	storeHome := t.TempDir()
+	st, err := store.Open(storeHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	liveFile := filepath.Join(t.TempDir(), "go.exe")
+	if err := os.WriteFile(liveFile, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveSnapshot([]model.Asset{
+		{ID: "local:runtime:python", Name: "Python", Kind: model.KindRuntime, Source: "auto", Path: filepath.Join(t.TempDir(), "missing", "python.exe"), Enabled: true},
+		{ID: "local:runtime:go", Name: "Go", Kind: model.KindRuntime, Source: "auto", Path: liveFile, Enabled: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Stale auto snapshot entry can be pruned cleanly via `kitatlas rm`.
+	if code, out := captureStdout(t, func() int { return run([]string{"rm", "local:runtime:python", "--home", storeHome}) }); code != 0 || !strings.Contains(out, "Removed stale snapshot entry") {
+		t.Fatalf("expected rm to prune stale snapshot entry, got code=%d out=%q", code, out)
+	}
+	snap, err := st.LoadSnapshot()
+	if err != nil || len(snap) != 1 || snap[0].ID != "local:runtime:go" {
+		t.Fatalf("unexpected snapshot after pruning stale python: %+v err=%v", snap, err)
+	}
+
+	// 2. Live auto snapshot entry whose file still exists must NOT be deleted by `kitatlas rm`.
+	if code, _ := captureStdout(t, func() int { return run([]string{"rm", "local:runtime:go", "--home", storeHome}) }); code != 1 {
+		t.Fatalf("expected exit 1 protecting live auto snapshot entry, got %d", code)
+	}
+	snap, err = st.LoadSnapshot()
+	if err != nil || len(snap) != 1 {
+		t.Fatalf("live auto snapshot entry should remain intact, got %+v err=%v", snap, err)
 	}
 }

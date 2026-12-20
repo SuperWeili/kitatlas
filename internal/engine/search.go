@@ -228,7 +228,7 @@ func hasWord(words []string, term string) bool {
 func ToCompact(query string, assets []model.Asset, total int, full bool) CompactResult {
 	hits := make([]CompactHit, 0, len(assets))
 	for _, a := range assets {
-		ok := pathReachable(a.Path)
+		ok := PathReachable(a.Path)
 		hit := CompactHit{
 			ID:      a.ID,
 			Kind:    string(a.Kind),
@@ -260,12 +260,14 @@ func ToCompact(query string, assets []model.Asset, total int, full bool) Compact
 	}
 }
 
-func pathReachable(p string) bool {
+// PathReachable reports whether a local asset path currently exists on disk (or is an HTTP/HTTPS endpoint).
+func PathReachable(p string) bool {
 	p = strings.TrimSpace(p)
 	if p == "" {
 		return false
 	}
-	if strings.HasPrefix(p, "http://") || strings.HasPrefix(p, "https://") {
+	lower := strings.ToLower(p)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
 		return true
 	}
 	_, err := os.Stat(p)

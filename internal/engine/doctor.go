@@ -44,7 +44,7 @@ func Doctor(assets []model.Asset) DoctorReport {
 		}
 		seenID[a.ID] = true
 
-		if !pathReachable(a.Path) {
+		if !PathReachable(a.Path) {
 			hasError = true
 			rep.Issues = append(rep.Issues, Issue{
 				Severity: "error",

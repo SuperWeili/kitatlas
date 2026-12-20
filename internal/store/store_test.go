@@ -187,3 +187,60 @@ func TestUpsertManualMergesDirPathDraftAndCrossSoftwareKind(t *testing.T) {
 		t.Fatalf("unexpected merged assets: %+v", reg)
 	}
 }
+
+func TestUpsertManualDedupsAutoCaptureByConcreteUninstallAndRemoveSnapshot(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	curated := model.Asset{
+		ID:          "local:app:google-drive-for-desktop",
+		Name:        "Google Drive for desktop",
+		Kind:        model.KindApp,
+		Harness:     "local",
+		Path:        `C:\Program Files\Google\Drive File Stream\launch.bat`,
+		InstallRoot: `E:\GoogleDrive`,
+		Summary:     "Curated Google Drive client",
+		Uninstall:   `C:\Program Files\Google\Drive File Stream\134.0.1.0\uninstall.exe`,
+	}
+	if err := st.UpsertManual(curated); err != nil {
+		t.Fatal(err)
+	}
+	autoDup := model.Asset{
+		ID:          "local:app:google-drive",
+		Name:        "Google Drive",
+		Kind:        model.KindApp,
+		Harness:     "local",
+		Path:        `C:\Program Files\Google\Drive File Stream\134.0.1.0\GoogleDriveFS.exe`,
+		InstallRoot: `C:\Program Files\Google\Drive File Stream\134.0.1.0`,
+		Summary:     "由 antigravity 通过 installer 自动记录",
+		Uninstall:   `C:\Program Files\Google\Drive File Stream\134.0.1.0\uninstall.exe`,
+		Tags:        []string{"installer", "auto-captured"},
+	}
+	if err := st.UpsertManual(autoDup); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := st.LoadRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reg) != 1 || reg[0].ID != curated.ID || reg[0].Name != curated.Name {
+		t.Fatalf("expected auto-captured duplicate to merge into curated entry by Uninstall, got %+v", reg)
+	}
+
+	// Verify RemoveSnapshot atomically removes only the targeted auto snapshot entry.
+	if err := st.SaveSnapshot([]model.Asset{
+		{ID: "local:runtime:python", Name: "Python", Kind: model.KindRuntime, Source: "auto", Path: `C:\gone\python.exe`},
+		{ID: "local:runtime:go", Name: "Go", Kind: model.KindRuntime, Source: "auto", Path: `D:\go`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	removed, ok, err := st.RemoveSnapshot("local:runtime:python")
+	if err != nil || !ok || removed.ID != "local:runtime:python" {
+		t.Fatalf("RemoveSnapshot failed: removed=%+v ok=%v err=%v", removed, ok, err)
+	}
+	snap, err := st.LoadSnapshot()
+	if err != nil || len(snap) != 1 || snap[0].ID != "local:runtime:go" {
+		t.Fatalf("unexpected snapshot after RemoveSnapshot: %+v err=%v", snap, err)
+	}
+}

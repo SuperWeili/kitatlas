@@ -112,10 +112,12 @@ func (s *Store) UpsertManual(asset model.Asset) error {
 	replaced := false
 	inPath := normPath(asset.Path)
 	inRoot := normPath(asset.InstallRoot)
+	inUninstall := normConcreteUninstall(asset.Uninstall)
 	inIsAuto := isAutoCapturedDraft(asset)
 	for i := range assets {
 		sameID := assets[i].ID == asset.ID
 		exPath := normPath(assets[i].Path)
+		exIsAuto := isAutoCapturedDraft(assets[i])
 		sameKindOrSoft := assets[i].Kind == asset.Kind || (isSoftwareKind(assets[i].Kind) && isSoftwareKind(asset.Kind))
 		samePath := inPath != "" && exPath == inPath && sameKindOrSoft
 		// Only match by InstallRoot if neither side points to two distinct executable paths (protects shared D:\Tools).
@@ -123,10 +125,11 @@ func (s *Store) UpsertManual(asset model.Asset) error {
 		sameRoot := inRoot != "" && sameKindOrSoft &&
 			(normPath(assets[i].InstallRoot) == inRoot || exPath == inRoot) &&
 			compatiblePath
-		sameRootDraft := inRoot != "" && isAutoCapturedDraft(assets[i]) && normPath(assets[i].InstallRoot) == inRoot &&
+		sameRootDraft := inRoot != "" && exIsAuto && normPath(assets[i].InstallRoot) == inRoot &&
 			compatiblePath
-		sameNameDraft := isAutoCapturedDraft(assets[i]) && strings.EqualFold(strings.TrimSpace(assets[i].Name), strings.TrimSpace(asset.Name))
-		if sameID || samePath || (inIsAuto && sameRoot) || sameRootDraft || sameNameDraft {
+		sameNameDraft := exIsAuto && strings.EqualFold(strings.TrimSpace(assets[i].Name), strings.TrimSpace(asset.Name))
+		sameUninstallDraft := (inIsAuto || exIsAuto) && sameKindOrSoft && inUninstall != "" && normConcreteUninstall(assets[i].Uninstall) == inUninstall
+		if sameID || samePath || (inIsAuto && sameRoot) || sameRootDraft || sameNameDraft || sameUninstallDraft {
 			// Anti-degrade guard: automatic PostToolUse captures must NEVER overwrite an existing
 			// curated/manual record's Name, Summary, Usage, or InstalledAt — only backfill empty fields.
 			if inIsAuto && !isAutoCapturedDraft(assets[i]) {
@@ -209,6 +212,44 @@ func (s *Store) RemoveManual(query string) (string, bool, error) {
 		return "", false, err
 	}
 	return removedID, true, nil
+}
+
+// RemoveSnapshot removes a single asset by exact ID (preferred) or case-insensitive name from snapshot.auto.json.
+func (s *Store) RemoveSnapshot(query string) (model.Asset, bool, error) {
+	assets, err := s.LoadSnapshot()
+	if err != nil {
+		return model.Asset{}, false, err
+	}
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return model.Asset{}, false, nil
+	}
+	matchIdx := -1
+	for i, a := range assets {
+		if a.ID == q {
+			matchIdx = i
+			break
+		}
+	}
+	if matchIdx < 0 {
+		for i, a := range assets {
+			if strings.EqualFold(a.Name, q) {
+				matchIdx = i
+				break
+			}
+		}
+	}
+	if matchIdx < 0 {
+		return model.Asset{}, false, nil
+	}
+	removed := assets[matchIdx]
+	out := make([]model.Asset, 0, len(assets)-1)
+	out = append(out, assets[:matchIdx]...)
+	out = append(out, assets[matchIdx+1:]...)
+	if err := s.SaveSnapshot(out); err != nil {
+		return model.Asset{}, false, err
+	}
+	return removed, true, nil
 }
 
 // LoadAll returns a unified view merging snapshot.auto.json and registry.json.
@@ -378,6 +419,32 @@ func isAutoCapturedDraft(a model.Asset) bool {
 		}
 	}
 	return false
+}
+
+// normConcreteUninstall normalizes specific uninstall commands/paths for auto-capture deduplication
+// while ignoring generic placeholder instructions.
+func normConcreteUninstall(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		return ""
+	}
+	for _, generic := range []string{
+		"run the application's uninstaller",
+		"remove binary installed by",
+		"remove installed skill folder",
+		"uninstall via windows installed apps",
+	} {
+		if strings.HasPrefix(s, generic) {
+			return ""
+		}
+	}
+	s = strings.ReplaceAll(s, `\`, `/`)
+	s = strings.Join(strings.Fields(s), " ")
+	s = strings.Trim(s, `"'`)
+	if len(s) < 10 {
+		return ""
+	}
+	return s
 }
 
 func atomicWrite(path string, data []byte) error {

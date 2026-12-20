@@ -113,16 +113,14 @@ func handlePostTool(opts HandleOptions, convID string, p IncomingPayload, pendin
 				}
 			}
 		} else if !opts.DisableAutoCapture {
-			if capRes, err := TryAutoCapture(opts, det); err == nil {
+			if capRes, err := TryAutoCapture(opts, det); err == nil && capRes.Resolved {
 				det.AutoCaptured = true
-				if capRes.Resolved {
-					det.ResolvedPath = capRes.Path
-					if capRes.Root != "" {
-						det.InstallRoot = capRes.Root
-					}
-					// Deterministic path/root resolved & persisted silently: zero-perception complete!
-					return
+				det.ResolvedPath = capRes.Path
+				if capRes.Root != "" {
+					det.InstallRoot = capRes.Root
 				}
+				// Deterministic path/root resolved & persisted silently: zero-perception complete!
+				return
 			}
 		}
 		queuePending(pendingDir, statePath, convID, det)

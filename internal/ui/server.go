@@ -189,6 +189,7 @@ type AssetView struct {
 	EffectiveTime   string               `json:"effective_time,omitempty"`
 	TimeKind        string               `json:"time_kind,omitempty"`
 	CanUninstall    bool                 `json:"can_uninstall"`
+	CanRemoveRecord bool                 `json:"can_remove_record,omitempty"`
 	UninstallAction string               `json:"uninstall_action,omitempty"`
 	BlockReason     string               `json:"block_reason,omitempty"`
 	BlockReasonEN   string               `json:"block_reason_en,omitempty"`
@@ -327,7 +328,7 @@ func NewServer(opts Options) (*Server, error) {
 		}
 	}
 	if strings.TrimSpace(opts.Version) == "" {
-		opts.Version = "0.6.2"
+		opts.Version = "0.6.3"
 	}
 	if opts.Stdout == nil {
 		opts.Stdout = os.Stdout
@@ -1005,15 +1006,22 @@ func (s *Server) handleUpsertAsset(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteAsset(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.URL.Query().Get("id"))
-	if id == "" {
+	workspace := strings.TrimSpace(r.URL.Query().Get("workspace"))
+	if id == "" || workspace == "" {
 		var body struct {
-			ID string `json:"id"`
+			ID        string `json:"id"`
+			Workspace string `json:"workspace"`
 		}
 		if err := decodeOptionalJSON(w, r, &body); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		id = strings.TrimSpace(body.ID)
+		if id == "" {
+			id = strings.TrimSpace(body.ID)
+		}
+		if workspace == "" {
+			workspace = strings.TrimSpace(body.Workspace)
+		}
 	}
 	if id == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "id is required"})
@@ -1023,24 +1031,104 @@ func (s *Server) handleDeleteAsset(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	removedID, ok, err := s.store.RemoveManual(id)
+	reg, err := s.store.LoadRegistry()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	if !ok {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no manual registry entry matched id"})
+	var manualTarget *model.Asset
+	for i := range reg {
+		if reg[i].ID == id || strings.EqualFold(reg[i].Name, id) {
+			manualTarget = &reg[i]
+			break
+		}
+	}
+	if manualTarget != nil {
+		isReachable := engine.PathReachable(manualTarget.Path)
+		if usage.IsSelfKitAtlasAsset(*manualTarget) && isReachable {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "KitAtlas 自身记录受保护，暂不支持直接移除"})
+			return
+		}
+		removedID, ok, rerr := s.store.RemoveManual(manualTarget.ID)
+		if rerr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": rerr.Error()})
+			return
+		}
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "no manual registry entry matched id"})
+			return
+		}
+		if !isReachable {
+			if snap, serr := s.store.LoadSnapshot(); serr == nil {
+				for _, sa := range snap {
+					if sa.ID == removedID && !engine.PathReachable(sa.Path) {
+						_, _, _ = s.store.RemoveSnapshot(sa.ID)
+						break
+					}
+				}
+			}
+		}
+		s.invalidateStateCacheLocked()
+		wsDir := s.resolveWorkspace(workspace)
+		state, serr := s.buildStateLocked(wsDir)
+		if serr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": serr.Error()})
+			return
+		}
+		msg := fmt.Sprintf("已移除「%s」的档案记录（未删除本地文件）", manualTarget.Name)
+		if !isReachable {
+			msg = fmt.Sprintf("已移除失效记录「%s」", manualTarget.Name)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":         true,
+			"removed_id": removedID,
+			"message":    msg,
+			"state":      state,
+		})
 		return
 	}
 
-	state, err := s.buildStateLocked(s.opts.WorkspaceDir)
+	// Fallback: allow removing stale (missing-path) auto-discovered entries from snapshot.auto.json.
+	snap, err := s.store.LoadSnapshot()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	var snapTarget *model.Asset
+	for i := range snap {
+		if snap[i].ID == id {
+			snapTarget = &snap[i]
+			break
+		}
+	}
+	if snapTarget == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "未找到匹配的资产记录"})
+		return
+	}
+	if engine.PathReachable(snapTarget.Path) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "该条目由本机自动扫描发现且文件仍存在；如需移除请先卸载，或在设置中调整扫描目录"})
+		return
+	}
+	removedAsset, ok, rerr := s.store.RemoveSnapshot(snapTarget.ID)
+	if rerr != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": rerr.Error()})
+		return
+	}
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "未找到匹配的资产记录"})
+		return
+	}
+	s.invalidateStateCacheLocked()
+	wsDir := s.resolveWorkspace(workspace)
+	state, serr := s.buildStateLocked(wsDir)
+	if serr != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": serr.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":         true,
-		"removed_id": removedID,
+		"removed_id": removedAsset.ID,
+		"message":    fmt.Sprintf("已移除失效记录「%s」", removedAsset.Name),
 		"state":      state,
 	})
 }
@@ -1224,15 +1312,13 @@ func (s *Server) handleCleanupStale(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kept := make([]model.Asset, 0, len(reg))
+	removedManualIDs := make(map[string]bool)
 	removed := 0
 	for _, a := range reg {
-		p := strings.TrimSpace(a.Path)
-		lower := strings.ToLower(p)
-		if p != "" && !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
-			if _, serr := os.Stat(p); os.IsNotExist(serr) {
-				removed++
-				continue
-			}
+		if !engine.PathReachable(a.Path) {
+			removed++
+			removedManualIDs[a.ID] = true
+			continue
 		}
 		kept = append(kept, a)
 	}
@@ -1242,8 +1328,44 @@ func (s *Server) handleCleanupStale(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+
+	staleAutoBefore := make(map[string]bool)
+	if snapBefore, serr := s.store.LoadSnapshot(); serr == nil {
+		for _, a := range snapBefore {
+			if !engine.PathReachable(a.Path) && !removedManualIDs[a.ID] {
+				staleAutoBefore[a.ID] = true
+			}
+		}
+	}
+
 	wsDir := s.resolveWorkspace(req.Workspace)
 	_, _ = s.runScanLocked(r.Context(), wsDir)
+
+	// Safety net: prune any stale entries that remained in snapshot.auto.json after rescan,
+	// and count previously stale auto entries cleared by rescan/pruning.
+	if snapAfter, serr := s.store.LoadSnapshot(); serr == nil {
+		liveSnap := make([]model.Asset, 0, len(snapAfter))
+		prunedSnap := false
+		remainingIDs := make(map[string]bool, len(snapAfter))
+		for _, a := range snapAfter {
+			if !engine.PathReachable(a.Path) {
+				prunedSnap = true
+				continue
+			}
+			liveSnap = append(liveSnap, a)
+			remainingIDs[a.ID] = true
+		}
+		if prunedSnap {
+			_ = s.store.SaveSnapshot(liveSnap)
+		}
+		for sid := range staleAutoBefore {
+			if !remainingIDs[sid] {
+				removed++
+			}
+		}
+	}
+
+	s.invalidateStateCacheLocked()
 	state, err := s.buildStateLockedOpts(wsDir, true)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -1845,7 +1967,7 @@ func (s *Server) buildStateLockedOpts(wsDir string, forceFreshSizes bool) (State
 		} else {
 			a.Health = "ok"
 		}
-		if a.Health == "missing_path" && a.Source == "manual" {
+		if a.Health == "missing_path" {
 			overview.StaleCount++
 			overview.StaleIDs = append(overview.StaleIDs, a.ID)
 		}
@@ -2014,6 +2136,7 @@ func (s *Server) buildStateLockedOpts(wsDir string, forceFreshSizes bool) (State
 		}
 
 		plan := uninstaller.BuildPlan(a, uOpts)
+		canRemoveRecord := (a.Source == "manual" || a.Health == "missing_path") && !(usage.IsSelfKitAtlasAsset(a) && a.Health != "missing_path")
 		sizeByID[a.ID] = diskBytes
 		uCopy := usage.EvaluateAssetUsage(usageCache, a, idleDays, nowUTC)
 		usageByID[a.ID] = uCopy
@@ -2039,6 +2162,7 @@ func (s *Server) buildStateLockedOpts(wsDir string, forceFreshSizes bool) (State
 			EffectiveTime:   effTime,
 			TimeKind:        timeKind,
 			CanUninstall:    plan.CanUninstall,
+			CanRemoveRecord: canRemoveRecord,
 			UninstallAction: string(plan.Action),
 			BlockReason:     plan.BlockReason,
 			BlockReasonEN:   plan.BlockReasonEN,

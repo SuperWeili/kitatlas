@@ -32,35 +32,37 @@ type Detection struct {
 }
 
 var (
-	// Matches `kitatlas add`, `"D:\...\kitatlas.exe" add`, `& '...\kitatlas.exe' --home D:\foo add`, etc.
-	reKitAtlasLedger = regexp.MustCompile(`(?i)\bkitatlas(?:\.exe)?["']?(?:\s+--home(?:=|\s+)(?:"[^"]+"|'[^']+'|\S+))*\s+(?:add|register|rm|remove|del|uninstall\b[^\n]*--clean-record)\b`)
+	// Matches `kitatlas add`, `"D:\...\kitatlas.exe" add`, `'...\kitatlas.exe' --home D:\foo add`, etc. at statement start.
+	reKitAtlasLedger = regexp.MustCompile(`(?i)^(?:"[^"\r\n]*[/\\]kitatlas(?:\.exe)?"|'[^'\r\n]*[/\\]kitatlas(?:\.exe)?'|[^\s"']*[/\\]kitatlas(?:\.exe)?|kitatlas(?:\.exe)?)(?:\s+--home(?:=|\s+)(?:"[^"]+"|'[^']+'|\S+))*\s+(?:add|register|rm|remove|del|uninstall\b[^\n]*--clean-record)\b`)
 
-	// Global package manager installs (anchored to shell command boundaries; never matches prose inside flags/commit messages).
-	reWingetInstall = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)(?:sudo\s+)?winget(?:\.exe)?\s+install\b([^\n;&|]+)`)
-	reScoopInstall  = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)scoop\s+install\b([^\n;&|]+)`)
-	reChocoInstall  = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)choco(?:\.exe)?\s+install\b([^\n;&|]+)`)
-	reBrewInstall   = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)brew\s+install\b([^\n;&|]+)`)
-	reNPMGlobal     = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)(?:sudo\s+)?npm(?:\.cmd)?\s+(?:(-g|--global)\s+)?(?:i|install|add)\b([^\n;&|]+)`)
-	rePNPMGlobal    = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)(?:sudo\s+)?pnpm(?:\.cmd)?\s+(?:(-g|--global)\s+)?(?:i|install|add)\b([^\n;&|]+)`)
-	reBunGlobal     = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)(?:sudo\s+)?bun(?:\.exe)?\s+(?:(-g|--global)\s+)?(?:i|install|add)\b([^\n;&|]+)`)
-	rePipxInstall   = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)pipx\s+install\b([^\n;&|]+)`)
-	reUVToolInstall = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)uv(?:\.exe)?\s+tool\s+install\b([^\n;&|]+)`)
-	reGoInstall     = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)(?:[A-Z_][A-Z0-9_]*=\S+\s+)*go(?:\.exe)?\s+install\b([^\n;&|]+)`)
-	reCargoInstall  = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)cargo(?:\.exe)?\s+install\b([^\n;&|]+)`)
+	// Global package manager installs (matched strictly at the head of each top-level shell statement).
+	reWingetInstall = regexp.MustCompile(`(?i)^(?:sudo\s+)?winget(?:\.exe)?\s+install\b(.*)$`)
+	reScoopInstall  = regexp.MustCompile(`(?i)^scoop\s+install\b(.*)$`)
+	reChocoInstall  = regexp.MustCompile(`(?i)^choco(?:\.exe)?\s+install\b(.*)$`)
+	reBrewInstall   = regexp.MustCompile(`(?i)^brew\s+install\b(.*)$`)
+	reNPMGlobal     = regexp.MustCompile(`(?i)^(?:sudo\s+)?npm(?:\.cmd)?\s+(?:(-g|--global)\s+)?(?:i|install|add)\b(.*)$`)
+	rePNPMGlobal    = regexp.MustCompile(`(?i)^(?:sudo\s+)?pnpm(?:\.cmd)?\s+(?:(-g|--global)\s+)?(?:i|install|add)\b(.*)$`)
+	reBunGlobal     = regexp.MustCompile(`(?i)^(?:sudo\s+)?bun(?:\.exe)?\s+(?:(-g|--global)\s+)?(?:i|install|add)\b(.*)$`)
+	rePipxInstall   = regexp.MustCompile(`(?i)^pipx\s+install\b(.*)$`)
+	reUVToolInstall = regexp.MustCompile(`(?i)^uv(?:\.exe)?\s+tool\s+install\b(.*)$`)
+	reGoInstall     = regexp.MustCompile(`(?i)^(?:[A-Z_][A-Z0-9_]*=\S+\s+)*go(?:\.exe)?\s+install\b(.*)$`)
+	reCargoInstall  = regexp.MustCompile(`(?i)^cargo(?:\.exe)?\s+install\b(.*)$`)
 
 	// AI extension / plugin / MCP installs
-	reAGYPlugin    = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)agy(?:\.exe)?\s+plugin\s+install\b([^\n;&|]+)`)
-	reClaudePlugin = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)claude(?:\.exe)?\s+plugin\s+install\b([^\n;&|]+)`)
-	reCodexMCP     = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)codex(?:\.exe)?\s+mcp\s+add\b([^\n;&|]+)`)
-	reClaudeMCP    = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)claude(?:\.exe)?\s+mcp\s+add\b([^\n;&|]+)`)
-	reSkillsAdd    = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)(?:npx\s+skills|git\s+skill)\s+add\b([^\n;&|]+)`)
-	reArchiveDest  = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)(?:Expand-Archive|\[System\.IO\.Compression\.ZipFile\]::ExtractToDirectory|tar(?:\.exe)?\s+-[a-z]*x[a-z]*f)\b([^\n;&|]+)`)
-	reMsiExec      = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)msiexec(?:\.exe)?\s+[^;&|\n]*?/i\s+("[^"]+"|'[^']+'|[^\s;&|]+)([^\n;&|]*)`)
-	reSetupExec    = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)(?:Start-Process\s+(?:-FilePath\s+)?)?("[^"\r\n;&|]*(?:setup|installer)[^"\r\n;&|]*\.(?:exe|msi)"|'[^'\r\n;&|]*(?:setup|installer)[^'\r\n;&|]*\.(?:exe|msi)'|[^\s"';&|]*(?:setup|installer)[^\s"';&|]*\.(?:exe|msi))([^\n;&|]*)`)
-	reDirectExeDL  = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)(?:Invoke-WebRequest|iwr|curl(?:\.exe)?)\b([^\n;&|]*)`)
+	reAGYPlugin    = regexp.MustCompile(`(?i)^agy(?:\.exe)?\s+plugin\s+install\b(.*)$`)
+	reClaudePlugin = regexp.MustCompile(`(?i)^claude(?:\.exe)?\s+plugin\s+install\b(.*)$`)
+	reCodexMCP     = regexp.MustCompile(`(?i)^codex(?:\.exe)?\s+mcp\s+add\b(.*)$`)
+	reClaudeMCP    = regexp.MustCompile(`(?i)^claude(?:\.exe)?\s+mcp\s+add\b(.*)$`)
+	reSkillsAdd    = regexp.MustCompile(`(?i)^(?:npx\s+(?:-y\s+)?skills|git\s+skill)\s+add\b(.*)$`)
+	reArchiveDest  = regexp.MustCompile(`(?i)^(?:Expand-Archive|\[System\.IO\.Compression\.ZipFile\]::ExtractToDirectory|tar(?:\.exe)?\s+-[a-z]*x[a-z]*f)\b(.*)$`)
+	reMsiExec      = regexp.MustCompile(`(?i)^msiexec(?:\.exe)?\s+.*?/i\s+("[^"]+"|'[^']+'|[^\s]+)(.*)$`)
+	reSetupExec    = regexp.MustCompile(`(?i)^(?:Start-Process\s+(?:-FilePath\s+)?)?("[^"\r\n]*(?:setup|installer)[^"\r\n]*\.(?:exe|msi)"|'[^'\r\n]*(?:setup|installer)[^'\r\n]*\.(?:exe|msi)'|[^\s"']*(?:setup|installer)[^\s"']*\.(?:exe|msi))(?:\s+(.*)|$)`)
+	reDirectExeDL  = regexp.MustCompile(`(?i)^(?:Invoke-WebRequest|iwr|curl(?:\.exe)?)\b(.*)$`)
 
-	// Uninstalls (mirrors every supported global install manager + AI extensions, anchored to command start)
-	reUninstall = regexp.MustCompile(`(?i)(?:^|[;&|\n]\s*)(?:sudo\s+)?(?:(winget|scoop|choco|brew|pipx|cargo)\s+uninstall\b([^\n;&|]+)|(uv\s+tool)\s+uninstall\b([^\n;&|]+)|(npm|pnpm|bun)\s+(?:(-g|--global)\s+)?(?:uninstall|rm|remove)\b([^\n;&|]+)|(agy\s+plugin\s+uninstall|claude\s+plugin\s+uninstall|codex\s+mcp\s+remove|claude\s+mcp\s+remove)\b([^\n;&|]+))`)
+	// Uninstalls (mirrors every supported global install manager + AI extensions, anchored to statement start)
+	reUninstall = regexp.MustCompile(`(?i)^(?:sudo\s+)?(?:(winget|scoop|choco|brew|pipx|cargo)\s+uninstall\b(.*)$|(uv\s+tool)\s+uninstall\b(.*)$|(npm|pnpm|bun)\s+(?:(-g|--global)\s+)?(?:uninstall|rm|remove)\b(.*)$|(agy\s+plugin\s+uninstall|claude\s+plugin\s+uninstall|codex\s+mcp\s+remove|claude\s+mcp\s+remove)\b(.*)$)`)
+
+	reHeredocStart = regexp.MustCompile(`<<(-?)\s*['"]?([A-Za-z_][A-Za-z0-9_-]*)['"]?`)
 
 	reDestFlag     = regexp.MustCompile(`(?i)(?:-DestinationPath|-C)\s+("[^"]+"|'[^']+'|[^\s;&|]+)`)
 	reOutFileFlag  = regexp.MustCompile(`(?i)(?:-OutFile|-o|--output)\s+("[^"]+"|'[^']+'|[^\s;&|]+)`)
@@ -74,13 +76,30 @@ var (
 )
 
 // ClassifyCommand inspects a completed shell command with high precision and zero project-dependency false positives.
+// Multi-line strings, commit messages, heredocs, and PowerShell here-strings are parsed quote-aware so
+// embedded prose or example commands never trigger false install/uninstall detections.
 func ClassifyCommand(rawCmd string) Detection {
 	cmd := strings.TrimSpace(rawCmd)
 	if cmd == "" {
 		return Detection{}
 	}
-	if reKitAtlasLedger.MatchString(cmd) {
-		return Detection{Kind: EventRecorded}
+	stmts := splitShellStatements(cmd)
+	for _, stmt := range stmts {
+		if reKitAtlasLedger.MatchString(stmt) {
+			return Detection{Kind: EventRecorded}
+		}
+	}
+	for _, stmt := range stmts {
+		if det := classifyStatement(stmt); det.Kind != EventNone {
+			return det
+		}
+	}
+	return Detection{}
+}
+
+func classifyStatement(cmd string) Detection {
+	if cmd == "" {
+		return Detection{}
 	}
 
 	// 1. Uninstall commands
@@ -190,6 +209,9 @@ func ClassifyCommand(rawCmd string) Detection {
 	// 5. MSI / setup installer execution
 	if m := reMsiExec.FindStringSubmatch(cmd); len(m) > 1 {
 		msi := strings.Trim(m[1], `"'`)
+		if isOSMaintenanceInstaller(msi) {
+			return Detection{}
+		}
 		target := cleanInstallerBaseName(msi)
 		det := installDet("msi-install", target, "Uninstall via Windows Installed Apps or msiexec /x "+msi, sanitizeMatchedCmd(m[0]))
 		if len(m) > 2 {
@@ -201,6 +223,9 @@ func ClassifyCommand(rawCmd string) Detection {
 	}
 	if m := reSetupExec.FindStringSubmatch(cmd); len(m) > 1 {
 		exe := strings.Trim(m[1], `"'`)
+		if isOSMaintenanceInstaller(exe) {
+			return Detection{}
+		}
 		target := cleanInstallerBaseName(exe)
 		det := installDet("installer", target, "Run the application's uninstaller or remove via Windows Installed Apps", sanitizeMatchedCmd(m[0]))
 		if len(m) > 2 {
@@ -225,6 +250,243 @@ func ClassifyCommand(rawCmd string) Detection {
 	}
 
 	return Detection{}
+}
+
+// splitShellStatements splits a POSIX or PowerShell command into top-level executable statements
+// while respecting single/double quotes, escape pairs, PowerShell here-strings, and POSIX heredocs.
+func splitShellStatements(raw string) []string {
+	var stmts []string
+	var cur strings.Builder
+
+	flush := func() {
+		s := stripStatementPrefix(cur.String())
+		cur.Reset()
+		if s != "" {
+			stmts = append(stmts, s)
+		}
+	}
+
+	inSingle := false
+	inDouble := false
+	hereStrQuote := byte(0) // '"' for @"..."@ or '\'' for @'...'@
+	heredocDelim := ""
+	heredocStripTabs := false
+	inHeredocBody := false
+	atLineStart := true
+
+	n := len(raw)
+	for i := 0; i < n; {
+		// 1. Inside PowerShell here-string (@"..."@ or @'...'@): ends only on a line starting with "@ or '@.
+		if hereStrQuote != 0 {
+			if atLineStart && i+1 < n && raw[i] == hereStrQuote && raw[i+1] == '@' {
+				cur.WriteByte(raw[i])
+				cur.WriteByte(raw[i+1])
+				hereStrQuote = 0
+				atLineStart = false
+				i += 2
+				continue
+			}
+			ch := raw[i]
+			cur.WriteByte(ch)
+			atLineStart = ch == '\n'
+			i++
+			continue
+		}
+
+		// 2. Inside POSIX heredoc body: consume entire lines until a line matches heredocDelim.
+		if inHeredocBody {
+			lineEnd := i
+			for lineEnd < n && raw[lineEnd] != '\n' {
+				lineEnd++
+			}
+			line := strings.TrimSuffix(raw[i:lineEnd], "\r")
+			check := line
+			if heredocStripTabs {
+				check = strings.TrimLeft(check, "\t")
+			}
+			if check == heredocDelim {
+				heredocDelim = ""
+				heredocStripTabs = false
+				inHeredocBody = false
+			}
+			if lineEnd < n {
+				i = lineEnd + 1
+			} else {
+				i = n
+			}
+			atLineStart = true
+			continue
+		}
+
+		ch := raw[i]
+
+		// 3. Inside single quotes: literal except PowerShell doubled '' (handled naturally by toggle).
+		if inSingle {
+			cur.WriteByte(ch)
+			if ch == '\'' {
+				inSingle = false
+			}
+			atLineStart = ch == '\n'
+			i++
+			continue
+		}
+
+		// 4. Inside double quotes: respect Bash \" / \\ and PowerShell `" / `` escapes.
+		if inDouble {
+			if (ch == '\\' || ch == '`') && i+1 < n {
+				next := raw[i+1]
+				if next == '"' || next == ch {
+					cur.WriteByte(ch)
+					cur.WriteByte(next)
+					atLineStart = false
+					i += 2
+					continue
+				}
+			}
+			cur.WriteByte(ch)
+			if ch == '"' {
+				inDouble = false
+			}
+			atLineStart = ch == '\n'
+			i++
+			continue
+		}
+
+		// 5. Top-level (outside quotes): detect PowerShell here-string start (@" or @' followed by newline).
+		if ch == '@' && i+1 < n && (raw[i+1] == '"' || raw[i+1] == '\'') {
+			j := i + 2
+			for j < n && (raw[j] == ' ' || raw[j] == '\t') {
+				j++
+			}
+			if j < n && (raw[j] == '\n' || (raw[j] == '\r' && j+1 < n && raw[j+1] == '\n')) {
+				hereStrQuote = raw[i+1]
+				if raw[j] == '\r' {
+					j++
+				}
+				cur.WriteString(raw[i : j+1])
+				atLineStart = true
+				i = j + 1
+				continue
+			}
+		}
+
+		// 6. Top-level POSIX heredoc marker (<<EOF / <<'EOF' / <<-EOF).
+		if ch == '<' && i+1 < n && raw[i+1] == '<' && (i+2 >= n || raw[i+2] != '<') && heredocDelim == "" {
+			if m := reHeredocStart.FindStringSubmatchIndex(raw[i:]); m != nil && m[0] == 0 {
+				heredocStripTabs = raw[i+m[2]:i+m[3]] == "-"
+				heredocDelim = raw[i+m[4] : i+m[5]]
+				cur.WriteString(raw[i : i+m[1]])
+				atLineStart = false
+				i += m[1]
+				continue
+			}
+		}
+
+		if ch == '\'' {
+			inSingle = true
+			cur.WriteByte(ch)
+			atLineStart = false
+			i++
+			continue
+		}
+		if ch == '"' {
+			inDouble = true
+			cur.WriteByte(ch)
+			atLineStart = false
+			i++
+			continue
+		}
+
+		// 7. Top-level statement separators: newline, ;, &&, ||, |, and trailing/infix &.
+		if ch == '\r' || ch == '\n' {
+			flush()
+			if ch == '\r' && i+1 < n && raw[i+1] == '\n' {
+				i += 2
+			} else {
+				i++
+			}
+			if heredocDelim != "" {
+				inHeredocBody = true
+			}
+			atLineStart = true
+			continue
+		}
+		if ch == ';' {
+			flush()
+			atLineStart = false
+			i++
+			continue
+		}
+		if ch == '|' {
+			flush()
+			if i+1 < n && raw[i+1] == '|' {
+				i += 2
+			} else {
+				i++
+			}
+			atLineStart = false
+			continue
+		}
+		if ch == '&' {
+			if i+1 < n && raw[i+1] == '&' {
+				flush()
+				atLineStart = false
+				i += 2
+				continue
+			}
+			// Preserve redirection (2>&1, >&2) and PowerShell leading call operator (& "setup.exe").
+			prevIsRedirect := i > 0 && raw[i-1] == '>'
+			hasContent := strings.TrimSpace(cur.String()) != ""
+			if !prevIsRedirect && hasContent {
+				flush()
+				atLineStart = false
+				i++
+				continue
+			}
+		}
+
+		cur.WriteByte(ch)
+		atLineStart = false
+		i++
+	}
+	flush()
+	return stmts
+}
+
+func stripStatementPrefix(s string) string {
+	s = strings.TrimSpace(s)
+	for {
+		if strings.HasPrefix(s, "&") && len(s) > 1 && (s[1] == ' ' || s[1] == '\t' || s[1] == '"' || s[1] == '\'') {
+			s = strings.TrimSpace(s[1:])
+			continue
+		}
+		if strings.HasPrefix(s, ". ") || strings.HasPrefix(s, ".\t") {
+			s = strings.TrimSpace(s[1:])
+			continue
+		}
+		break
+	}
+	return s
+}
+
+func isOSMaintenanceInstaller(p string) bool {
+	sl := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(p), `\`, `/`))
+	if sl == "" {
+		return true
+	}
+	base := filepath.Base(sl)
+	if base == "setuphost.exe" || base == "setupprep.exe" || base == "windowsupdatebox.exe" || base == "tiworker.exe" {
+		return true
+	}
+	for _, seg := range []string{
+		"/$windows.~bt/", "/$windows.~ws/",
+		"c:/windows/servicing/", "c:/windows/winsxs/", "c:/windows/softwaredistribution/",
+	} {
+		if strings.Contains(sl, seg) {
+			return true
+		}
+	}
+	return false
 }
 
 // IsAIExtensionEvent reports whether a detection represents an AI Skill/MCP/Plugin install or removal

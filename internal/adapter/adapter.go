@@ -81,7 +81,7 @@ func (o PlugOptions) versionOrDefault() string {
 	if strings.TrimSpace(o.Version) != "" {
 		return o.Version
 	}
-	return "0.6.2"
+	return "0.6.3"
 }
 
 // HarnessPlugStatus reports whether a supported AI tool is detected on this machine and has KitAtlas auto-recording enabled.
