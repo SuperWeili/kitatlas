@@ -136,7 +136,7 @@ func HarnessLabel(harness string) string {
 	case "antigravity":
 		return "Antigravity"
 	case "codex":
-		return "Codex CLI"
+		return "Codex"
 	case "claude-code":
 		return "Claude Code"
 	case "cursor":

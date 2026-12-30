@@ -3,7 +3,7 @@ package usage
 import "time"
 
 const (
-	CacheSchemaVersion = 3
+	CacheSchemaVersion = 4
 
 	StatusFrequent = "frequent" // High activity: >=10 calls in 30d or >=5 distinct sessions
 	StatusRecent   = "recent"   // Used within the last 7 days

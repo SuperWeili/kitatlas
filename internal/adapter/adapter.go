@@ -83,7 +83,7 @@ func (o PlugOptions) versionOrDefault() string {
 	if strings.TrimSpace(o.Version) != "" {
 		return o.Version
 	}
-	return "0.7.0"
+	return "0.7.1"
 }
 
 // HarnessPlugStatus reports whether a supported AI tool is genuinely installed on this machine
@@ -126,7 +126,7 @@ func inspectStatusWithEnv(homeDir, goos string, allowHostProbe bool, lookPathFn 
 		},
 		{
 			id:     "codex",
-			label:  "Codex CLI",
+			label:  "Codex",
 			detect: func() string { return detectCodexInstall(homeDir, codexDir, goos, allowHostProbe, lookPathFn) },
 			plugAt: []string{filepath.Join(codexDir, "skills", "kitatlas", "SKILL.md")},
 			cfgDir: codexDir,

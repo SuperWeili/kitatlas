@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.7.1] - 2026-12-30
+
+### Fixed & Improved
+- **Antigravity Plugin MCP Usage Tracking & Parent Plugin Linkage (`internal/scanner`, `internal/usage`)**:
+  - Preserved redacted plugin ownership metadata on plugin-bundled MCP assets (`Asset.Ext["plugin"]`) during scanning, with path-based fallback inference for legacy cached snapshots lacking `Ext["plugin"]` (covering direct `plugins/<plugin>/` and nested `plugins/cache/<marketplace>/<plugin>/<version>/` layouts).
+  - Added exact right-to-left boundary matching for Antigravity single-underscore eager MCP tool names (`mcp_<plugin>_<server>_<tool>` and `mcp_<server>_<tool>`, e.g. `mcp_agy-fast_fast_apply_edits`) and `call_mcp_tool`, alongside Claude/Codex double-underscore `mcp__<server>__<tool>`, crediting both the MCP asset and its parent plugin (deduplicated per call) while preserving `internalKitAtlasTools` self-noise exclusions.
+- **Skill, Shell, and Explicit Trigger Tracking + Automatic Historical Backfill (`internal/usage`)**:
+  - Added `~/`, `$HOME/`, `${HOME}/`, `%USERPROFILE%/`, and `$env:USERPROFILE/` home-scoped path expansion when matching transcript path references.
+  - Added Claude Code `Skill` tool parsing (`<skill>` and `<plugin>:<skill>` with strict cross-plugin ownership checks — never misattributing skills across plugins or crediting a plugin on zero match).
+  - Added bounded zero-secret inspection of shell command arguments for known `SKILL.md` and plugin script paths (excluding non-execution verbs such as `echo`/`grep`/`rg`/`git`/`diff`/`which`/`select-string` and `--flag=<path>` arguments, while unwrapping `sudo`/`env`/`powershell -Command`/`cmd /c`).
+  - Added strict word-bounded detection of explicit user `/skill`, `/plugin`, `/plugin:skill`, `$skill`, and `$plugin:skill` triggers (rejecting URLs, filesystem paths, `$HOME`, `tool_result` blocks, `<SYSTEM_MESSAGE>` envelopes including wrapped `<USER_REQUEST>` strings, and Codex `<environment_context>`).
+  - Bumped `usage.CacheSchemaVersion` from `3` to `4` so existing stores automatically backfill historical transcripts on next open, while keeping the empty-asset cold-start guard intact.
+- **Usage Cache Schema Downgrade Protection (`internal/usage`)**:
+  - Guarded `saveCacheLocked` and `RefreshSync` against overwriting an on-disk `usage_cache.json` with a higher `schema_version` during concurrent process upgrades/hot-swaps, while still allowing corrupt JSON caches to self-heal cleanly.
+- **Symlink, Windows Junction & Nested Plugin Cache Discovery (`internal/scanner`)**:
+  - Updated `scanSkillDir` and shared directory listing (`resolveRealDir` / `listChildDirs`) to safely follow POSIX directory symlinks (e.g. `npx skills add -g` on macOS) and Windows NTFS junctions while rejecting broken links, self-links, parent/cycle loops, and duplicate targets.
+  - Unified `scanClaudePlugins` and `scanCodexPlugins` under `scanPluginDir` to discover nested `plugins/cache/<marketplace>/<plugin>/<version>/` layouts and bundled `skills/` with deterministic SemVer/`ModTime`/name selection, direct-over-cache precedence, and strict exclusion of hidden directories, `tmp/`, `backups/`, `marketplaces/`, and `$KITATLAS_HOME/{tmp,backups}`.
+- **Environment Isolation & UI Labels (`internal/usage`, `internal/adapter`, `internal/sync`, `internal/ui`)**:
+  - Guarded `CODEX_HOME` alongside `ANTIGRAVITY_APP_DATA_DIR` via `isEnvPathInScope` in `DiscoverTranscriptFiles` so tests using `t.TempDir()` never leak real host sessions.
+  - Standardized user-facing `Codex CLI` display labels to **`Codex`** across adapters, sync labels, and Dashboard UI (preserving internal `"codex"` IDs and CLI semantics).
+  - Added a concise Activity-tab note clarifying that Hook-injected plugins without explicit tool calls may show fewer or zero tracked calls.
+
+---
+
 ## [0.7.0] - 2026-12-20
 
 ### Added

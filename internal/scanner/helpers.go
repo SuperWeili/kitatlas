@@ -7,8 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/SuperWeili/kitatlas/internal/model"
 	"github.com/SuperWeili/kitatlas/internal/redact"
@@ -213,19 +216,451 @@ func readPluginNotes(pDir, desc string, prompts []string, maxRunes int) string {
 	return string(runes[:maxRunes-3]) + "..."
 }
 
-// scanSkillDir discovers <dir>/<skill>/SKILL.md entries.
-func scanSkillDir(dir, harness, scope string, disabled map[string]bool) []model.Asset {
+type resolvedDir struct {
+	name     string
+	path     string
+	realPath string
+}
+
+func isSameOrAncestorDir(candidate, target string) bool {
+	cand := normKey(candidate)
+	targ := normKey(target)
+	if cand == "" || targ == "" {
+		return false
+	}
+	rel, err := filepath.Rel(cand, targ)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel))
+}
+
+func isExcludedPluginDirName(name string) bool {
+	lower := strings.ToLower(name)
+	return lower == "tmp" || lower == "backups"
+}
+
+func isExcludedKitAtlasDir(p, homeDir string) bool {
+	if strings.TrimSpace(p) == "" {
+		return false
+	}
+	var roots []string
+	if h := strings.TrimSpace(homeDir); h != "" {
+		roots = append(roots, filepath.Join(h, ".kitatlas"))
+	}
+	if kh := strings.TrimSpace(os.Getenv("KITATLAS_HOME")); kh != "" {
+		cleanKH := filepath.Clean(kh)
+		h := strings.TrimSpace(homeDir)
+		if h == "" {
+			roots = append(roots, cleanKH)
+		} else {
+			realHome, _ := os.UserHomeDir()
+			sameHome := realHome != "" && normKey(h) == normKey(realHome)
+			if sameHome || isSameOrAncestorDir(h, cleanKH) {
+				roots = append(roots, cleanKH)
+			}
+		}
+	}
+	for _, root := range roots {
+		for _, sub := range []string{"tmp", "backups"} {
+			ex := filepath.Join(root, sub)
+			if realEx, err := filepath.EvalSymlinks(ex); err == nil && realEx != "" {
+				ex = realEx
+			}
+			if isSameOrAncestorDir(ex, p) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// resolveRealDir resolves symlinks (and Windows NTFS junctions, which filepath.EvalSymlinks leaves unexpanded).
+func resolveRealDir(p string) (string, os.FileInfo, error) {
+	cur := p
+	if runtime.GOOS == "windows" {
+		seen := make(map[string]bool)
+		resolved := false
+		for i := 0; i < 40; i++ {
+			eval, err := filepath.EvalSymlinks(cur)
+			if err != nil || eval == "" {
+				return "", nil, err
+			}
+			cur = eval
+			k := normKey(cur)
+			if seen[k] {
+				return "", nil, os.ErrInvalid
+			}
+			seen[k] = true
+			target, rerr := os.Readlink(cur)
+			if rerr != nil || target == "" {
+				resolved = true
+				break
+			}
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(cur), target)
+			}
+			if normKey(target) == k {
+				return "", nil, os.ErrInvalid
+			}
+			cur = target
+		}
+		if !resolved {
+			return "", nil, os.ErrInvalid
+		}
+	} else {
+		eval, err := filepath.EvalSymlinks(cur)
+		if err != nil || eval == "" {
+			return "", nil, err
+		}
+		cur = eval
+	}
+	info, err := os.Stat(cur)
+	if err != nil {
+		return "", nil, err
+	}
+	return cur, info, nil
+}
+
+// listChildDirs returns visible child directories, following directory symlinks (and Windows
+// junctions) safely while filtering broken links, symlink loops, self/ancestor references, and
+// duplicate targets. Real directories are processed before links so canonical paths win.
+func listChildDirs(dir string) []resolvedDir {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
-	var assets []model.Asset
+	realParent := dir
+	if rp, _, rerr := resolveRealDir(dir); rerr == nil && rp != "" {
+		realParent = rp
+	}
+	var realEntries, linkEntries []os.DirEntry
 	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+		if strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
-		skillFile := filepath.Join(dir, entry.Name(), "SKILL.md")
-		if _, err := os.Stat(skillFile); err != nil {
+		if entry.IsDir() {
+			realEntries = append(realEntries, entry)
+			continue
+		}
+		t := entry.Type()
+		if t&os.ModeSymlink != 0 || (runtime.GOOS == "windows" && t&os.ModeIrregular != 0) {
+			linkEntries = append(linkEntries, entry)
+		}
+	}
+	visited := make(map[string]bool, len(realEntries)+len(linkEntries))
+	visitedInfos := make([]os.FileInfo, 0, len(realEntries)+len(linkEntries))
+	out := make([]resolvedDir, 0, len(realEntries)+len(linkEntries))
+	resolveAndAppend := func(entry os.DirEntry) {
+		entryPath := filepath.Join(dir, entry.Name())
+		realDir, info, err := resolveRealDir(entryPath)
+		if err != nil || !info.IsDir() {
+			return
+		}
+		if isSameOrAncestorDir(realDir, realParent) {
+			return
+		}
+		key := normKey(realDir)
+		if visited[key] {
+			return
+		}
+		for _, prev := range visitedInfos {
+			if os.SameFile(prev, info) {
+				return
+			}
+		}
+		visited[key] = true
+		visitedInfos = append(visitedInfos, info)
+		out = append(out, resolvedDir{
+			name:     entry.Name(),
+			path:     entryPath,
+			realPath: realDir,
+		})
+	}
+	for _, e := range realEntries {
+		resolveAndAppend(e)
+	}
+	for _, e := range linkEntries {
+		resolveAndAppend(e)
+	}
+	return out
+}
+
+func findPluginManifest(pDir string, manifestRels []string) string {
+	for _, rel := range manifestRels {
+		cand := filepath.Join(pDir, rel)
+		if info, err := os.Stat(cand); err == nil && !info.IsDir() {
+			return cand
+		}
+	}
+	return ""
+}
+
+type parsedVersion struct {
+	nums       []int
+	prerelease []string
+}
+
+func parsePluginVersion(raw string) (parsedVersion, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return parsedVersion{}, false
+	}
+	if s[0] == 'v' || s[0] == 'V' {
+		s = s[1:]
+	}
+	if idx := strings.IndexByte(s, '+'); idx >= 0 {
+		s = s[:idx]
+	}
+	var pre []string
+	if idx := strings.IndexByte(s, '-'); idx >= 0 {
+		prePart := s[idx+1:]
+		s = s[:idx]
+		if prePart == "" {
+			return parsedVersion{}, false
+		}
+		pre = strings.Split(prePart, ".")
+		for _, id := range pre {
+			if id == "" {
+				return parsedVersion{}, false
+			}
+		}
+	}
+	parts := strings.Split(s, ".")
+	if len(parts) == 0 || (len(parts) == 1 && len(parts[0]) > 4) {
+		return parsedVersion{}, false
+	}
+	nums := make([]int, len(parts))
+	for i, part := range parts {
+		if part == "" {
+			return parsedVersion{}, false
+		}
+		for _, r := range part {
+			if r < '0' || r > '9' {
+				return parsedVersion{}, false
+			}
+		}
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return parsedVersion{}, false
+		}
+		nums[i] = n
+	}
+	return parsedVersion{nums: nums, prerelease: pre}, true
+}
+
+func compareParsedVersions(a, b parsedVersion) int {
+	maxLen := len(a.nums)
+	if len(b.nums) > maxLen {
+		maxLen = len(b.nums)
+	}
+	for i := 0; i < maxLen; i++ {
+		av, bv := 0, 0
+		if i < len(a.nums) {
+			av = a.nums[i]
+		}
+		if i < len(b.nums) {
+			bv = b.nums[i]
+		}
+		if av != bv {
+			if av < bv {
+				return -1
+			}
+			return 1
+		}
+	}
+	if len(a.prerelease) == 0 && len(b.prerelease) == 0 {
+		return 0
+	}
+	if len(a.prerelease) == 0 {
+		return 1
+	}
+	if len(b.prerelease) == 0 {
+		return -1
+	}
+	minPre := len(a.prerelease)
+	if len(b.prerelease) < minPre {
+		minPre = len(b.prerelease)
+	}
+	for i := 0; i < minPre; i++ {
+		ap, bp := a.prerelease[i], b.prerelease[i]
+		if ap == bp {
+			continue
+		}
+		an, aErr := strconv.Atoi(ap)
+		bn, bErr := strconv.Atoi(bp)
+		switch {
+		case aErr == nil && bErr == nil:
+			if an < bn {
+				return -1
+			}
+			return 1
+		case aErr == nil:
+			return -1
+		case bErr == nil:
+			return 1
+		default:
+			if ap < bp {
+				return -1
+			}
+			return 1
+		}
+	}
+	if len(a.prerelease) < len(b.prerelease) {
+		return -1
+	}
+	if len(a.prerelease) > len(b.prerelease) {
+		return 1
+	}
+	return 0
+}
+
+type versionCandidate struct {
+	rd       resolvedDir
+	manifest string
+	ver      parsedVersion
+	isSemver bool
+	modTime  time.Time
+}
+
+func pickLatestPluginVersion(pluginDir string, manifestRels []string, homeDir string, visitedContainers map[string]bool) (versionCandidate, bool) {
+	var best versionCandidate
+	hasBest := false
+	for _, verRD := range listChildDirs(pluginDir) {
+		if isExcludedPluginDirName(verRD.name) || isExcludedKitAtlasDir(verRD.realPath, homeDir) || visitedContainers[normKey(verRD.realPath)] {
+			continue
+		}
+		mp := findPluginManifest(verRD.path, manifestRels)
+		if mp == "" {
+			continue
+		}
+		ver, isSemver := parsePluginVersion(verRD.name)
+		var modTime time.Time
+		if info, err := os.Stat(mp); err == nil {
+			modTime = info.ModTime()
+		}
+		cand := versionCandidate{
+			rd:       verRD,
+			manifest: mp,
+			ver:      ver,
+			isSemver: isSemver,
+			modTime:  modTime,
+		}
+		if !hasBest {
+			best = cand
+			hasBest = true
+			continue
+		}
+		better := false
+		switch {
+		case cand.isSemver && best.isSemver:
+			if c := compareParsedVersions(cand.ver, best.ver); c != 0 {
+				better = c > 0
+			} else if !cand.modTime.Equal(best.modTime) {
+				better = cand.modTime.After(best.modTime)
+			} else {
+				better = cand.rd.name > best.rd.name
+			}
+		case cand.isSemver != best.isSemver:
+			better = cand.isSemver
+		case !cand.modTime.Equal(best.modTime):
+			better = cand.modTime.After(best.modTime)
+		default:
+			better = cand.rd.name > best.rd.name
+		}
+		if better {
+			best = cand
+		}
+	}
+	return best, hasBest
+}
+
+// scanPluginDir discovers plugins in direct (<dir>/<plugin>) and nested cache
+// (<dir>/cache/<marketplace>/<plugin>/<version>) layouts along with bundled skills/,
+// picking the latest valid version per cached plugin and avoiding duplicates or tmp/backups.
+func scanPluginDir(dir, homeDir, harness, scope string, manifestRels []string, disabledSkills map[string]bool) []model.Asset {
+	realRoot := dir
+	if rp, _, rerr := resolveRealDir(dir); rerr == nil && rp != "" {
+		realRoot = rp
+	}
+	if isExcludedKitAtlasDir(realRoot, homeDir) {
+		return nil
+	}
+	var out []model.Asset
+	visitedPlugins := make(map[string]bool)
+	seenPluginID := make(map[string]bool)
+	visitedContainers := map[string]bool{normKey(realRoot): true}
+
+	emitPlugin := func(rd resolvedDir, manifestPath, fallbackName string) {
+		if isExcludedKitAtlasDir(rd.realPath, homeDir) {
+			return
+		}
+		key := normKey(rd.realPath)
+		if visitedPlugins[key] {
+			return
+		}
+		p := readManifestPluginWithFallback(manifestPath, harness, scope, fallbackName)
+		if p == nil || seenPluginID[p.ID] {
+			return
+		}
+		visitedPlugins[key] = true
+		seenPluginID[p.ID] = true
+		out = append(out, *p)
+		out = append(out, scanSkillDir(filepath.Join(p.Path, "skills"), harness, scope, disabledSkills)...)
+	}
+
+	var cacheDirs []resolvedDir
+	for _, rd := range listChildDirs(dir) {
+		if strings.EqualFold(rd.name, "cache") {
+			cacheDirs = append(cacheDirs, rd)
+			continue
+		}
+		if isExcludedPluginDirName(rd.name) || isExcludedKitAtlasDir(rd.realPath, homeDir) {
+			continue
+		}
+		if mp := findPluginManifest(rd.path, manifestRels); mp != "" {
+			emitPlugin(rd, mp, rd.name)
+		}
+	}
+
+	for _, cacheRD := range cacheDirs {
+		if isExcludedKitAtlasDir(cacheRD.realPath, homeDir) || visitedContainers[normKey(cacheRD.realPath)] {
+			continue
+		}
+		visitedContainers[normKey(cacheRD.realPath)] = true
+		for _, mktRD := range listChildDirs(cacheRD.path) {
+			if isExcludedPluginDirName(mktRD.name) || isExcludedKitAtlasDir(mktRD.realPath, homeDir) || visitedContainers[normKey(mktRD.realPath)] {
+				continue
+			}
+			visitedContainers[normKey(mktRD.realPath)] = true
+			for _, plugRD := range listChildDirs(mktRD.path) {
+				if isExcludedPluginDirName(plugRD.name) || isExcludedKitAtlasDir(plugRD.realPath, homeDir) || visitedContainers[normKey(plugRD.realPath)] {
+					continue
+				}
+				if best, ok := pickLatestPluginVersion(plugRD.path, manifestRels, homeDir, visitedContainers); ok {
+					emitPlugin(best.rd, best.manifest, plugRD.name)
+					continue
+				}
+				if mp := findPluginManifest(plugRD.path, manifestRels); mp != "" {
+					emitPlugin(plugRD, mp, plugRD.name)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// scanSkillDir discovers <dir>/<skill>/SKILL.md entries, safely following directory symlinks.
+func scanSkillDir(dir, harness, scope string, disabled map[string]bool) []model.Asset {
+	dirs := listChildDirs(dir)
+	if len(dirs) == 0 {
+		return nil
+	}
+	var assets []model.Asset
+	for _, rd := range dirs {
+		skillFile := filepath.Join(rd.path, "SKILL.md")
+		sfInfo, err := os.Stat(skillFile)
+		if err != nil || sfInfo.IsDir() {
 			continue
 		}
 		fm, size, text, err := parseMarkdownMeta(skillFile)
@@ -234,12 +669,13 @@ func scanSkillDir(dir, harness, scope string, disabled map[string]bool) []model.
 		}
 		name := strings.TrimSpace(fm.Name)
 		if name == "" {
-			name = entry.Name()
+			name = rd.name
 		}
 		desc := model.TruncateSummary(fm.Description, 140)
 		notes := extractCleanMarkdownNotes(text, fm.Description, 480)
 		enabled := true
-		if disabled != nil && (disabled[normKey(skillFile)] || disabled[strings.ToLower(name)]) {
+		realSkillFile := filepath.Join(rd.realPath, "SKILL.md")
+		if disabled != nil && (disabled[normKey(skillFile)] || disabled[normKey(realSkillFile)] || disabled[strings.ToLower(name)]) {
 			enabled = false
 		}
 		// Skills use progressive disclosure: only name + description are injected into baseline context.
@@ -332,6 +768,10 @@ func parseMCPConfigFileWithOpts(path, homeDir, harness, scope, pluginName string
 		} else if srv.Command != "" {
 			summary = "Local Stdio MCP via " + filepath.Base(srv.Command)
 		}
+		var ext map[string]any
+		if pn := strings.TrimSpace(pluginName); pn != "" {
+			ext = map[string]any{"plugin": redact.ScrubText(pn, nil)}
+		}
 		assets = append(assets, model.Asset{
 			ID:              model.MakeID(harness, model.KindMCP, name),
 			Name:            name,
@@ -352,6 +792,7 @@ func parseMCPConfigFileWithOpts(path, homeDir, harness, scope, pluginName string
 			ToolCount:       toolCount,
 			TokenSource:     tokenSource,
 			Bytes:           int64(len(data)),
+			Ext:             ext,
 		})
 	}
 	return assets

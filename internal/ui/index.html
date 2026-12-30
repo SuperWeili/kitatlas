@@ -699,7 +699,7 @@ const MCP = {
         try {
           const res = await this.send('ui/initialize', {
             protocolVersion: '2026-01-26',
-            appInfo: { name: 'KitAtlas', version: '0.7.0' },
+            appInfo: { name: 'KitAtlas', version: '0.7.1' },
             appCapabilities: {}
           }, 4000);
           if (res && res.hostContext) applyHostContext(res.hostContext);
@@ -1399,6 +1399,7 @@ function renderActivityTab() {
       </div>
     </div>
     ${tableHtml}
+    <div class="dir-hint" style="padding-top:0"><span>说明：统计基于显式工具与路径调用记录；通过 Hook 注入且无显式工具调用的插件，记录次数可能偏少或为 0。</span></div>
   </div>`;
 }
 
@@ -2093,7 +2094,7 @@ function closeModals() {
 
 const HARNESS_OPTIONS = [
   ['antigravity', 'Antigravity'],
-  ['codex', 'Codex CLI'],
+  ['codex', 'Codex'],
   ['claude-code', 'Claude Code'],
   ['cursor', 'Cursor']
 ];
@@ -2226,7 +2227,7 @@ function renderSyncModal() {
   let body = `<div class="sync-bar"><span class="field-lbl">源客户端</span><select class="sel" id="sync-from">${fromOptsHtml}</select><span style="color:var(--muted);font-weight:600">→</span><span class="field-lbl">目标客户端</span><select class="sel" id="sync-to" ${toOpts.length ? '' : 'disabled'}>${toOptsHtml}</select></div>`;
 
   if (!toOpts.length) {
-    body += '<div class="note-box">本机当前仅检测到 1 个已安装的 AI 客户端。安装 Codex CLI、Claude Code 或 Cursor 后，即可在此一键同步 Skills 与 MCP 配置。</div>';
+    body += '<div class="note-box">本机当前仅检测到 1 个已安装的 AI 客户端。安装 Codex、Claude Code 或 Cursor 后，即可在此一键同步 Skills 与 MCP 配置。</div>';
   } else if (S.syncLoading) {
     body += '<div class="empty" style="padding:26px 0">正在读取源端与目标端配置...</div>';
   } else if (S.syncPreview) {
@@ -2819,7 +2820,7 @@ function openExtURL(u) {
 
 function renderAboutTab() {
   const st = S.state || {};
-  const ver = st.version || '0.7.0';
+  const ver = st.version || '0.7.1';
   const repo = st.repo_url || 'https://github.com/SuperWeili/kitatlas';
   const rels = st.releases_url || (repo + '/releases');
   const issues = st.issues_url || (repo + '/issues');

@@ -242,7 +242,7 @@ func Export(opts ExportOptions, assets []model.Asset, usageCache *usage.UsageCac
 	}
 	ver := strings.TrimSpace(opts.Version)
 	if ver == "" {
-		ver = "0.7.0"
+		ver = "0.7.1"
 	}
 
 	// If caller left all include flags false without ExplicitCategories, enable all categories by default.

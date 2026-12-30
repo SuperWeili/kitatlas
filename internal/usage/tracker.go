@@ -171,9 +171,36 @@ func ensureCacheMaps(c *UsageCache) {
 	}
 }
 
+var errCacheSchemaNewer = errors.New("usage cache on disk has a newer schema_version")
+
+func diskCacheSchemaVersion(homeDir string) (int, error) {
+	data, err := os.ReadFile(CachePath(homeDir))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	var hdr struct {
+		SchemaVersion int `json:"schema_version"`
+	}
+	if err := json.Unmarshal(data, &hdr); err != nil {
+		return 0, nil
+	}
+	return hdr.SchemaVersion, nil
+}
+
 func saveCacheLocked(homeDir string, c *UsageCache) error {
 	if strings.TrimSpace(homeDir) == "" {
 		return nil
+	}
+	// Refuse to downgrade a newer schema written by another concurrently running binary.
+	diskVer, err := diskCacheSchemaVersion(homeDir)
+	if err != nil {
+		return err
+	}
+	if diskVer > CacheSchemaVersion {
+		return errCacheSchemaNewer
 	}
 	c.SchemaVersion = CacheSchemaVersion
 	c.UpdatedAt = model.NowRFC3339()
@@ -219,9 +246,14 @@ func RefreshSync(opts RefreshOptions, assets []model.Asset) (*UsageCache, Refres
 		userHome, _ = os.UserHomeDir()
 	}
 
-	matcher := NewAssetMatcher(assets)
+	matcher := NewAssetMatcherWithHome(assets, userHome)
 
 	cacheMu.Lock()
+	diskVer, diskErr := diskCacheSchemaVersion(opts.HomeDir)
+	if diskErr == nil && diskVer > CacheSchemaVersion {
+		cacheMu.Unlock()
+		return newEmptyCache(), RefreshResult{DurationMS: time.Since(start).Milliseconds()}, nil
+	}
 	c, err := loadCacheLocked(opts.HomeDir)
 	if err != nil {
 		cacheMu.Unlock()

@@ -3,9 +3,12 @@ package scanner
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SuperWeili/kitatlas/internal/model"
 )
@@ -353,5 +356,294 @@ func TestWindowsStorePythonStubDetection(t *testing.T) {
 	}
 	if isWindowsStorePythonStub(stubPath) {
 		t.Fatalf("WindowsApps\\python.exe with real PythonSoftwareFoundation.Python.* dir must not be treated as stub")
+	}
+}
+
+func TestPluginBundledMCPPreservesExtPlugin(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", filepath.Join(home, ".gemini", "antigravity"))
+
+	writeTestFile(t, filepath.Join(home, ".gemini", "config", "mcp_config.json"), `{
+  "mcpServers": {
+    "standalone": {"command": "npx", "args": ["-y", "standalone-mcp"]}
+  }
+}`)
+	writeTestFile(t, filepath.Join(home, ".gemini", "config", "plugins", "agy-fast", "plugin.json"), `{"name":"agy-fast","displayName":"AGY Fast"}`)
+	writeTestFile(t, filepath.Join(home, ".gemini", "config", "plugins", "agy-fast", "mcp_config.json"), `{
+  "mcpServers": {
+    "fast": {"command": "agy-fast-mcp", "args": []}
+  }
+}`)
+
+	cfg := model.DefaultConfig()
+	cfg.DisabledScanners = []string{"runtimes", "claude-code", "codex", "cursor", "watch-dirs"}
+	res, err := RunAll(context.Background(), Options{HomeDir: home, Config: cfg}, DefaultScanners())
+	if err != nil {
+		t.Fatalf("RunAll failed: %v", err)
+	}
+
+	byID := make(map[string]model.Asset, len(res.Assets))
+	for _, a := range res.Assets {
+		byID[a.ID] = a
+	}
+	fast, ok := byID["antigravity:mcp:fast"]
+	if !ok {
+		t.Fatalf("missing plugin-bundled MCP asset antigravity:mcp:fast")
+	}
+	if got, ok := fast.Ext["plugin"].(string); !ok || got != "agy-fast" {
+		t.Fatalf("expected Ext[\"plugin\"]=\"agy-fast\", got %#v", fast.Ext)
+	}
+	standalone, ok := byID["antigravity:mcp:standalone"]
+	if !ok {
+		t.Fatalf("missing standalone MCP asset antigravity:mcp:standalone")
+	}
+	if standalone.Ext != nil {
+		t.Fatalf("expected standalone MCP Ext to be nil, got %#v", standalone.Ext)
+	}
+}
+
+func isSymlinkPrivilegeErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return os.IsPermission(err) || strings.Contains(msg, "required privilege") || strings.Contains(msg, "operation not permitted")
+}
+
+func TestScanSkillDirFollowsSymlinksSafely(t *testing.T) {
+	base := t.TempDir()
+	skillsDir := filepath.Join(base, ".agents", "skills")
+	if err := os.MkdirAll(skillsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Target inside a hidden store directory (mimics npx skills add -g linking into ~/.agents/...)
+	linkedTarget := filepath.Join(base, ".store", "linked-skill")
+	writeTestFile(t, filepath.Join(linkedTarget, "SKILL.md"), "---\nname: linked-skill\ndescription: Installed via symlink\n---\n")
+
+	// Real skill directory with a duplicate symlink pointing to it (real dir should win).
+	realSkill := filepath.Join(skillsDir, "real-skill")
+	writeTestFile(t, filepath.Join(realSkill, "SKILL.md"), "---\nname: real-skill\ndescription: Real directory\n---\n")
+
+	// Regular file target (symlink to file must be ignored).
+	regularFile := filepath.Join(base, "notes.txt")
+	writeTestFile(t, regularFile, "not a directory")
+
+	// Create first symlink to check OS symlink capability cleanly.
+	if err := os.Symlink(linkedTarget, filepath.Join(skillsDir, "linked-skill")); err != nil {
+		if isSymlinkPrivilegeErr(err) {
+			t.Skipf("skipping symlink test (OS denied symlink privilege): %v", err)
+		}
+		t.Fatalf("symlink linked-skill: %v", err)
+	}
+	mustSymlink := func(oldname, newname string) {
+		t.Helper()
+		if err := os.Symlink(oldname, newname); err != nil {
+			t.Fatalf("symlink %s -> %s: %v", newname, oldname, err)
+		}
+	}
+
+	mustSymlink(realSkill, filepath.Join(skillsDir, "a-dup-link"))
+	mustSymlink(regularFile, filepath.Join(skillsDir, "file-link"))
+	mustSymlink(filepath.Join(base, "does-not-exist"), filepath.Join(skillsDir, "broken-link"))
+	mustSymlink(skillsDir, filepath.Join(skillsDir, "self-loop"))
+	mustSymlink(base, filepath.Join(skillsDir, "parent-loop"))
+	loopA := filepath.Join(skillsDir, "loop-a")
+	loopB := filepath.Join(skillsDir, "loop-b")
+	mustSymlink(loopB, loopA)
+	mustSymlink(loopA, loopB)
+
+	assets := scanSkillDir(skillsDir, "antigravity", "global", nil)
+	byName := make(map[string][]model.Asset)
+	for _, a := range assets {
+		byName[a.Name] = append(byName[a.Name], a)
+	}
+	if len(assets) != 2 {
+		t.Fatalf("expected exactly 2 skills (linked-skill + real-skill), got %d: %+v", len(assets), assets)
+	}
+	if len(byName["linked-skill"]) != 1 || byName["linked-skill"][0].Path != filepath.Join(skillsDir, "linked-skill", "SKILL.md") {
+		t.Fatalf("unexpected linked-skill asset: %+v", byName["linked-skill"])
+	}
+	if len(byName["real-skill"]) != 1 || byName["real-skill"][0].Path != filepath.Join(realSkill, "SKILL.md") {
+		t.Fatalf("expected real directory path to win over a-dup-link, got %+v", byName["real-skill"])
+	}
+}
+
+func TestScanSkillDirFollowsWindowsJunctionsSafely(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows junction test")
+	}
+	base := t.TempDir()
+	skillsDir := filepath.Join(base, ".agents", "skills")
+	if err := os.MkdirAll(skillsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mkJunction := func(link, target string) {
+		t.Helper()
+		cmd := exec.Command("cmd", "/c", "mklink", "/J", link, target)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("mklink /J %s %s: %v (%s)", link, target, err, strings.TrimSpace(string(out)))
+		}
+	}
+
+	linkedTarget := filepath.Join(base, ".store", "junction-skill")
+	writeTestFile(t, filepath.Join(linkedTarget, "SKILL.md"), "---\nname: junction-skill\ndescription: Installed via junction\n---\n")
+	realSkill := filepath.Join(skillsDir, "real-skill")
+	writeTestFile(t, filepath.Join(realSkill, "SKILL.md"), "---\nname: real-skill\ndescription: Real directory\n---\n")
+	goneTarget := filepath.Join(base, "temp-target")
+	if err := os.MkdirAll(goneTarget, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	mkJunction(filepath.Join(skillsDir, "junction-skill"), linkedTarget)
+	mkJunction(filepath.Join(skillsDir, "a-dup-junction"), realSkill)
+	mkJunction(filepath.Join(skillsDir, "broken-junction"), goneTarget)
+	if err := os.Remove(goneTarget); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(skillsDir, "SKILL.md"), "---\nname: self-loop-bait\ndescription: Must be blocked\n---\n")
+	writeTestFile(t, filepath.Join(base, "SKILL.md"), "---\nname: parent-loop-bait\ndescription: Must be blocked\n---\n")
+	mkJunction(filepath.Join(skillsDir, "self-loop"), skillsDir)
+	mkJunction(filepath.Join(skillsDir, "parent-loop"), base)
+
+	assets := scanSkillDir(skillsDir, "antigravity", "global", nil)
+	if len(assets) != 2 {
+		t.Fatalf("expected exactly 2 skills via junctions (junction-skill + real-skill), got %d: %+v", len(assets), assets)
+	}
+	byName := make(map[string]model.Asset, len(assets))
+	for _, a := range assets {
+		byName[a.Name] = a
+	}
+	if a, ok := byName["junction-skill"]; !ok || a.Path != filepath.Join(skillsDir, "junction-skill", "SKILL.md") {
+		t.Fatalf("unexpected junction-skill asset: %+v", a)
+	}
+	if a, ok := byName["real-skill"]; !ok || a.Path != filepath.Join(realSkill, "SKILL.md") {
+		t.Fatalf("expected real directory path to win over a-dup-junction, got %+v", a)
+	}
+}
+
+func TestNestedPluginCacheDiscoveryAndBundledSkills(t *testing.T) {
+	home := t.TempDir()
+	kitHome := filepath.Join(home, ".kitatlas")
+	t.Setenv("KITATLAS_HOME", kitHome)
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+
+	// 1. Claude nested cache with multiple versions: 1.2.0, 1.10.0 (must win), and manifest-less 2.0.0.
+	writeTestFile(t, filepath.Join(home, ".claude", "plugins", "cache", "demo-mkt", "review-kit", "1.2.0", ".claude-plugin", "plugin.json"),
+		`{"name":"review-kit","description":"Old version"}`)
+	writeTestFile(t, filepath.Join(home, ".claude", "plugins", "cache", "demo-mkt", "review-kit", "1.2.0", "skills", "old-skill", "SKILL.md"),
+		"---\nname: old-skill\ndescription: From old version\n---\n")
+	writeTestFile(t, filepath.Join(home, ".claude", "plugins", "cache", "demo-mkt", "review-kit", "1.10.0", ".claude-plugin", "plugin.json"),
+		`{"name":"review-kit","description":"Latest semver version"}`)
+	writeTestFile(t, filepath.Join(home, ".claude", "plugins", "cache", "demo-mkt", "review-kit", "1.10.0", "skills", "review-skill", "SKILL.md"),
+		"---\nname: review-skill\ndescription: Bundled review skill\n---\n")
+	if err := os.MkdirAll(filepath.Join(home, ".claude", "plugins", "cache", "demo-mkt", "review-kit", "2.0.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Claude nested plugin with empty manifest name must use <plugin> dir name, NOT version dir name.
+	writeTestFile(t, filepath.Join(home, ".claude", "plugins", "cache", "demo-mkt", "unnamed-plug", "0.3.1", "plugin.json"),
+		`{"description":"Plugin without explicit name"}`)
+
+	// 3. Direct Claude plugin shadows nested cache plugin with identical name (zero duplicates).
+	writeTestFile(t, filepath.Join(home, ".claude", "plugins", "direct-plug", ".claude-plugin", "plugin.json"),
+		`{"name":"direct-plug","description":"Direct override"}`)
+	writeTestFile(t, filepath.Join(home, ".claude", "plugins", "cache", "demo-mkt", "direct-plug", "1.0.0", ".claude-plugin", "plugin.json"),
+		`{"name":"direct-plug","description":"Cached shadow"}`)
+
+	// 4. Non-semver cache versions pick deterministically by manifest modTime.
+	oldHashManifest := filepath.Join(home, ".claude", "plugins", "cache", "demo-mkt", "hash-plug", "aaa1111", "plugin.json")
+	newHashManifest := filepath.Join(home, ".claude", "plugins", "cache", "demo-mkt", "hash-plug", "bbb2222", "plugin.json")
+	writeTestFile(t, oldHashManifest, `{"name":"hash-plug","description":"Older hash"}`)
+	writeTestFile(t, newHashManifest, `{"name":"hash-plug","description":"Newer hash"}`)
+	oldTime := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	newTime := time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(oldHashManifest, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(newHashManifest, newTime, newTime); err != nil {
+		t.Fatal(err)
+	}
+
+	// 5. Excluded dirs: marketplaces/, tmp/, backups/, and $KITATLAS_HOME/{tmp,backups}.
+	writeTestFile(t, filepath.Join(home, ".claude", "plugins", "marketplaces", "demo-mkt", "catalog-only", ".claude-plugin", "plugin.json"),
+		`{"name":"catalog-only","description":"Should not be scanned"}`)
+	writeTestFile(t, filepath.Join(home, ".claude", "plugins", "tmp", "stage-plug", "plugin.json"),
+		`{"name":"stage-plug","description":"Should not be scanned"}`)
+	writeTestFile(t, filepath.Join(home, ".claude", "plugins", "backups", "bak-plug", "plugin.json"),
+		`{"name":"bak-plug","description":"Should not be scanned"}`)
+	writeTestFile(t, filepath.Join(kitHome, "tmp", "tmp-plug", "plugin.json"),
+		`{"name":"tmp-plug","description":"Should not be scanned"}`)
+	writeTestFile(t, filepath.Join(kitHome, "backups", "old-bak", "plugin.json"),
+		`{"name":"old-bak","description":"Should not be scanned"}`)
+
+	// 6. Codex nested plugin cache with bundled skill disabled via config.toml.
+	codexSkillPath := filepath.Join(home, ".codex", "plugins", "cache", "openai-curated", "github", "0.5.0", "skills", "gh-pr", "SKILL.md")
+	writeTestFile(t, filepath.Join(home, ".codex", "plugins", "cache", "openai-curated", "github", "0.5.0", ".codex-plugin", "plugin.json"),
+		`{"name":"github","description":"Codex GitHub plugin"}`)
+	writeTestFile(t, codexSkillPath, "---\nname: gh-pr\ndescription: Manage GitHub PRs\n---\n")
+	writeTestFile(t, filepath.Join(home, ".codex", "config.toml"),
+		"[[skills.config]]\npath = \""+filepath.ToSlash(codexSkillPath)+"\"\nenabled = false\n")
+
+	cfg := model.DefaultConfig()
+	cfg.DisabledScanners = []string{"antigravity", "cursor", "runtimes", "watch-dirs"}
+	res, err := RunAll(context.Background(), Options{HomeDir: home, Config: cfg}, DefaultScanners())
+	if err != nil {
+		t.Fatalf("RunAll failed: %v", err)
+	}
+
+	byID := make(map[string]model.Asset, len(res.Assets))
+	counts := make(map[string]int, len(res.Assets))
+	for _, a := range res.Assets {
+		byID[a.ID] = a
+		counts[a.ID]++
+	}
+
+	for _, want := range []string{
+		"claude-code:plugin:review-kit",
+		"claude-code:skill:review-skill",
+		"claude-code:plugin:unnamed-plug",
+		"claude-code:plugin:direct-plug",
+		"claude-code:plugin:hash-plug",
+		"codex:plugin:github",
+		"codex:skill:gh-pr",
+	} {
+		if counts[want] != 1 {
+			t.Fatalf("expected exactly 1 asset %q, got %d (all: %+v)", want, counts[want], res.Assets)
+		}
+	}
+
+	if rk := byID["claude-code:plugin:review-kit"]; !strings.Contains(rk.Path, filepath.Join("review-kit", "1.10.0")) {
+		t.Fatalf("expected semver 1.10.0 to win over 1.2.0 and manifest-less 2.0.0, got %s", rk.Path)
+	}
+	if _, ok := byID["claude-code:skill:old-skill"]; ok {
+		t.Fatalf("did not expect bundled skill from superseded version 1.2.0")
+	}
+	if dp := byID["claude-code:plugin:direct-plug"]; dp.Summary != "Direct override" {
+		t.Fatalf("expected direct plugin to shadow cache plugin, got %+v", dp)
+	}
+	if hp := byID["claude-code:plugin:hash-plug"]; hp.Summary != "Newer hash" {
+		t.Fatalf("expected newer non-semver cached plugin to win, got %+v", hp)
+	}
+	if ghSkill := byID["codex:skill:gh-pr"]; ghSkill.Enabled {
+		t.Fatalf("expected Codex config.toml disabled flag to apply to bundled plugin skill, got %+v", ghSkill)
+	}
+	if got := scanPluginDir(filepath.Join(kitHome, "tmp"), home, "claude-code", "global", []string{"plugin.json"}, nil); len(got) != 0 {
+		t.Fatalf("expected $KITATLAS_HOME/tmp to be excluded, got %+v", got)
+	}
+	if got := scanPluginDir(filepath.Join(kitHome, "backups"), home, "claude-code", "global", []string{"plugin.json"}, nil); len(got) != 0 {
+		t.Fatalf("expected $KITATLAS_HOME/backups to be excluded, got %+v", got)
+	}
+	for _, forbidden := range []string{
+		"claude-code:plugin:catalog-only",
+		"claude-code:plugin:stage-plug",
+		"claude-code:plugin:bak-plug",
+		"claude-code:plugin:tmp-plug",
+		"claude-code:plugin:old-bak",
+		"claude-code:plugin:0.3.1",
+	} {
+		if _, ok := byID[forbidden]; ok {
+			t.Fatalf("scanner leaked excluded or misnamed asset %q", forbidden)
+		}
 	}
 }

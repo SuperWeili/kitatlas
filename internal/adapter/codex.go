@@ -96,7 +96,7 @@ func (codexAdapter) Plug(opts PlugOptions) ([]Action, error) {
 
 	actions = append(actions, Action{
 		Op:      "note",
-		Summary: "In Codex CLI, run `/hooks` once to review and trust the local KitAtlas hooks.",
+		Summary: "In Codex, run `/hooks` once to review and trust the local KitAtlas hooks.",
 	})
 	return actions, nil
 }

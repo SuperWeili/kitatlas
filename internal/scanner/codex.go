@@ -55,7 +55,7 @@ func (codexScanner) Scan(_ context.Context, opts Options) ([]model.Asset, error)
 
 	// 2. Global Codex skills, plugins, and AGENTS.md
 	assets = append(assets, scanSkillDir(filepath.Join(codexHome, "skills"), "codex", "global", disabledSkills)...)
-	assets = append(assets, scanCodexPlugins(filepath.Join(codexHome, "plugins"), "global")...)
+	assets = append(assets, scanCodexPlugins(filepath.Join(codexHome, "plugins"), opts.HomeDir, "global", disabledSkills)...)
 	if r := scanRuleFile(filepath.Join(codexHome, "AGENTS.md"), "codex", "global", "AGENTS.md", true); r != nil {
 		assets = append(assets, *r)
 	}
@@ -132,28 +132,18 @@ func parseCodexToml(path, scope string, disabledSkills map[string]bool) []model.
 	return assets
 }
 
-func scanCodexPlugins(dir, scope string) []model.Asset {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	var out []model.Asset
-	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
-			continue
-		}
-		pDir := filepath.Join(dir, entry.Name())
-		for _, rel := range []string{filepath.Join(".codex-plugin", "plugin.json"), "plugin.json"} {
-			if p := readManifestPlugin(filepath.Join(pDir, rel), "codex", scope); p != nil {
-				out = append(out, *p)
-				break
-			}
-		}
-	}
-	return out
+func scanCodexPlugins(dir, homeDir, scope string, disabledSkills map[string]bool) []model.Asset {
+	return scanPluginDir(dir, homeDir, "codex", scope, []string{
+		filepath.Join(".codex-plugin", "plugin.json"),
+		"plugin.json",
+	}, disabledSkills)
 }
 
 func readManifestPlugin(manifestPath, harness, scope string) *model.Asset {
+	return readManifestPluginWithFallback(manifestPath, harness, scope, "")
+}
+
+func readManifestPluginWithFallback(manifestPath, harness, scope, fallbackName string) *model.Asset {
 	data, err := os.ReadFile(manifestPath)
 	if err != nil {
 		return nil
@@ -168,7 +158,10 @@ func readManifestPlugin(manifestPath, harness, scope string) *model.Asset {
 	if strings.HasPrefix(filepath.Base(pDir), ".") {
 		pDir = filepath.Dir(pDir)
 	}
-	name := m.Name
+	name := strings.TrimSpace(m.Name)
+	if name == "" {
+		name = strings.TrimSpace(fallbackName)
+	}
 	if name == "" {
 		name = filepath.Base(pDir)
 	}
